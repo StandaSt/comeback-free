@@ -1,4 +1,4 @@
-/* Účel: Jednotně odesílá události ovládání do ověřujícího vstupu aktivního modulu; nepotvrzené události uchová podle skutečného loginu. */
+/* Účel: Jednotně odesílá ovládání Helpdesku i dalších agend do jejich ověřených vstupů; fronta patří skutečnému loginu. */
 (function () {
   'use strict';
   if (window.CB_CINNOST) return;
@@ -25,15 +25,18 @@
   function zapsat(action,parameters){
     var root=document.querySelector('[data-cb-cinnost-url]');
     if(!root)return;
-    var owner=root.dataset.cbCinnostOwner,url=root.dataset.cbCinnostUrl;
+    zapsatKontext({owner:root.dataset.cbCinnostOwner,url:root.dataset.cbCinnostUrl},action,Object.assign({id_stranka:Number(root.dataset.cbCinnostPage)},parameters));
+  }
+  // Kontext je předán serverem při vykreslení; každá čekající událost si uchová svůj modulový vstup.
+  function zapsatKontext(context,action,parameters){
+    var owner=context.owner,url=context.url;
     queue=queue.filter(function(e){return e.owner===owner;});
     if(queue.length>=300){console.error('Činnost: fronta je plná, novou událost nelze uchovat.');return;}
     var p=Object.assign({},parameters,{udalost_uuid:crypto.randomUUID()});
-    if(!p.id_stranka)p.id_stranka=Number(root.dataset.cbCinnostPage);
     queue.push({owner:owner,url:url,at:Date.now(),event:{id_akce:action,parametry:p}});persist();
     if(queue.length>=20)flush();
   }
-  window.CB_CINNOST={zapsat:zapsat,flush:flush};
+  window.CB_CINNOST={zapsat:zapsat,zapsatKontext:zapsatKontext,flush:flush};
   setInterval(function(){flush();},1000);
   window.addEventListener('pagehide',function(){flush(true);});
   document.addEventListener('visibilitychange',function(){if(document.hidden)flush(true);});

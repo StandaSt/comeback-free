@@ -1,13 +1,15 @@
 <?php
 declare(strict_types=1);
+// Definuje názvy a dostupnost pohledů HelpDesku pro menu i titulky stránek.
 
 require_once __DIR__ . '/../../common/lib/prava.php';
 
+// Menu a nadpisy sdílejí stejné označení založení nového tiketu.
 function cb_helpdesk_views(): array
 {
     return [
         'all' => 'Přehled tiketů',
-        'new-ticket' => 'Nový tiket',
+        'new-ticket' => 'Založit nový tiket',
         'mine' => 'Moje tikety',
         'watched' => 'Sledované',
         'closed' => 'Uzavřené',

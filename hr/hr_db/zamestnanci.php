@@ -8,6 +8,8 @@ require_once __DIR__.'/../../common/lib/hr_casova_platnost.php';
  * DB dotazy pro seznam, detail a kontrolu kompletnosti zamestnancu v HR.
  * Seznam, detail i volby filtru respektuji jednotny osobni rozsah HR podle role.
  * Tabulkovy seznam shrnuje pracovni vztahy do jednoho radku a zobrazuje vsechny rovnocenne platne sloty.
+ * ID v seznamu hleda presne cislo, vcetne kratkeho ID zadaneho s uvodnimi nulami.
+ * Seznam samostatnych pracovnich vztahu slouzi vyberu i upozorneni na prekryv HPP.
  * Karta spojuje audit vsech zmen a starsi historie podle zapisu; ucinnost zachovava v detailech.
  * Kontrola kompletnosti respektuje nepovinnou MAIN u Personal managera.
  * Prehled shrnuje dnes platne benefity osoby i pri vice soubeznych pracovnich vztazich.
@@ -225,13 +227,19 @@ function hr_fetch_employee_list(mysqli $db): array
     $allowedFirmySql = $allowedFirmy === [] ? '0' : implode(',', array_map('intval', $allowedFirmy));
     $where = ['p.id_firma IN (' . $allowedFirmySql . ')', $branchScopeSql];
     $filterSqlMap = [
-        'id' => 'CAST(p.id_person AS CHAR)',
         'zamestnanec' => cb_osoba_jmeno_sql('ou.id_person',true),
         'zarazeni' => "COALESCE(pz.zarazeni, '')",
         'pracoviste' => "COALESCE(pp.pracoviste, '')",
         'vztah' => "COALESCE(pv.vztah_kod, '')",
         'nastup' => "COALESCE(DATE_FORMAT(pv.datum_nastupu, '%d.%m.%Y'), '')",
     ];
+    // ID je identifikator, nikoli cast textu: 3 i 003 oznacuji pouze osobu 3.
+    if ($filters['id'] !== '') {
+        $idFilter = ltrim($filters['id'], '0');
+        $where[] = ctype_digit($filters['id'])
+            ? "p.id_person = '" . $db->real_escape_string($idFilter === '' ? '0' : $idFilter) . "'"
+            : '1 = 0';
+    }
     foreach ($filterSqlMap as $key => $expression) {
         if ($filters[$key] === '') {
             continue;
@@ -793,4 +801,14 @@ function hr_stav_label(string $stav): string
         'ukonceny' => 'Ukončený',
         default => 'Příprava',
     };
+}
+
+/** Nacte vsechny nestornovane vztahy osoby; ucinnost vyhodnoti konkretni formular. */
+function hr_fetch_employee_work_relations(mysqli $db, int $idPerson): array
+{
+    $stmt=$db->prepare('SELECT v.id_pracovni_vztah,v.id_pracovni_vztah_typ,v.datum_nastupu,v.datum_ukonceni,t.nazev AS vztah
+        FROM hr_pracovni_vztah v JOIN hr_cis_pracovni_vztah_typ t ON t.id_pracovni_vztah_typ=v.id_pracovni_vztah_typ
+        WHERE v.id_person=? AND v.platny=1 AND v.zruseno IS NULL ORDER BY v.datum_nastupu DESC,v.id_pracovni_vztah DESC');
+    $stmt->bind_param('i',$idPerson); $stmt->execute(); $rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC); $stmt->close();
+    return $rows;
 }

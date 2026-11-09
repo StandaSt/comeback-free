@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 /* Ucel: Ovladac druheho doplnovaciho HR importu s nahledem, potvrzenim a viditelnym prubehem. */
 declare(strict_types=1);
 require_once __DIR__.'/../../common/scripts/hr_import_udaje.php';
@@ -73,7 +74,7 @@ function cb_admin_hr_udaje_handle(): void
         echo '</pre><h2 role="alert">Import zastaven</h2><p>'.h($message).'</p><p>Při ztrátě spojení během potvrzení transakce nejdřív zkontrolujte výsledek v HR.</p>';
     }
     if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-    if ($write) cb_admin_chyba_audit(static function() use($success): void { cb_user_akce_zapis(['id_user_akce_typ'=>14,'modul'=>'administrace','objekt'=>'hr_import_udaje','pole'=>'spusteni','vysledek'=>$success ? 1 : 0,'zdroj'=>'administrace']); });
+    if ($write) cb_admin_chyba_audit(static function() use($success): void { cb_user_akce_zapis(['cinnost_server'=>true,'id_user_akce_typ'=>14,'modul'=>'administrace','objekt'=>'hr_import_udaje','pole'=>'spusteni','vysledek'=>$success ? 1 : 0,'zdroj'=>'administrace']); });
     echo '<p><a href="'.h(cb_root_url('index.php?m=administrace&page=spousteni_scriptu')).'">Zpět do administrace</a></p></body></html>';
     exit;
 }

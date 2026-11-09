@@ -1,5 +1,5 @@
 <?php
-/* Účel: Okno ručně zadaných změn IS; aktuální obsah čte z DB až při otevření. */
+/* Účel: Překryv změn IS nad PP s pevnou hlavičkou a samostatně posouvaným obsahem. */
 declare(strict_types=1);
 if (empty($_SESSION['login_ok'])) return;
 ?>
@@ -8,6 +8,8 @@ if (empty($_SESSION['login_ok'])) return;
         <h2 id="cb-verze-title">Verze a novinky</h2>
         <button type="button" class="cb_verze_close" data-cb-verze-close aria-label="Zavřít přehled verzí" autofocus>×</button>
     </div>
-    <div class="cb_verze_content" data-verze-content aria-live="polite"></div>
-    <div class="cb_verze_more"><button type="button" class="head_task_btn" data-verze-more hidden>Starší změny</button></div>
+    <div class="cb_verze_body">
+        <div class="cb_verze_content" data-verze-content aria-live="polite"></div>
+        <div class="cb_verze_more"><button type="button" class="head_task_btn" data-verze-more hidden>Starší změny</button></div>
+    </div>
 </dialog>

@@ -1,4 +1,4 @@
-/* Co-Link: zobrazeni historie, vlakna, viditelna precteni a akce nad zpravami. */
+/* Co-Link: zobrazeni historie, vlakna, prehledu precteni, osobniho zvyrazneni a akce nad zpravami. */
 (window.CoLinkParts ||= Object.create(null)).zpravy=function(ctx){
   'use strict';
   const {boot,$,state,embedded}=ctx;
@@ -39,11 +39,13 @@
     if(!list.length)box.append(node('div',state.search?'Žádná zpráva neodpovídá hledání.':'Zatím žádné zprávy. Napište první.','empty'));
     for(const m of list){
       const mine=Number(m.autor)===Number(state.me.id);
-      const article=node('article',undefined,'message'+(mine?' mine':''));article.dataset.id=m.id;article.dataset.revize=m.revize;
+      const marked=state.vyrizeni?.zpravy.includes(Number(m.id));
+      const article=node('article',undefined,'message'+(mine?' mine':'')+(marked?' task-marked':''));article.dataset.id=m.id;article.dataset.revize=m.revize;
       article.append(personAvatar(m.jmeno,state.people.find(p=>Number(p.id)===Number(m.autor))?.foto));
       const body=node('div',undefined,'message-body'),meta=node('div',undefined,'message-meta');meta.append(node('strong',m.jmeno),node('time',date(m.vytvoreno)));if(m.upraveno)meta.append(node('span','upraveno','edited'));body.append(meta);
       // Prvni cizi precteni je videt primo u vlastni zpravy; podrobny seznam zustava dostupny pod ni.
       if(mine&&!m.smazano){const status=node('span','Přečteno: ','message-read-status');status.append(node('span',m.prvni_precteni?date(m.prvni_precteni):'NE',m.prvni_precteni?'':'message-unread'));meta.append(status);}
+      if(marked)meta.append(node('span','⚑ K vyřízení','task-label'));
       const text=node('div',undefined,'message-text'+(m.smazano?' deleted':''));if(m.smazano)text.textContent='Zpráva byla smazána.';else textContent(text,m.text);body.append(text);
       // Priloha vede pres chraneny vstup; klient nikdy nedostava primou cestu do uloziste.
       const attachments=node('div',undefined,'attachments');for(const f of m.prilohy){const a=node('a','↗ '+f.nazev,'attachment');a.href='co_ajax/co_priloha.php?id='+f.id;a.append(node('small',bytes(f.velikost)));attachments.append(a);}body.append(attachments);
@@ -55,26 +57,17 @@
         if(!archived&&!mine)tools.append(button('Reagovat',()=>reactionPanel(m)));
         // Pocet odpovedi pochazi ze serveru; prazdne vlakno zustava bez zvyrazneni.
         if(!m.rodic)tools.append(button(Number(m.odpovedi)?'Vlákno · '+m.odpovedi:'Vlákno',()=>openThread(Number(m.id)),Number(m.odpovedi)>0?'has-replies':''));
+        if(state.vyrizeni?.pripraveno)tools.append(button(marked?'Vyřízeno ✓':'Vyřídit později',()=>ctx.toggleReminder(m,!marked),'task-toggle'));
         tools.append(button(Number(m.precteno_pocet)?'Přečetli '+m.precteno_pocet:'Přečtení',()=>readers(m)));
         if(m.lze_menit&&!archived){tools.append(button('Upravit',()=>editMessage(m)),button('Smazat',()=>deleteMessage(m)));}
         body.append(tools);
       }
       article.append(body);box.append(article);
     }
-    box.scrollTop=atBottom?box.scrollHeight:oldTop;scheduleReads();
+    box.scrollTop=atBottom?box.scrollHeight:oldTop;
   }
   // Otevre samostatny koncept a nejnovejsi konec vlakna, i kdyz dobiha predchozi synchronizace.
   async function openThread(id){saveDraft();state.thread=id;state.windowEnd=0;state.signature='';state.latestOnRender=true;loadDraft();await refresh();if(state.thread===id&&state.latestOnRender)await refresh();}
-  // Skutecne viditelne zpravy potvrzujeme po kratkem ustaleni, nikoli pri prijeti dat nebo push.
-  function scheduleReads(){clearTimeout(state.readTimer);state.readTimer=setTimeout(markVisible,650);}
-  // Potvrzuje jen zobrazenou revizi pri aktivnim okne bez modalniho prekryti.
-  async function markVisible(){
-    if(document.hidden||!document.hasFocus()||$('panel').open||!state.cid||!$('app').classList.contains('chat-open')&&matchMedia('(max-width:700px)').matches)return;
-    const rect=$('messages').getBoundingClientRect(),items=[];
-    // Dataset vraci text, API muze vratit cislo; sjednoceni typu umozni zpravu najit a potvrdit.
-    document.querySelectorAll('.message[data-id]').forEach(el=>{const r=el.getBoundingClientRect();const m=state.messages.find(x=>Number(x.id)===Number(el.dataset.id));if(m&&Number(m.autor)!==Number(state.me.id)&&!Number(m.precteno_mnou)&&!m.smazano&&r.bottom>rect.top+12&&r.top<rect.bottom-12)items.push({id:Number(m.id),revize:Number(m.revize)});});
-    if(items.length){try{await api('precteno',{konverzace:state.cid,zpravy:items});items.forEach(i=>{const m=state.messages.find(x=>Number(x.id)===i.id);if(m)m.precteno_mnou=1;});}catch(_){/* Pristi synchronizace potvrzeni bezpecne zopakuje. */}}
-  }
   // Prepne vlastni emoji reakci a obnovi zpravu.
   async function react(m,emoji){await api('reakce',{zprava:Number(m.id),emoji});state.signature='';await refresh();}
   // Nabidne podporovane reakce ke zprave.
@@ -86,5 +79,5 @@
   // Pred smazanim potvrdi konkretni zpravu a jeji prilohy.
   function deleteMessage(m){const p=panel('Smazat zprávu');p.append(node('p','Smazat tuto dosud nepřečtenou zprávu včetně jejích příloh?'),button('Smazat zprávu',async()=>{await api('smazat',{zprava:Number(m.id),revize:Number(m.revize)});$('panel').close();state.signature='';await refresh();},'primary'));}
 
-  return {savePosition,inlineText,textContent,renderMessages,openThread,scheduleReads,markVisible,react,reactionPanel,readers,editMessage,deleteMessage};
+  return {savePosition,inlineText,textContent,renderMessages,openThread,react,reactionPanel,readers,editMessage,deleteMessage};
 };

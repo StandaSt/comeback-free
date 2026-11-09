@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Připravuje nový přehled činnosti z jednotné evidence; první zapojenou agendou je Helpdesk. */
+/* Účel: Připravuje přehled osmi agend jednotné evidence v aktuálním rozsahu uživatele. */
 if (!isset($_SESSION['prava_stav'][111]) || !cb_pravo_ma(111)) {
     http_response_code(403);
     echo '<p>Nemáte právo zobrazit historii činnosti.</p>';

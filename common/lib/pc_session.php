@@ -7,7 +7,10 @@ declare(strict_types=1);
  * Vazbu profilu uchovava take u prihlaseni, aby ji dalsi session neprepsala.
  * Posledni kontakt urcuje stav online, nikoli platnost prihlaseni po uspani nebo vypadku site.
  * Zamitnute kontroly zaznamenava bez tokenu do neverejneho denniho diagnostickeho logu.
+ * Důvod nahrazení nebo zrušení uchovává také u konkrétního loginu, kde jej další přihlášení nepřepíše.
  */
+require_once __DIR__ . '/../db/db_login_ukonceni.php';
+require_once __DIR__ . '/login_stav.php';
 
 /** Zaznam duvodu nesmi zmenit vysledek overeni ani vypsat citliva data do odpovedi. */
 function cb_session_log_rejection(string $reason, array $checks = []): void
@@ -46,7 +49,7 @@ function cb_session_log_rejection(string $reason, array $checks = []): void
 /** Hranice stavu online v prehledu zarizeni; nejde o dobu platnosti prihlaseni. */
 function cb_pc_session_timeout_sec(): int
 {
-    return 150;
+    return 300;
 }
 
 function cb_pc_request_matches_session(): bool
@@ -99,7 +102,7 @@ function cb_pc_cookie_token(bool $create = false): string
     return $token;
 }
 
-// Aktivuje relaci a ve stejne transakci zachova identitu profilu v historii prihlaseni.
+// Aktivuje relaci a ve stejné transakci uchová profil i důvod ukončení předchozího loginu.
 function cb_pc_session_activate(mysqli $db, int $idUser, int $idLogin): void
 {
     if ($idUser <= 0 || $idLogin <= 0) {
@@ -132,6 +135,7 @@ function cb_pc_session_activate(mysqli $db, int $idUser, int $idLogin): void
         if (is_array($previous)) {
             $previousLogin = (int)($previous['id_login'] ?? 0);
             if ($previousLogin > 0 && $previousLogin !== $idLogin) {
+                cb_db_login_ukonceni_ulozit($db, (int)$previous['id_user'], $previousLogin, 'nahrazeno_prihlasenim');
                 $stmt = $db->prepare(
                     'UPDATE user_login SET duvod=0
                      WHERE id_login=? AND akce=1 AND duvod=2'
@@ -276,6 +280,7 @@ function cb_pc_session_is_current(mysqli $db, int $idUser, int $idLogin): bool
     return $ok;
 }
 
+/** Zruší právě aktuální profil a uchová první důvod u jeho konkrétního loginu. */
 function cb_pc_session_revoke_current(mysqli $db, string $reason): void
 {
     $pcToken = cb_pc_cookie_token(false);
@@ -288,7 +293,7 @@ function cb_pc_session_revoke_current(mysqli $db, string $reason): void
     $db->begin_transaction();
     try {
         $stmt = $db->prepare(
-            'SELECT id_login
+            'SELECT id_login, id_user
              FROM user_pc_session
              WHERE pc_hash=UNHEX(SHA2(?,256)) AND zruseno IS NULL
              LIMIT 1
@@ -304,6 +309,7 @@ function cb_pc_session_revoke_current(mysqli $db, string $reason): void
 
         $idLogin = is_array($row) ? (int)($row['id_login'] ?? 0) : 0;
         if ($idLogin > 0) {
+            cb_db_login_ukonceni_ulozit($db, (int)$row['id_user'], $idLogin, $reason);
             $stmt = $db->prepare(
                 'UPDATE user_login SET duvod=0
                  WHERE id_login=? AND akce=1 AND duvod=2'

@@ -12,10 +12,11 @@
  * Přehled členů rolí má vlastní delegovaný skript, nezávislý na ukládání práv.
  * Vypinatelna diagnostika meri pouze Co-Link a E-mail bez zmeny jejich sitoveho transportu.
  * Administracni prehled diagnostiky ma vlastni lokalni hodiny a detail pod radkem bez sitoveho dotazovani.
- * Nová historie má společný odesílač, aktivní jen v modulech s výslovným serverovým kontextem.
+ * Nová historie má společný odesílač a ověřené katalogové kontexty jednotlivých agend.
  * Nový přehled činnosti umožňuje nezávislé otevření více detailů.
  * Přehled verzí se vykreslí jednou mimo měněné menu a otevírá se delegovanou obsluhou.
  * Spolecny dvousloupcovy vyber je dostupny pred inicializaci E-mailu i pro dalsi formulare.
+ * Čtecí náhled týdne Směn má delegovanou obsluhu i pro částečnou navigaci.
  */
 declare(strict_types=1);
 
@@ -101,6 +102,9 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <?php // Chovani modulu Helpdesk v prohlizeci. ?>
 <?php // Jednotný odesílač nové historie musí být dostupný před adaptérem Helpdesku. ?>
 <script src="<?= h(cb_root_url('common/js/cinnost.js').'?v='.(string)filemtime(__DIR__.'/../js/cinnost.js')) ?>"></script>
+<?php require_once __DIR__.'/../lib/cinnost_napojeni.php'; ?>
+<script>window.CB_CINNOST_KONTEXT=<?= json_encode(cb_cinnost_napojeni_konfigurace(),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?>;</script>
+<script src="<?= h(cb_root_url('common/js/cinnost_moduly.js').'?v='.filemtime(__DIR__.'/../js/cinnost_moduly.js')) ?>" defer></script>
 <script src="<?= h(cb_root_url('helpdesk/hl_js/hl_helpdesk.js') . '?v=' . (is_file(__DIR__ . '/../../helpdesk/hl_js/hl_helpdesk.js') ? (string)filemtime(__DIR__ . '/../../helpdesk/hl_js/hl_helpdesk.js') : '1')) ?>"></script>
 <?php // Ovládání týdenních požadavků v modulu Směny. ?>
 <script src="<?= h(cb_root_url('smeny/js/pozadavky.js') . '?v=' . (is_file(__DIR__ . '/../../smeny/js/pozadavky.js') ? (string)filemtime(__DIR__ . '/../../smeny/js/pozadavky.js') : '1')) ?>"></script>
@@ -112,6 +116,7 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <script src="<?= h(cb_root_url('smeny/js/planovani_zamek.js') . '?v=' . (string)filemtime(__DIR__ . '/../../smeny/js/planovani_zamek.js')) ?>"></script>
 <?php // Klikací plánování zaměstnanců do směn. ?>
 <script src="<?= h(cb_root_url('smeny/js/planovani.js') . '?v=' . (is_file(__DIR__ . '/../../smeny/js/planovani.js') ? (string)filemtime(__DIR__ . '/../../smeny/js/planovani.js') : '1')) ?>"></script>
+<script src="<?= h(cb_root_url('smeny/js/nahled_tydne.js').'?v='.(string)filemtime(__DIR__.'/../../smeny/js/nahled_tydne.js')) ?>"></script>
 <?php // Adaptér běží po směnových editorech a čte jejich výsledný DOM i hodnoty. ?>
 <script src="<?= h(cb_root_url('smeny/js/aktivita.js').'?v='.(string)filemtime(__DIR__.'/../../smeny/js/aktivita.js')) ?>"></script>
 <?php // Otevření oznámení směn a souhlasu v modálu. ?>

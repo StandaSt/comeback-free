@@ -1,4 +1,4 @@
-/* Dialogovy panel a jeho obsah vcetne formularu skupin a kanalu. */
+/* Dialogy a formuláře Co-Linku; kompaktní administrace s pevnou horní částí a posuvem pouze v tabulce. */
 
 dialog {
   width:min(560px,calc(100% - 28px));
@@ -44,6 +44,54 @@ dialog::backdrop {
 
 .panel-actions button {
   text-align:left
+}
+
+/* Pevná výška i flex řetězec přidělí zbytek prostoru tabulce; dialog sám se nikdy neposouvá. */
+dialog[open]:has(.co-admin) { display:flex;flex-direction:column;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:hidden;border-radius:10px; }
+dialog[open]:has(.co-usage-active) { width:min(1240px,calc(100% - 24px));height:calc(100dvh - 24px); }
+dialog:has(.co-admin) .dialog-head { flex:0 0 auto;position:static;padding:5px 8px;min-height:34px; }
+dialog:has(.co-admin) .dialog-head h2 { font-size:16px;letter-spacing:0; }
+dialog:has(.co-admin) .dialog-head .icon-button { width:26px;height:26px;min-height:26px;padding:0; }
+#panel-content.co-admin { display:flex;flex:1 1 auto;min-height:0;min-width:0;padding:6px 8px;overflow:hidden; }
+.co-admin-root,#co-admin-tab-content,.co-usage-result { display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden; }
+.co-admin-tabs { display:flex;flex:0 0 auto;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:5px; }
+.co-admin-tabs button { min-height:28px;padding:3px 8px;font-size:12px;border-radius:5px; }
+.co-admin-tabs [aria-selected="true"] { background:var(--accent);border-color:#8dbca0;font-weight:600; }
+.co-usage-filters { display:flex;flex:0 0 auto;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 5px;font-size:12px; }
+.co-usage-filters .field { display:flex;flex:0 0 auto;align-items:center;gap:6px;min-width:0;margin:0; }
+.co-usage-filters .field>select { width:auto;min-height:27px;margin:0;padding:3px 24px 3px 6px;font-size:12px;border-radius:5px; }
+.co-usage-filters .check { margin:0;padding:0;gap:5px;font-size:12px; }
+.co-usage-filters .check input { width:15px;height:15px;min-height:15px;margin:0;padding:0; }
+/* Zachované souhrnné bloky jsou nízké, s hodnotou a popiskem vedle sebe. */
+.co-usage-cards { display:flex;flex:0 0 auto;flex-wrap:wrap;gap:4px;margin:0 0 5px; }
+.co-usage-cards>div { display:flex;align-items:baseline;gap:6px;border:1px solid var(--line);background:#f5f8f6;border-radius:5px;padding:4px 7px;min-width:0; }
+.co-usage-cards strong { font-size:13px;line-height:16px; }
+.co-usage-cards span { font-size:11px;line-height:16px;color:var(--muted); }
+.co-usage-table-wrap { flex:1 1 auto;min-height:0;min-width:0;max-width:100%;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:5px;margin:0; }
+.co-usage-table { border-collapse:separate;border-spacing:0;width:100%;font-size:12px;line-height:18px; }
+.co-usage-table th,.co-usage-table td { text-align:right;height:25px;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap; }
+.co-usage-table thead th { position:sticky;top:0;z-index:2;background:var(--is-soft,#f0f5f2); }
+.co-usage-table .filter-row th { top:0;z-index:3;height:30px;padding:0; }
+.co-usage-table .filter-row+tr th { top:30px; }
+.co-usage-table .filter-row th:first-child { min-width:175px; }
+.co-usage-table .filter-input { display:block;width:calc(100% - 8px);min-width:0;min-height:24px;height:24px;margin:3px 4px;padding:2px 5px;font-size:12px;border-radius:4px; }
+.co-usage-table th:first-child,.co-usage-table td:first-child { text-align:left; }
+.co-usage-sort { display:inline-flex;align-items:center;gap:4px;color:inherit;font-weight:600; }
+.co-usage-sort-arrow { font-weight:400; }
+.co-usage-table .co-usage-person { font-size:12px;text-decoration:underline;text-underline-offset:2px; }
+.co-usage-table tbody tr:hover>td { background:var(--is-control,#eef4f1); }
+.co-usage-section th { text-align:left;background:var(--is-soft,#f0f5f2); }
+.co-usage-detail-head { display:flex;flex:0 0 auto;align-items:center;gap:10px;margin-bottom:5px; }
+.co-usage-detail-head button { min-height:26px;padding:3px 7px;font-size:12px; }
+.co-admin .co-usage-detail-head h3 { font-size:14px;margin:0; }
+/* Jednoduché nastavení příloh má stejnou kompaktní velikost ovládání. */
+.co-admin #co-admin-tab-content>.field { flex:0 0 auto;margin:4px 0 8px;font-size:12px; }
+.co-admin #co-admin-tab-content>.field input { width:100px;min-height:28px;padding:4px 6px;font-size:12px; }
+.co-admin #co-admin-tab-content>button { align-self:flex-start;min-height:28px;padding:4px 8px;font-size:12px; }
+@media(max-width:700px) {
+  .co-usage-filters { gap:5px 10px; }
+  .co-usage-cards>div { padding:3px 5px;gap:4px; }
+  .co-usage-detail-head { gap:6px; }
 }
 
 .list-row {

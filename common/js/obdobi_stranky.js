@@ -1,4 +1,4 @@
-// Sdílený panel místního období; změna obnoví pouze vlastní blok a nikdy nepřenáší filtr do jiné stránky.
+// Sdílený panel místního období respektuje místní zarovnání; změna obnoví pouze vlastní blok a nepřenáší filtr do jiné stránky.
 (function () {
   'use strict';
   var timers = new WeakMap();
@@ -79,9 +79,11 @@
       var open = panel.classList.contains('is-hidden');
       panel.classList.toggle('is-hidden', !open); toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) {
-        // U pravého okraje se panel posune do viditelného okna.
-        panel.style.left = '0px'; var rect = panel.getBoundingClientRect();
-        panel.style.left = Math.min(0, window.innerWidth - rect.right - 12) + 'px';
+        // Nejprve platí zarovnání z CSS: Top report otevírá panel doleva od pravého okraje bloku.
+        panel.style.left = ''; var rect = panel.getBoundingClientRect();
+        // Případný přesah okna posuneme vůči skutečné pozici, aby se místní zarovnání nepřepsalo.
+        var shift = Math.min(0, window.innerWidth - rect.right - 12);
+        if (shift < 0) panel.style.left = (panel.offsetLeft + shift) + 'px';
       }
     }
     var quick = event.target.closest('[data-range]');

@@ -3,11 +3,14 @@
 /* Overuje vazbu a platnost prihlaseni; pri jeho zruseni odstrani i prebrani prav a odemceni e-mailovych schranek.
  * Kazde prihlaseni overuje samostatne; pocet soubeznych prihlaseni uzivatele neni omezen.
  * Zruseni identity odstrani i rozpracovanou vyzvu PIN; novy otevreny PIN zablokuje stare prihlaseni do jeho zmeny.
+ * Platnost končí po šesti hodinách bez skutečné akce; heartbeat ji neprodlužuje.
  * Duvody zamitnuti zaznamenava bez prihlasovacich tajemstvi do neverejneho diagnostickeho logu. */
+// Neplatná session uchovává také konec konkrétního loginu pro stav v přehledu.
 declare(strict_types=1);
 
 require_once __DIR__ . '/pc_session.php';
 require_once __DIR__ . '/login_pin.php';
+require_once __DIR__ . '/session_aktivita.php';
 
 if (!function_exists('cb_session_client_fingerprint')) {
     /**
@@ -144,15 +147,9 @@ if (!function_exists('cb_session_validate_after_login')) {
             return false;
         }
 
-        $maxSessionSeconds = 12 * 60 * 60;
-        if (($nowTs - $sessionStartTs) >= $maxSessionSeconds) {
-            cb_session_log_rejection('session_max_age');
-            return false;
-        }
-
-        $todayStart = (new DateTimeImmutable('today 08:00'))->getTimestamp();
-        if ($nowTs >= $todayStart && $sessionStartTs < $todayStart) {
-            cb_session_log_rejection('session_daily_boundary');
+        $lastActionTs = cb_session_aktivita_posledni();
+        if ($lastActionTs <= 0 || $lastActionTs > $nowTs || $nowTs >= cb_login_platnost_do($lastActionTs)->getTimestamp()) {
+            cb_session_log_rejection('session_inactivity_6h');
             return false;
         }
 
@@ -207,6 +204,7 @@ if (!function_exists('cb_session_forget_auth')) {
         unset($_SESSION['cb_timeout_min']);
         unset($_SESSION['cb_session_start_ts']);
         unset($_SESSION['cb_last_activity_ts']);
+        unset($_SESSION['cb_activity_policy']);
         unset($_SESSION['cb_system']);
         unset($_SESSION['cb_user_settings']);
         unset($_SESSION['cb_session_bound']);
@@ -256,6 +254,20 @@ if (!function_exists('cb_session_guard_entry')) {
         }
 
         if (!cb_session_validate_after_login()) {
+            // Evidence nesmí zabránit bezpečnému odmítnutí relace při výpadku databáze.
+            try {
+                $last = cb_session_aktivita_posledni();
+                $expired = $last > 0 && time() >= cb_login_platnost_do($last)->getTimestamp();
+                if ($expired) {
+                    // Přechod ze starého limitu uchová skutečný čas šestihodinové expirace.
+                    cb_db_login_aktivita_ulozit(db(), (int)($_SESSION['cb_user']['id_user'] ?? 0), (int)($_SESSION['cb_id_login'] ?? 0),
+                        date('Y-m-d H:i:s', $last), cb_login_platnost_do($last)->format('Y-m-d H:i:s'));
+                }
+                cb_db_login_ukonceni_ulozit(db(), (int)($_SESSION['cb_user']['id_user'] ?? 0),
+                    (int)($_SESSION['cb_id_login'] ?? 0), $expired ? 'timeout' : 'system');
+            } catch (Throwable $error) {
+                error_log('Nepodařilo se uložit důvod ukončení přihlášení.');
+            }
             cb_session_invalidate_auth();
 
             if (cb_session_is_internal_request()) {
@@ -267,5 +279,9 @@ if (!function_exists('cb_session_guard_entry')) {
             exit;
         }
 
+        // Plná navigace je skutečná akce; automatické interní obnovy platnost neprodlužují.
+        if ($touchValidPageRequest && !cb_session_is_internal_request() && cb_session_aktivita_je_navigace()) {
+            cb_session_aktivita_obnovit();
+        }
     }
 }

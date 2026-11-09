@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 // lib/odeslat_nezadane_reporty_pdf.php * Vytvori PDF v pameti a odesle je e-mailem
 declare(strict_types=1);
 
@@ -110,7 +111,7 @@ try {
         'type' => 'application/pdf',
     ]]);
 
-    cb_user_akce_zapis([
+    cb_user_akce_zapis(['cinnost_server'=>true,
         'id_user_akce_typ' => 16,
         'modul' => 'provoz',
         'objekt' => 'nezadane_reporty_pdf',
@@ -134,7 +135,7 @@ try {
     ], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     try {
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 20,
             'modul' => 'provoz',
             'objekt' => 'nezadane_reporty_pdf',

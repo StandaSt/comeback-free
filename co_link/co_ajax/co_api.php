@@ -5,8 +5,9 @@ require_once __DIR__.'/../../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('co_link');
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Co-Link: HTTP kontroly, smerovani, JSON a vypinatelne mereni; datove operace provadeji sluzby, puvodni URL api.php zustava funkcni. */
+/* Co-Link: HTTP kontroly a směrování včetně statistiky s právem 704 a evidence skutečné aktivity; identitu nové evidence ověřuje před změnou zařízení. */
 require_once __DIR__ . '/../co_lib/co_data.php';
+require_once __DIR__ . '/../co_lib/co_vyrizeni.php';
 // QR sluzby nacitaji jednotlive DB operace; pri samotnem include zadny QR dotaz neprobehne.
 require_once __DIR__ . '/../co_lib/co_qr_vytvoreni.php';
 require_once __DIR__ . '/../co_lib/co_qr_pripojeni.php';
@@ -14,6 +15,7 @@ require_once __DIR__ . '/../co_lib/co_qr_pripojeni.php';
 require_once __DIR__ . '/../co_lib/co_sprava_kanalu.php';
 require_once __DIR__ . '/../co_lib/co_sprava_zarizeni.php';
 require_once __DIR__ . '/../co_lib/co_nastaveni.php';
+require_once __DIR__ . '/../co_lib/co_vyuziti.php';
 require_once __DIR__ . '/../co_lib/co_podrobnosti_konverzace.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -67,14 +69,20 @@ try {
     cb_diag_bind($user,['device'=>(int)$identity['zarizeni'],'conversation'=>(int)($_GET['konverzace']??$d['konverzace']??0),'search_chars'=>mb_strlen((string)($_GET['hledat']??''))]);
     // Vazba plati i pro cteni: stare okno po zmene uctu nesmi nacist konverzace nove identity.
     co_csrf($identity);
-    $readActions=['stav','zpravy','lide','precteni','nastaveni','kanaly','zarizeni','clenove'];
+    require_once __DIR__.'/../co_lib/co_cinnost.php';
+    co_cinnost_identita_pred_operaci();
+    $readActions=['stav','zpravy','lide','precteni','nastaveni','kanaly','zarizeni','clenove','k_vyrizeni','vyuziti'];
     if($method==='GET' && !in_array($action,$readActions,true)) co_chyba('Tato akce vyžaduje POST.',405);
     $out=[];
     switch($action) {
+        case 'vyuziti':
+            $out=co_vyuziti_nacist($user,(string)($_GET['obdobi']??'30dni'),max(0,(int)($_GET['uzivatel']??0))); break;
+        case 'vyuziti_aktivita':
+            co_vyuziti_aktivita($user,(int)$identity['zarizeni'],$d); break;
         case 'otevreno':
             co_audit($user,'co_link_otevren',null,['prostredi'=>($d['prostredi']??'')==='is'?'IS':'Samostatný Co-Link','zarizeni'=>(int)$identity['zarizeni']]); break;
         case 'stav':
-            $out=['ja'=>['id'=>$user,'jmeno'=>$identity['jmeno']],'prava'=>co_prava($user),'konverzace'=>co_seznam($user)]; break;
+            $out=['ja'=>['id'=>$user,'jmeno'=>$identity['jmeno']],'prava'=>co_prava($user),'konverzace'=>co_seznam($user),'vyrizeni'=>co_vyrizeni_stav($user)]; break;
         case 'lide':
             // Ciselniky maji vlastni DB operace; jejich pole a poradi zustavaji zachovany.
             require_once __DIR__ . '/../co_db/co_sloty_nacist.php';
@@ -87,7 +95,15 @@ try {
             $out=co_konverzace_clenove($user,(int)($_GET['konverzace']??0)); break;
         case 'odeslat': $out=co_odeslat($user,$d); break;
         case 'upravit': case 'smazat': $out=co_men_zpravu($user,array_replace($d,['akce'=>$action])); break;
-        case 'precteno': co_precteno($user,(int)($d['konverzace']??0),(array)($d['zpravy']??[])); break;
+        case 'precteno':
+            // Otevření potvrzuje celou konverzaci; starší klientský seznam zpráv už rozsah neomezuje.
+            co_precteno($user,(int)($d['konverzace']??0));
+            $out=['konverzace'=>co_seznam($user)]; break;
+        case 'k_vyrizeni':
+            co_vyrizeni_vyzadovat();
+            $out=['zpravy'=>co_vyrizeni_seznam_nacist($user)]; break;
+        case 'vyrizeni':
+            $out=['vyrizeni'=>co_vyrizeni_zmenit($user,(int)($d['zprava']??0),!empty($d['oznaceno']))]; break;
         case 'precteni':
             $out=co_zprava_precteni($user,(int)($_GET['zprava']??0)); break;
         case 'reakce': co_reakce($user,(int)($d['zprava']??0),(string)($d['emoji']??'')); break;

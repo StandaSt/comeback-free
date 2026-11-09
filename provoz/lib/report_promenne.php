@@ -1,4 +1,5 @@
 <?php
+// Potvrzený zápis a jeho nová evidence patří do stejné transakce.
 declare(strict_types=1);
 
 const CB_REPORT_PROMENNE_PRAVO = 208;
@@ -112,6 +113,9 @@ function cb_report_promenne_save_value(mysqli $conn, string $variable, string $v
         $stmt->bind_param('disi', $woltDrive, $phmSoukrome, $platiOd, $idZadal);
         $stmt->execute();
         $stmt->close();
+        // Audit se uloží před potvrzením dat na témže spojení.
+        require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+        cb_cinnost_napojeni_operace('provoz',20003,14,(int)$conn->insert_id);
         $conn->commit();
     } catch (Throwable $e) {
         $conn->rollback();

@@ -1,5 +1,7 @@
 /*
  * Ucel souboru: Definuje vzhled interniho HR modulu vcetne kompaktniho vyberu vice dokumentu.
+ * Novy i existujici pracovni vztah sdili zalamovaci mrizku poli bez pevnych sirek.
+ * Filtr ID v seznamu ziskava misto z leve casti sousedniho filtru jmena.
  * Velikosti pisma vychazeji z pevne typograficke skaly aplikace.
  * Karta zamestnance ma kompaktni prazdne stavy a souhrn pobocek vedle titulku.
  * Zmensene svisle odstupy pracovniho pomeru plati jen uvnitr jeho vlastniho obalu.
@@ -2692,3 +2694,35 @@
 @media(max-width:600px){.hr_document_upload_form label{flex:1 1 100%;flex-wrap:wrap;}.hr_document_upload_form select{max-width:100%;}.hr_work_event_form .hr_document_upload{min-width:0;}.hr_document_upload_form button{min-height:40px;}}
 
 @media(min-width:901px){#hr-termination-form .hr_form_grid{grid-template-columns:max-content max-content max-content minmax(160px,1fr) minmax(190px,1fr);}}
+
+/* Vztah lze pridat i na mobilu; kazdy popisek zustava primo u sveho vstupu. */
+.hr_work_relation_fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+    gap: 6px 10px;
+    width: 100%;
+}
+.hr_work_relation_fields > label { min-width: 0; }
+.hr_work_relation_fields input, .hr_work_relation_fields select { width: 100%; min-width: 0; box-sizing: border-box; }
+[data-hr-hpp-confirm]:not([hidden]) { display: block; margin-top: 8px; }
+
+/* Autorovy styly labelu nesmi prebit skryti nepouzitych poli pro DPP/DPČ. */
+.hr_work_relation_fields > [hidden], [data-hr-hpp-confirm][hidden] { display: none; }
+
+/* Rozsireni ID nehybe sloupci tabulky ani pravym okrajem filtru jmena. */
+.hr_employee_list_table .hr_employee_list_filter_row > th:first-child { position: relative; }
+.hr_employee_list_table [data-hr-filter-id] {
+    position: absolute;
+    left: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: calc(6ch + 24px);
+    min-width: 0;
+    box-sizing: border-box;
+}
+.hr_employee_list_table [data-hr-filter-name] {
+    width: calc(100% - 24px);
+    min-width: 0;
+    margin-left: 24px;
+    box-sizing: border-box;
+}

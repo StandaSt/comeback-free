@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Jediné serverové rozhraní nové evidence činnosti pro všech osm modulů; převezme modul požadavku, doplní autora a čas, ověří číselníky a předá jednotný zápis.
+/* Účel: Jediné serverové rozhraní nové evidence činnosti pro všech osm modulů; převezme ověřený modul požadavku nebo adaptéru, doplní autora a čas a ověří jednotný zápis.
  * Samotný include nic nečte ani nezapisuje. Volá pouze důvěryhodný PHP kód po ověření přístupu k cíli.
  * Pole ani objekt identity se nikdy nepřebírají hromadně z POST/JSON. Prohlížeč bude mít samostatný ověřující vstup.
  * Chyby se hlásí výjimkou, nikoli tichým vynecháním záznamu. Transakci řídí volající, funkce neprovádí commit ani rollback.
@@ -24,7 +24,13 @@ function cb_cinnost_modul(): string
  */
 function cb_cinnost_zapsat(int $idAkce, array $parametry = []): array
 {
-    $modul = cb_cinnost_modul();
+    return cb_cinnost_zapsat_overene(cb_cinnost_modul(),$idAkce,$parametry);
+}
+
+/** Vnitřní provedení pro důvěryhodné modulové adaptéry; HTTP vstup nikdy nepředává identitu ani výsledek přímo sem. */
+function cb_cinnost_zapsat_overene(string $modul,int $idAkce,array $parametry): array
+{
+    cb_cinnost_tabulka($modul);
     cb_cinnost_parametry_overit($parametry);
     if ($idAkce < 1) throw new InvalidArgumentException('Neplatná akce činnosti.');
     $identity = $parametry['identita'] ?? CbCinnostIdentita::zIs();

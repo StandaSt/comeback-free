@@ -1,5 +1,5 @@
 <?php
-// Vykresluje denni report vcetne prestavek, COL a povinnych duvodu storen s ulozenim pod jejich seznamem.
+// Vykresluje denni report vcetne oddelenych castek Foodory a DJ cash, prestavek, COL a povinnych duvodu storen.
 declare(strict_types=1);
 
 $zrEditableDisabledAttr = !empty($isReadOnlyForm) ? ' disabled' : '';
@@ -437,7 +437,8 @@ $renderKuryrSavedRow = static function (array $row, callable $renderTimeInput) u
             <tr><td class="zr_restia_key">Foodora</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['dj_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong data-zr-restia-dj data-zr-value="<?= h(number_format((float)$restiaSummary['dj'], 2, '.', '')) ?>"><?= h(cb_format('p', $restiaSummary['dj'])) ?></strong></td></tr>
             <tr><td class="zr_restia_key">Web</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['web_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong data-zr-restia-web data-zr-value="<?= h(number_format((float)$restiaSummary['web'], 2, '.', '')) ?>"><?= h(cb_format('p', $restiaSummary['web'])) ?></strong></td></tr>
             <tr><td class="zr_restia_key">Wolt drive cash</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['wolt_cash_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong data-zr-restia-wolt-cash data-zr-value="<?= h(number_format((float)$restiaSummary['wolt_cash'], 2, '.', '')) ?>"><?= h(cb_format('p', $restiaSummary['wolt_cash'])) ?></strong></td></tr>
-            <tr><td class="zr_restia_key">DJ cash</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['dj_cash_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong data-zr-restia-dj data-zr-value="<?= h(number_format((float)$restiaSummary['dj'], 2, '.', '')) ?>"><?= h(cb_format('p', $restiaSummary['dj'])) ?></strong></td></tr>
+            <?php // Hotovostní Foodora má vlastní částku i datový atribut, nezávisle na online platbách. ?>
+            <tr><td class="zr_restia_key">DJ cash</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['dj_cash_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong data-zr-restia-dj-cash data-zr-value="<?= h(number_format((float)$restiaSummary['dj_cash'], 2, '.', '')) ?>"><?= h(cb_format('p', $restiaSummary['dj_cash'])) ?></strong></td></tr>
             <tr><td class="zr_restia_key">Ostatní</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['other_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong><?= h(cb_format('p', $restiaSummary['other'] ?? 0)) ?></strong></td></tr>
             <tr><td class="zr_restia_key">Kontrola</td><td class="zr_restia_value txt_r"><?= h(cb_format('i', $restiaSummary['control_count'] ?? 0)) ?></td><td class="zr_restia_value txt_r"><strong><?= h(cb_format('p', $restiaSummary['control_amount'] ?? 0)) ?></strong></td></tr>
           </tbody>

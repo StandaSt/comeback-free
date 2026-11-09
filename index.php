@@ -1,4 +1,5 @@
 <?php
+// Směruje ověřené dávky činnosti i obnovu šestihodinové platnosti skutečnou uživatelskou akcí.
 /*
  * Ucel souboru: Hlavni vstup aplikace. Ridi prihlaseni, session, smerovani modulu
  * a casne zpracovani pozadavku pred jakymkoli HTML vystupem.
@@ -37,6 +38,17 @@ require_once __DIR__ . '/provoz/lib/logout_handler.php';
 // Odkaz z push směn přežije přihlášení i mezikrok důvěryhodného zařízení.
 cb_smeny_oznameni_navrat();
 
+// Akce prohlížeče obnoví limit až po kontrole dosud platné session a CRF ochrany.
+if (!empty($_SESSION['login_ok']) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && isset($_SERVER['HTTP_X_COMEBACK_USER_ACTION'])) {
+    cb_crf_vyzaduj();
+    cb_session_aktivita_obnovit();
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['ok'=>true, 'server_ts'=>time(), 'session_end_ts'=>cb_session_aktivita_konec()], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 /* Heartbeat potvrzuje, ze prihlasene okno je stale otevrene a patri aktualni session zarizeni. */
 if (
     !empty($_SESSION['login_ok'])
@@ -44,7 +56,8 @@ if (
     && isset($_SERVER['HTTP_X_COMEBACK_HEARTBEAT'])
 ) {
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'server_ts' => time()], JSON_UNESCAPED_UNICODE);
+    header('Cache-Control: no-store');
+    echo json_encode(['ok' => true, 'server_ts' => time(), 'session_end_ts'=>cb_session_aktivita_konec()], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -352,6 +365,12 @@ if (!empty($_SESSION['login_ok']) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POS
     exit;
 }
 
+// Nová činnost má vlastní ověřený vstup, který neotevírá stránku modulu ani jeho plánovací zámky.
+if (isset($_GET['cinnost_modul'])) {
+    require_once __DIR__.'/common/lib/cinnost_napojeni.php';
+    cb_cinnost_napojeni_prijem(is_string($_GET['cinnost_modul'])?$_GET['cinnost_modul']:'');
+    exit;
+}
 if (!empty($_SESSION['login_ok']) && (isset($_GET['helpdesk_action']) || isset($_POST['helpdesk_action']))) {
     cb_modul_nacti('helpdesk');
     exit;

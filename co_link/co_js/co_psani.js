@@ -1,4 +1,4 @@
-/* Co-Link: koncepty, editor, zminky, prilohy z vyberu i schranky a spolehliva fronta odesilani. */
+/* Co-Link: koncepty, editor, zminky, prilohy z vyberu i schranky a spolehliva fronta odesilani s volitelnou osobni pripominkou. */
 (window.CoLinkParts ||= Object.create(null)).psani=function(ctx){
   'use strict';
   const {$,state}=ctx;
@@ -73,9 +73,9 @@
   // Propoji editor, prilohy a odeslani jednou pri inicializaci aplikace.
   function bindComposer(){
     ctx.composerEditor=CoEditor.create($('message-editor'),{id:'message-text',onChange:()=>{saveDraft();resizeComposer();mentions();},onMention:mentions,onPasteFiles:files=>uploadFiles(files).catch(fail)});
-    ctx.composerEditor.footer.prepend($('attach'));ctx.composerEditor.footer.append($('send-message'));
+    ctx.composerEditor.footer.prepend($('attach'));const sends=node('div',undefined,'send-actions');sends.append($('send-message'),$('send-reminder'));ctx.composerEditor.footer.append(sends);
     $('message-text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();$('composer').requestSubmit();}});
-    $('composer').addEventListener('submit',e=>{e.preventDefault();const text=ctx.composerEditor.value;if(!ctx.composerEditor.text.trim()&&!state.staged.length)return;if(ctx.composerEditor.text.length>20000){notice('Zpráva může mít nejvýše 20 000 znaků.');return;}if($('attach').disabled){notice('Počkejte na dokončení nahrávání příloh.');return;}const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');state.queue.push({klient_id:id,konverzace:state.cid,rodic:state.thread||null,text,prilohy:state.staged.map(f=>Number(f.id)),failed:false});persist();ctx.composerEditor.clear();CoEmoji.close();saveDraft();state.staged=[];renderStaged();resizeComposer();pending();flush();});
+    $('composer').addEventListener('submit',e=>{e.preventDefault();const remind=e.submitter?.id==='send-reminder';if(remind&&!state.vyrizeni?.pripraveno){notice('Osobní připomínky zatím nejsou připravené.');return;}const text=ctx.composerEditor.value;if(!ctx.composerEditor.text.trim()&&!state.staged.length)return;if(ctx.composerEditor.text.length>20000){notice('Zpráva může mít nejvýše 20 000 znaků.');return;}if($('attach').disabled){notice('Počkejte na dokončení nahrávání příloh.');return;}const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');state.queue.push({klient_id:id,konverzace:state.cid,rodic:state.thread||null,text,pripomenout:remind,prilohy:state.staged.map(f=>Number(f.id)),failed:false});persist();ctx.composerEditor.clear();CoEmoji.close();saveDraft();state.staged=[];renderStaged();resizeComposer();pending();flush();});
     $('attach').addEventListener('click',()=>{const p=panel('Přiložit ke zprávě');p.append(button('Vybrat fotografie nebo soubory',()=>{$('panel').close();$('file').click();}),button('Vyfotit na telefonu',()=>{$('panel').close();$('camera').click();}));});$('file').addEventListener('change',()=>upload($('file')).catch(fail));$('camera').addEventListener('change',()=>upload($('camera')).catch(fail));
   }
 

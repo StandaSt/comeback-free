@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Účel: Autorizovaný společný vstup osobních sdělení, jejich zobrazení a přečtení.
- * Správu příjemců předává samostatné knihovně Administrace, nepoužívá push oznámení.
+ * Správu příjemců, editaci a ukončení platnosti předává knihovně Administrace, nepoužívá push oznámení.
  */
 require_once __DIR__.'/../db/db_admin_sdeleni.php';
 
@@ -37,7 +37,7 @@ function cb_sdeleni_vstup(): void
     header('Cache-Control: no-store');
     try {
         $user=cb_sdeleni_user();
-        if (in_array($action,['ciselniky','nahled','zverejnit'],true)) {
+        if (in_array($action,['ciselniky','nahled','zverejnit','upravit','ukoncit'],true)) {
             require_once __DIR__.'/../../administrace/admin_lib/admin_sdeleni.php';
             $data=cb_admin_sdeleni_vstup($action,$user);
         } elseif ($action==='seznam' && ($_SERVER['REQUEST_METHOD']??'GET')==='GET') {

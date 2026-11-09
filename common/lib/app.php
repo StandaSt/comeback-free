@@ -1,7 +1,7 @@
 <?php
 // lib/app.php * Verze: V7 * Aktualizace: 06.05.2026
 declare(strict_types=1);
-// Zpristupni oddelene nacitani osoby a sestaveni zobrazovaneho jmena vsem modulum bez dotazu do DB.
+// Zpřístupní společné knihovny a nastavení účtu; limit nečinnosti je šest hodin od poslední akce.
 require_once __DIR__.'/osoba_jmeno.php';
 
 /* Samostatny E-mail se zapojuje s vlastnim pravem 800 a udalostmi navigace.
@@ -373,7 +373,7 @@ if (!function_exists('cb_store_system_settings')) {
         }
 
         $_SESSION['cb_system'] = $data;
-        $_SESSION['cb_timeout_min'] = 720;
+        $_SESSION['cb_timeout_min'] = 360;
     }
 }
 
@@ -448,7 +448,7 @@ if (!function_exists('cb_store_user_settings')) {
         $data['aktivni_modul'] = $aktivniModul;
 
         $_SESSION['cb_user_settings'] = $data;
-        $_SESSION['cb_timeout_min'] = 720;
+        $_SESSION['cb_timeout_min'] = 360;
     }
 }
 

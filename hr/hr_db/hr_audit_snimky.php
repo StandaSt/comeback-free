@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /* Účel: Vymezuje skutečné zapisovací akce HR a bezpečné snímky jejich dat pro audit.
  * Identifikátory tabulek a podmínky pocházejí výhradně z této pevné definice, nikdy z POST.
+ * Samostatne zalozeni pracovniho vztahu eviduje vcetne pripadneho nahrazeni HPP.
  * U fotografie porovnává aktuální soubor podle ID osoby bez verzování osobních údajů.
  * Nahrani dokumentu i ukonceni zahrnuje jejich metadata; obsah souboru se do auditu nekopiruje.
  */
@@ -17,6 +18,7 @@ function hr_audit_plan(string $action, array $input): ?array
         'hr_zamestnanec_foto_ulozit'=>['Fotografie zaměstnance','osoba'],
         'hr_zamestnanec_dokumenty_pridat'=>['Přidán dokument','osoba'],
         'hr_zamestnanec_overit'=>['Ověřena karta zaměstnance','osoba'],
+        'hr_pracovni_pomer_pridat'=>['Přidán pracovní vztah','osoba'],
         'hr_pracovni_pomer_upravit'=>['Změněn pracovní poměr','osoba'],
         'hr_pracovni_preruseni_ulozit'=>['Evidováno přerušení','osoba'],
         'hr_pracovni_preruseni_uzavrit'=>['Ukončeno přerušení','osoba'],

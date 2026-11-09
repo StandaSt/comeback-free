@@ -11,6 +11,7 @@
  * Opakovany klik na vybrane stranky Provozu znovu overi stari dat Restie pred nactenim obsahu.
  * Nepovoleny modul se neotevira ani pres stary odkaz; dosavadni pracovni plocha zustava zobrazena.
  * Co-Link se nacita stejnou cestou do PP; odstraneni jeho ramce zaroven ukonci klienta pri zmene modulu.
+ * Společný obal PP a místo pro info správce přetrvávají; navigace vyměňuje pouze obsah modulu.
  */
 (function(){
   'use strict';
@@ -23,6 +24,13 @@
   var povoleneModuly = ['provoz', 'hr', 'smeny', 'ukoly', 'helpdesk', 'administrace', 'co_link', 'email'];
   window.CB_ACTIVE_MAIN_MODULE = activeMainModule;
   if (!root) return;
+  // Modulová PP je uvnitř společné plochy; její vlastní CSS neřídí systémové info.
+  var workspace = root.querySelector('[data-cb-workspace]') || root;
+  if (workspace !== root) {
+    var initialPp = root.querySelector('.pp');
+    if (initialPp) workspace.appendChild(initialPp);
+    workspace.hidden = false;
+  }
   var initialParams = new URLSearchParams(window.location.search);
   history.replaceState(null, '', publicShellUrl);
   var currentShellKey = makeShellKey(activeMainModule, initialParams);
@@ -89,7 +97,7 @@
     pp = document.createElement('section');
     pp.className = 'pp';
     pp.appendChild(errorBox);
-    root.appendChild(pp);
+    workspace.appendChild(pp);
   }
 
   function formatElapsed(ms) {
@@ -249,7 +257,7 @@
       pp.className = 'pp is-page-loading';
       pp.setAttribute('data-module', moduleName);
       pp.innerHTML = html;
-      root.appendChild(pp);
+      workspace.appendChild(pp);
     }
 
     var loader = pp ? pp.querySelector('.cb_page_loader') : null;
@@ -337,8 +345,13 @@
     if (moduleChanged) {
       response.content.querySelectorAll('.blok_menu').forEach(function (menu) { menu.remove(); });
       Array.from(root.children).forEach(function (child) {
-        if (!child.classList.contains('blok_hlavicka') && !child.classList.contains('blok_menu')) child.remove();
+        if (child !== workspace && !child.classList.contains('blok_hlavicka') && !child.classList.contains('blok_menu')) child.remove();
       });
+      if (workspace !== root) {
+        var oldPp=workspace.querySelector('.pp');
+        if (oldPp) oldPp.remove();
+        workspace.appendChild(nextPp);
+      }
       root.appendChild(response.content);
     } else {
       var currentPp=root.querySelector('.pp');
@@ -394,7 +407,7 @@
       theme.querySelector('[name="cb_theme_return"]').value=moduleUrl(moduleName,nav.dataset.menuKey,page||nav.dataset.menuDefault);
     }
     var oldMenu=root.querySelector('.blok_menu');
-    if (oldMenu) oldMenu.replaceWith(nav); else root.insertBefore(nav,root.querySelector('.pp'));
+    if (oldMenu) oldMenu.replaceWith(nav); else root.insertBefore(nav,workspace !== root ? workspace : root.querySelector('.pp'));
   }
 
   function setClickedMenuActive(link) {

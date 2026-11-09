@@ -6,6 +6,7 @@ declare(strict_types=1);
  * E-mail pouziva prava 800, 801 a 802 pro vstup, spolecnou postu a spravu pripojeni.
  * Administrace tento seznam pouze cte; stav se nikde rucne neuklada.
  * Soubezna prihlaseni jsou povolena vsem a nemaji vlastni pravo.
+ * Právo 704 zpřístupňuje statistiku využití Co-Linku.
  * Pri zapojeni dalsiho prava do kontrol pristupu se jeho ID doplni take sem.
  */
 
@@ -19,7 +20,7 @@ if (!function_exists('cb_prava_funkcni_ids')) {
             400, 403, 404, 405, 407, 409,
             500,
             600, 601, 602, 604, 605,
-            700, 701, 702, 703,
+            700, 701, 702, 703, 704,
             800, 801, 802,
         ];
     }

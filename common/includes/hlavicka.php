@@ -7,6 +7,7 @@
  * Co-Link se prepina do PP ikonou Co s indikaci neprectenych zprav; ikona je viditelna pouze s pravem 700.
  * Na uzkem mobilu sdili puvodni prepinace rozbalovaci nabidku; prava i osobni stitky zustavaji stejne.
  * Mobilní Směny používají úspornou lištu; návrat do IS znovu zpřístupní celou hlavičku.
+ * HelpDesk odděluje štítek všech neuzavřených tiketů od červeného počtu nových nepřečtených tiketů.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/../lib/priprava_hlavicky.php';
@@ -64,6 +65,7 @@ $cbHeaderMaintenanceActive = $cbLoginOk
       <button type="button" class="head_task_btn head_task_btn--helpdesk<?= !$cbHeaderModuleAllowed['helpdesk'] ? ' is-disabled' : '' ?>" data-cb-module-link="1" data-cb-module="helpdesk" data-cb-module-disabled="<?= $cbHeaderModuleAllowed['helpdesk'] ? '0' : '1' ?>" data-cb-tooltip-warning="<?= $cbHeaderModuleAllowed['helpdesk'] ? '0' : '1' ?>" aria-disabled="<?= $cbHeaderModuleAllowed['helpdesk'] ? 'false' : 'true' ?>"<?= !$cbHeaderModuleAllowed['helpdesk'] ? ' title="' . h($cbHeaderModuleDeniedText) . '"' : '' ?>>
         <span class="head_module_name">HelpDesk</span>
         <span class="head_module_tags" data-cb-header-tags="helpdesk"></span>
+        <span class="head_helpdesk_new" data-cb-helpdesk-new hidden role="status"></span>
       </button>
 
 

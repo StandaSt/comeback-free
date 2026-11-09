@@ -1,3 +1,4 @@
+// Pridani vztahu je samostatne; zanik prekryvajicich HPP vyzaduje souhlas s konkretnimi intervaly.
 // Dokumenty se prenaseji po jednom s moznosti opakovani; HR zapis a obnova karty zustavaji spolecne pro cely vyber.
 // Ovladani oblasti, vice MAIN a HR formularu; karta chrani neulozene zmeny a uklada portret pouze jako ctvercovy vyrez.
 (() => {
@@ -587,6 +588,44 @@
                 return;
             }
 
+            // Dohody se navzajem neukoncuji. Souhlas s nahrazenim HPP neplati po zmene intervalu.
+            const confirmation=form.querySelector('[data-hr-hpp-confirm]');
+            const consent=confirmation?.querySelector('input');
+            const conflictIds=form.querySelector('[data-hr-hpp-ids]');
+            const start=form.elements.namedItem('datum_nastupu');
+            const isoDate=value => {
+                const match=String(value).trim().match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/);
+                return match ? match[3]+'-'+match[2].padStart(2,'0')+'-'+match[1].padStart(2,'0') : '';
+            };
+            const updateHpp=() => {
+                if (!confirmation || !consent || !conflictIds) return;
+                const hppRelations=JSON.parse(form.dataset.hrHppRelations || '[]');
+                const date=isoDate(start.value);
+                const conflicts=type.value===form.dataset.hrWorkTypeHpp && date ? hppRelations
+                    .filter(row => (!row.datum_ukonceni || row.datum_ukonceni>=date)
+                        && (!form.dataset.hrRelationEnd || row.datum_nastupu<=form.dataset.hrRelationEnd))
+                    .sort((a,b)=>Number(a.id_pracovni_vztah)-Number(b.id_pracovni_vztah)) : [];
+                const fingerprint=conflicts.map(row=>row.id_pracovni_vztah+':'+row.datum_nastupu+':'+(row.datum_ukonceni || '')).join('|');
+                const consentKey=date+'|'+fingerprint;
+                if (confirmation.dataset.consentKey!==consentKey) consent.checked=false;
+                confirmation.dataset.consentKey=consentKey;
+                conflictIds.value=fingerprint;
+                confirmation.hidden=conflicts.length===0;
+                consent.disabled=conflicts.length===0;
+                consent.required=conflicts.length>0;
+                const format=value=>value.split('-').reverse().join('.');
+                const end=new Date(date+'T12:00:00'); end.setDate(end.getDate()-1);
+                const previous=Number.isNaN(end.valueOf()) ? '' : end.toLocaleDateString('cs-CZ');
+                const details=conflicts.map(row=>'HPP od '+format(row.datum_nastupu)+(row.datum_nastupu>=date
+                    ? ' bude zrušen' : ' bude ukončen k '+previous));
+                confirmation.querySelector('[data-hr-hpp-warning]').textContent='Potvrzuji nahrazení HPP: '+details.join('; ')+'.';
+            };
+            type.addEventListener('change',updateHpp);
+            start.addEventListener('input',updateHpp);
+            start.addEventListener('change',updateHpp);
+            form.addEventListener('submit',updateHpp);
+            updateHpp();
+
             const setHidden = (items, hidden) => items.forEach((item) => { item.hidden = hidden; });
             const hpp = form.dataset.hrWorkTypeHpp;
             const dpp = form.dataset.hrWorkTypeDpp;
@@ -895,13 +934,21 @@
     // Obnovi ulozeny blok a zavisle casti; ostatni rozepsane formulare zustavaji stejnymi DOM uzly.
     const refreshEmployeeBlock = (card, nextCard, form) => {
         const key = form.dataset.hrEmployeeForm;
-        const keys = key === 'relation' ? ['relation', 'interruption', 'termination'] :
+        const keys = ['relation','relation-add'].includes(key) ? ['relation-picker', 'relation', 'relation-add', 'interruption', 'termination'] :
             (key === 'function' || key === 'slot') ? ['slot', 'function', 'branches'] : [key];
         keys.forEach(blockKey => {
             const selector = `[data-hr-employee-block="${blockKey}"]`;
             const current = card.querySelector(selector);
             const next = nextCard.querySelector(selector);
-            if (!current) return;
+            if (!current) {
+                if (next && ['interruption','termination'].includes(blockKey)) {
+                    const anchor=blockKey==='termination'
+                        ? card.querySelector('[data-hr-employee-block="interruption"]') || card.querySelector('[data-hr-employee-block="relation-add"]')
+                        : card.querySelector('[data-hr-employee-block="relation-add"]');
+                    anchor?.after(next);
+                }
+                return;
+            }
             if (!next) {
                 if (blockKey !== 'termination') throw new Error('Obnovená karta nemá požadovaný blok.');
                 current.remove();
@@ -910,6 +957,8 @@
             editableForms(current).filter(other => other !== form && employeeChanged(other)).forEach(other => {
                 const replacement = next.querySelector(`#${other.id}`);
                 if (!replacement) throw new Error('Rozpracovaný formulář nelze bezpečně zachovat.');
+                other.dataset.hrHppRelations=replacement.dataset.hrHppRelations || '[]';
+                other.dataset.hrRelationEnd=replacement.dataset.hrRelationEnd || '';
                 // Novy pracovni vztah musi prevzit i rozepsane preruseni; hodnoty uzivatele nemenime.
                 replacement.querySelectorAll('input[type="hidden"]').forEach(hidden => {
                     const field = other.elements.namedItem(hidden.name);
@@ -984,6 +1033,12 @@
         event.preventDefault();
         event.stopPropagation();
         if (employeeSaving || !employeeChanged(form) || !form.reportValidity()) return;
+        // Pridani dalsiho vztahu nesmi presmerovat rozepsane ukonceni nebo upravu na novou smlouvu.
+        if (form.dataset.hrEmployeeForm==='relation-add' && editableForms(card).some(other=>other!==form
+            && ['relation','interruption','termination'].includes(other.dataset.hrEmployeeForm) && employeeChanged(other))) {
+            employeeNotice(card,'relation-add','Nejprve uložte rozepsanou úpravu, přerušení nebo ukončení stávajícího vztahu.',false);
+            return;
+        }
         const body = new FormData(form);
         const controls = [...form.elements].filter(control => 'disabled' in control);
         const disabled = controls.map(control => control.disabled);

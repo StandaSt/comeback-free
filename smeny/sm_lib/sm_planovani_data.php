@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
+/* Tydenni hodiny pocitaji jen interni verze; externi prevzate smeny nejsou zdrojem modulu. */
 /* Účel: Načte týdenní hodiny, samostatné příjmení a jméno z HR a rozpis s názvy slotů a základními sloupci; šablona doplní i volitelné pozice a zachová pracovní i zveřejněné směny. */
 require_once __DIR__.'/../../common/lib/smeny_verejny_zdroj.php';
 
@@ -109,7 +110,7 @@ function cb_smeny_planovani_upravit(mysqli $db, array $plan, int $idPerson): voi
     cb_smeny_audit_zapis($db,$idPerson,'otevreny_upravy','rozpis',$idPlan,null,null);
 }
 
-/** Souhrn bere jednu aktuální interní verzi pobočky; externí plán jen tam, kde interní rozpis není. */
+/** Souhrn bere jednu aktualni interni verzi kazde pobocky, bez externi nahrady. */
 function cb_smeny_planovani_tydenni_hodiny(mysqli $db,array $plan): array
 {
     $ids=array_values(array_unique(array_filter(array_map('intval',array_column($plan['blocks'],'id_person')))));
@@ -119,14 +120,9 @@ function cb_smeny_planovani_tydenni_hodiny(mysqli $db,array $plan): array
         SELECT s.id_person,r.id_pob,s.id_slot,s.zacatek,s.konec FROM smeny_rozpis r
         JOIN smeny_smena s ON s.id_smeny_rozpis=r.id_smeny_rozpis AND s.verze=COALESCE(r.pracovni_verze,r.zverejnena_verze)
         WHERE r.tyden_od=? AND s.id_person IN ('.$list.')
-        UNION ALL
-        SELECT v.id_person,v.id_pob,v.id_slot,v.zacatek,v.konec FROM ('.cb_smeny_verejny_zdroj_sql().') v
-        WHERE v.zdroj=1 AND v.start_day=? AND v.id_person IN ('.$list.')
-        AND NOT EXISTS(SELECT 1 FROM smeny_rozpis r WHERE r.id_pob=v.id_pob AND r.tyden_od=v.start_day
-            AND COALESCE(r.pracovni_verze,r.zverejnena_verze) IS NOT NULL)
         ) v JOIN pobocka p ON p.id_pob=v.id_pob LEFT JOIN cis_slot c ON c.id_slot=v.id_slot
         GROUP BY v.id_person,v.id_pob,p.nazev,v.id_slot,c.slot ORDER BY p.nazev,v.id_slot';
-    $stmt=cb_smeny_planovani_sql($db,$sql,'ss',[$plan['tyden_od'],$plan['tyden_od']]);
+    $stmt=cb_smeny_planovani_sql($db,$sql,'s',[$plan['tyden_od']]);
     $rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
     return $rows;
 }

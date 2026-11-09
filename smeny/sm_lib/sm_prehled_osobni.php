@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/sm_prehled_porovnani.php';
+/* Mesicni souhrny rozbaluji porovnani planu a reportu; historie obsahuje jen mesice s vlastnimi IS daty. */
 /* Účel: Sestaví skutečné hodiny z platných reportů IS a týdny s reporty minulých provozních dnů a interním plánem aktuálních i budoucích dnů. */
 
 /** Praha určuje kalendářní součty; provozní den se stejně jako denní report překlápí v 06:00. */
@@ -54,14 +56,21 @@ function cb_smeny_prehled_dny(array $plans, DateTimeImmutable $start, array $rep
 }
 
 /** Čisté sestavení společné pro aplikaci i izolované ověření kombinace reportů a plánů. */
-function cb_smeny_prehled_osobni_sestavit(array $reports, array $plans, array $period): array
+function cb_smeny_prehled_osobni_sestavit(array $reports, array $plans, array $period, array $months = [], ?string $history = null): array
 {
-    $groups = [];
-    foreach ([['Tento týden',$period['week'],$period['next']], ['Tento měsíc',$period['month'],$period['month']->modify('+1 month')],
-        ['Minulý měsíc',$period['previous'],$period['month']]] as $index=>[$label,$start,$end]) {
-        $groups[] = ['label'=>$label, 'from'=>$start, 'to'=>$end->modify('-1 day'),
-            'sloty'=>cb_smeny_prehled_hodiny($reports,$start,$end), 'detail'=>$index===0,
-            'evidence'=>$index===0?array_values(array_filter($reports,static fn(array $r):bool=>$r['datum'] >= $start->format('Y-m-d') && $r['datum'] < $end->format('Y-m-d'))):[]];
+    $older=array_values(array_filter($months,static fn(string $m): bool=>$m<$period['month']->format('Y-m')));
+    $default=$period['previous']->format('Y-m');
+    $selected=in_array($history,$older,true)?$history:(in_array($default,$older,true)?$default:($older[0]??$default));
+    $past=new DateTimeImmutable($selected.'-01',new DateTimeZone('Europe/Prague'));
+    $today=$period['now']->setTime(0,0);$until=$today->modify('+1 day');
+    $groups=[];
+    foreach ([['Tento týden',$period['week'],min($period['next'],$until)],
+        ['Tento měsíc ('.cb_smeny_prehled_mesic_nazev($period['month']->format('Y-m')).')',$period['month'],$until],
+        [$selected===$period['previous']->format('Y-m')?'Minulý měsíc':'Historie',$past,$past->modify('+1 month')]] as $index=>[$label,$start,$end]) {
+        $last=$end->modify('-1 day');
+        $groups[]=['label'=>$label,'from'=>$start,'to'=>$last,'sloty'=>cb_smeny_prehled_hodiny($reports,$start,$end),'detail'=>true,
+            'porovnani'=>cb_smeny_prehled_porovnani($reports,$plans,$start,$last,$period['now']),
+            'history'=>$index===2?$older:[],'selected'=>$selected,'month_label'=>$index===2?cb_smeny_prehled_mesic_nazev($selected).' '.$past->format('Y'):null];
     }
     $nextDays = cb_smeny_prehled_dny($plans,$period['next'],[],$period['workday']);
     $nextPlanned = array_filter($nextDays,static fn(array $day):bool=>$day['smeny']!==[] )!==[];
@@ -75,12 +84,17 @@ function cb_smeny_prehled_osobni_sestavit(array $reports, array $plans, array $p
 }
 
 /** Součty načte z finálních reportů IS, budoucnost ze zveřejněného interního plánu; identita je vždy serverová. */
-function cb_smeny_prehled_osobni(mysqli $db, int $person, ?DateTimeImmutable $now = null): array
+function cb_smeny_prehled_osobni(mysqli $db, int $person, ?DateTimeImmutable $now = null, ?string $history = null): array
 {
-    $period = cb_smeny_prehled_obdobi($now);
-    $from = min($period['previous'], $period['week']);
-    $reports = cb_smeny_prehled_osobni_reporty($db,$person,$from->format('Y-m-d'),
-        (new DateTimeImmutable($period['workday'],new DateTimeZone('Europe/Prague')))->modify('+1 day')->format('Y-m-d'));
-    $plans = cb_smeny_prehled_osobni_smeny($db,$person,$period['week']->format('Y-m-d H:i:s'),$period['end']->modify('+1 day')->format('Y-m-d H:i:s'));
-    return cb_smeny_prehled_osobni_sestavit($reports,$plans,$period);
+    $period=cb_smeny_prehled_obdobi($now);
+    $months=cb_smeny_prehled_osobni_mesice($db,$person,$period['now']->format('Y-m-d'));
+    $older=array_values(array_filter($months,static fn(string $m): bool=>$m<$period['month']->format('Y-m')));
+    // Volne zadany mesic ani osoba z URL nerozsiri serverem sestavenou nabidku.
+    $selected=in_array($history,$older,true)?$history:null;
+    $default=$period['previous']->format('Y-m');
+    $target=$selected??(in_array($default,$older,true)?$default:($older[0]??$default));
+    $from=min(new DateTimeImmutable($target.'-01',new DateTimeZone('Europe/Prague')),$period['previous'],$period['week']);
+    $reports=cb_smeny_prehled_osobni_reporty($db,$person,$from->format('Y-m-d'),$period['now']->modify('+1 day')->format('Y-m-d'));
+    $plans=cb_smeny_prehled_osobni_smeny($db,$person,$from->format('Y-m-d H:i:s'),$period['end']->modify('+1 day')->format('Y-m-d H:i:s'));
+    return cb_smeny_prehled_osobni_sestavit($reports,$plans,$period,$months,$selected);
 }

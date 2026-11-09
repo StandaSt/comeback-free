@@ -1,7 +1,10 @@
-/* Co-Link: sdilene prvky rozhrani, formulare, upozorneni a jeden pristupny dialog. */
+/* Co-Link: sdilene prvky rozhrani, formulare, upozorneni s moznosti vratit akci a jeden pristupny dialog. */
 (window.CoLinkParts ||= Object.create(null)).rozhrani=function(ctx){
   'use strict';
   const {$}=ctx;
+  // Upozornění s akcí musí patřit do otevřeného dialogu, jinak by prohlížeč blokoval klepnutí na Vrátit.
+  const dialog=$('panel');
+  dialog?.addEventListener('close',()=>{const message=$('notice');if(message?.parentElement===dialog)document.body.append(message);});
   // Vazby mezi oblastmi se vyhodnoti az pri volani; vsechny pouzivaji jednu instanci stavu.
 
   // Vsechny texty od uzivatelu zustavaji textem; HTML sestavujeme jen z pevných sablon.
@@ -18,7 +21,7 @@
   // Prevede chybu akce na srozumitelnou zpravu.
   function fail(e){notice(e?.message||'Akci se nepodařilo dokončit.');}
   // Zobrazi docasnou zpravu bez blokovani prace.
-  function notice(text){$('notice').textContent=text;$('notice').hidden=false;clearTimeout(ctx.noticeTimer);ctx.noticeTimer=setTimeout(()=>$('notice').hidden=true,7000);}
+  function notice(text,undo=null){(dialog?.open?dialog:document.body).append($('notice'));$('notice').textContent=text;if(undo)$('notice').append(button('Vrátit',async()=>{$('notice').hidden=true;await undo();}));$('notice').hidden=false;clearTimeout(ctx.noticeTimer);ctx.noticeTimer=setTimeout(()=>$('notice').hidden=true,7000);}
   // Zobrazi cas zpravy v ceskem formatu.
   function date(value){return value?new Date(value.replace(' ','T')).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'';}
   // Prevede velikost prilohy na citelne jednotky.

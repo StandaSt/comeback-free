@@ -4,6 +4,7 @@ declare(strict_types=1);
 /* Účel: Eviduje skutečné změny HR do společného logu IS. Audit a formulář se potvrzují společně;
  * vnitřní transakce handlerů se při auditované akci připojí k transakci celého formuláře.
  * Hesla, tokeny, obsah souborů ani neověřený obsah POST se do auditu nekopírují.
+ * Nové evidenci činnosti předá pouze výsledek a ID zaměstnance ve stejné transakci.
  */
 require_once __DIR__ . '/../hr_db/hr_audit_snimky.php';
 
@@ -148,6 +149,25 @@ function hr_audit_zapis(mysqli $db, array $context, ?array $event, bool $success
     $stmt = $db->prepare('INSERT INTO user_akce_new (id_user,id_login,id_modul,id_user_akce_typ,objekt,id_objektu,pole,hodnota_old,hodnota_new,detail_json,vysledek,err_msg) VALUES (?,?,3,14,?,?,?,?,?,?,?,?)');
     $stmt->bind_param('iisissssis', $actor, $login, $object, $id, $field, $old, $new, $json, $result, $error);
     $stmt->execute(); $stmt->close();
+    // Potvrzení dat i nové události patří společné transakci formuláře; původní hodnoty sem nekopírujeme.
+    require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+    if (!$success) hr_audit_cinnost($context,false);
+}
+
+/** Nová časová osa má jeden výsledek formuláře; podrobné rozdíly zůstávají v původním HR auditu. */
+function hr_audit_cinnost(array $context,bool $success): void
+{
+    if (!empty($context['automatic'])) return;
+    require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+    $actions=['hr_zamestnanec_ulozit'=>30002,'hr_zamestnanec_upravit'=>30003,'hr_zamestnanec_foto_ulozit'=>30004,
+        'hr_zamestnanec_dokumenty_pridat'=>30005,'hr_zamestnanec_overit'=>30006,'hr_pracovni_pomer_pridat'=>30007,
+        'hr_pracovni_pomer_upravit'=>30008,'hr_pracovni_preruseni_ulozit'=>30009,'hr_pracovni_preruseni_uzavrit'=>30010,
+        'hr_pracovni_pomer_ukoncit'=>30011,'hr_zamestnanec_pozice_zmenit'=>30012,'hr_zamestnanec_funkce_zmenit'=>30013,
+        'hr_zamestnanec_pobocky_zmenit'=>30014,'hr_nabor_ulozit_akci'=>30015,'hr_pozadavek_vytvorit'=>30016,
+        'hr_pozadavek_zrusit'=>30017,'hr_pobocka_pridat'=>30018,'hr_pobocka_zmenit_stav'=>30019,'hr_pozice_pridat'=>30020,
+        'hr_pozice_zmenit_stav'=>30021,'hr_ciselnik_ulozit'=>30022,'hr_oblast_ulozit'=>30023,'hr_pobocka_oblast_ulozit'=>30024];
+    $person=(int)($context['person']??0);$target=$person?:max(0,(int)($context['id']??0));
+    cb_cinnost_napojeni_operace('hr',$actions[$context['action']]??30001,$person>0?1:14,$target,['id_person'=>$person,'uspech'=>$success]);
 }
 
 /** Potvrdí změny až po úspěšném auditu; při selhání auditu vrátí zpět i data. */
@@ -169,6 +189,7 @@ function hr_audit_dokoncit(mysqli $db, bool $success, string $message): void
         foreach ($events as $event) {
             hr_audit_zapis($db, $context, $event, true, $message);
         }
+        if ($events!==[]) hr_audit_cinnost($context,true);
         if (!$db->commit()) throw new RuntimeException('Potvrzení transakce HR selhalo.');
     } catch (Throwable $e) {
         $db->rollback();

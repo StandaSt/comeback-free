@@ -1,6 +1,12 @@
 <?php
-/* E-mail: bezpecny zaznam chyb a konkretni administratorske hlaseni s osobou, schrankou, pobockou a operaci. */
+/* E-mail: jedine hlaseni skutecne chyby s osobou, schrankou, pricinou a vysledkem presunu; validace bez poplachu. */
 declare(strict_types=1);
+
+/** Ocekavany pozadavek na doplneni nebo potvrzeni formulare neni porucha IS. */
+final class EmailValidace extends RuntimeException
+{
+    public function __construct(string $message, public readonly string $reason='validation') {parent::__construct($message);}
+}
 
 /** Operace a faze jsou technicke identifikatory; neprijimame do nich adresy ani obsah formulare. */
 function em_chyba_identifikator(string $value): string
@@ -11,6 +17,12 @@ function em_chyba_identifikator(string $value): string
 /** Typ vyjimky urcuje pouze prokazanou pricinu; text protokolu muze obsahovat heslo a nesmi se pouzit. */
 function em_chyba_popis(Throwable $error): string
 {
+    if ($error instanceof EmailValidace) return $error->getMessage();
+    // Z fatalniho textu prebirame jen ciselny limit, nikdy volny text protokolu nebo zpravy.
+    if ($error instanceof ErrorException && preg_match('/^Allowed memory size of ([0-9]+) bytes exhausted\b/',$error->getMessage(),$memory)) {
+        return 'Server při zpracování pošty vyčerpal paměťový limit PHP '.(int)ceil((int)$memory[1]/1048576).' MiB.';
+    }
+    if (is_a($error,'PHPMailer\\PHPMailer\\Exception') && $error->getMessage()==='Message body empty') return 'Tělo zprávy je prázdné. Odeslání bez textu vyžaduje potvrzení.';
     if ($error instanceof EmailChyba) return $error->getMessage();
     $chain=[];for($e=$error;$e && count($chain)<8;$e=$e->getPrevious())$chain[]=get_class($e);
     if(in_array('Webklex\\PHPIMAP\\Exceptions\\AuthFailedException',$chain,true))return 'Poštovní server odmítl přihlášení ke schránce. Ověřte její přihlašovací údaje nebo povolení přístupu přes IMAP.';
@@ -57,6 +69,9 @@ function em_chyba_pricina(array $row): string
     $kind=$row['client']['kind']??'';
     if($kind==='network')return 'Prohlížeč nedostal odpověď z IS. Spojení se přerušilo; výsledek operace není potvrzený.';
     if($kind!=='')return 'Chyba v prohlížeči: '.$kind.'. Přesná příčina nebyla zaznamenána.';
+    if(($row['phase']??'')==='mime_build')return 'Zprávu se nepodařilo sestavit pro odeslání (MIME). '.($row['description']??'');
+    if(($row['phase']??'')==='smtp_connect')return 'Nepodařilo se připojit nebo přihlásit k SMTP serveru. '.($row['description']??'');
+    if(($row['phase']??'')==='smtp_send')return 'Selhalo předání zprávy SMTP serveru. '.($row['description']??'');
     foreach($row['exceptions'] as $source){
         if($source['type']==='Webklex\\PHPIMAP\\Exceptions\\ImapServerErrorException'){
             foreach($source['trace'] as $frame)if(str_ends_with($frame['function'],'->login') || str_ends_with($frame['function'],'->authenticate'))return 'Poštovní server odmítl přihlášení přes IMAP. Přesný důvod nebyl zaznamenán.';
@@ -64,6 +79,25 @@ function em_chyba_pricina(array $row): string
         }
     }
     return (string)($row['description']??'Při zpracování pošty nastala technická chyba.');
+}
+
+/** Faze i pocet potvrzenych zprav odlisuje chybu pripravy, vlastni presun a nasledny zapis stavu. */
+function em_chyba_faze(string $phase): string
+{
+    return ['imap_connect'=>'připojení k poštovnímu serveru','move_validate'=>'kontrola výběru zpráv',
+        'move_headers'=>'načtení hlaviček zprávy','move_prepare'=>'příprava cílové složky a stavu zprávy',
+        'move_imap'=>'přesun na poštovním serveru','move_state'=>'ověření přesunu a přenos stavu zprávy',
+        'move_audit'=>'zápis dokončeného přesunu do historie','move_counts'=>'obnova počtu nepřečtených zpráv'][$phase]??$phase;
+}
+
+/** Nepotvrzeny presun se nesmi prezentovat jako neprovedeny; opakovani vyzaduje cerstvy seznam. */
+function em_chyba_presun_popis(array $row): string
+{
+    if(($row['action']??'')!=='move')return '';
+    $p=$row['progress']??['completed'=>0,'requested'=>0,'uncertain'=>true];
+    $text='Operace přesunu nebyla dokončena. Potvrzeno zpráv: '.$p['completed'].' z '.$p['requested'].'.';
+    if(!empty($p['uncertain']))$text.=' Poslední zpráva už mohla být přesunuta, její výsledek není potvrzený.';
+    return $text.' Zavřete dialog a obnovte složku před dalším přesunem.';
 }
 
 /** Jmeno a identitu schranky cteme na serveru; neprebirame je z prihlasovaciho formulare ani klienta. */
@@ -115,10 +149,15 @@ function em_chyba_db(array $row): bool
         $row['context']=em_chyba_kontext($conn,$row);$row['operation']=em_chyba_operace($row['action']);$row['cause']=em_chyba_pricina($row);
         $summary=$row['context']['person'].' · '.$row['context']['mailbox']."\n".$row['operation'].': '.$row['cause'];
         if(!empty($row['folder']))$summary.="\nSložka: ".$row['folder'];
+        if(!empty($row['target']))$summary.="\nCíl: ".$row['target'];
+        $summary.="\nFáze: ".em_chyba_faze($row['phase']);
+        if($row['action']==='move' && isset($row['progress']))$summary.="\n".em_chyba_presun_popis($row);
         $data=json_encode($row,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR);
+        // log_chyby.zprava ma jen 255 znaku; uplny kontext zustane v JSON a samostatnem textu notifikace.
+        $shortSummary=mb_strlen($summary,'UTF-8')>255?mb_substr($summary,0,252,'UTF-8').'...':$summary;
         // Titulek ponecha misto pro kanonicke ID, ktere doplni spolecny odesilac.
         db_zapis_log_chyby($conn,$row['user']>0?$row['user']:null,'EMAIL',$row['action'],$code,
-            $summary,$data,$source['file'],$source['line'],null,$data,0,null,$sendPush,'E-mail · '.mb_substr($row['context']['branch'],0,60),'EMAIL_ERROR_ADMIN');
+            $shortSummary,$data,$source['file'],$source['line'],null,$data,0,null,$sendPush,'E-mail · '.mb_substr($row['context']['branch'],0,60),'EMAIL_ERROR_ADMIN',$summary);
         return true;
     }catch(Throwable $error){
         // Selhani DB nebo notifikace nesmi vyvolat dalsi administratorske hlaseni v nekonecne smycce.
@@ -129,6 +168,8 @@ function em_chyba_db(array $row): bool
 /** Stejny kod spojuje uzivatelsky detail, DB a soubor; protokolova data zustavaji v povolenem bezpecnem rozsahu. */
 function em_chyba_vysledek(Throwable $error, array $context=[]): array
 {
+    // Ani zapomenuty volajici nesmi z bezne validace vytvorit technicky log nebo push.
+    if($error instanceof EmailValidace)return ['error'=>$error->getMessage(),'validation'=>true,'reason'=>$error->reason,'phase'=>(string)($context['phase']??'validation'),'error_logged'=>false];
     $id=bin2hex(random_bytes(8));$action=em_chyba_identifikator((string)($context['action']??'unknown'));$phase=em_chyba_identifikator((string)($context['phase']??'unknown'));
     $technical=em_chyba_technicka($error);
     $client=[];
@@ -139,6 +180,13 @@ function em_chyba_vysledek(Throwable $error, array $context=[]): array
     // U jinych fazi (zejmena AUTH) volny text protokolu nadale nikdy neprebirame.
     $folder=mb_substr(preg_replace('/[\x00-\x1f\x7f]/u','',(string)($context['folder']??''))??'',0,1000);$statusReply='';
     if($folder!=='')$row['folder']=$folder;
+    // Pocitadla nastavuje server kolem IMAP prikazu; klient nesmi tvrdit, kolik zprav bylo presunuto.
+    if($action==='move' && isset($context['progress'])){
+        $requested=max(0,min(50,(int)($context['progress']['requested']??0)));
+        $row['progress']=['requested'=>$requested,'completed'=>max(0,min($requested,(int)($context['progress']['completed']??0))),
+            'uncertain'=>!empty($context['progress']['uncertain'])];
+        $row['target']=mb_substr(preg_replace('/[\x00-\x1f\x7f]/u','',(string)($context['target']??''))??'',0,1000);
+    }
     if($action==='folders' && $phase==='folder_status'){
         $folder=mb_substr(preg_replace('/[\x00-\x1f\x7f]/u','',(string)($context['folder']??''))??'',0,1000);
         if(is_a($error,'Webklex\\PHPIMAP\\Exceptions\\ImapServerErrorException') && preg_match('/^(NO|BAD|BYE)\b/i',trim($error->getMessage()))){
@@ -154,5 +202,8 @@ function em_chyba_vysledek(Throwable $error, array $context=[]): array
     if($client)$detail.="\nProhlížeč: ".$client['kind'].($client['line']?' · email.js:'.$client['line']:'').($client['status']?' · HTTP '.$client['status']:'');
     $detail.=($logged || $dbLogged)?"\nZáznam chyby byl uložen.":($fallbackLogged?"\nÚdaje byly předány serverovému chybovému logu.":"\nZáznam chyby se nepodařilo uložit.");
     $detail.=$dbLogged?"\nDetaily: databázová tabulka log_chyby.":"\nZápis do DB se nepodařil; zkontrolujte záložní souborový nebo serverový log.";
-    return ['error'=>em_chyba_popis($error),'error_detail'=>$detail,'error_logged'=>$logged || $dbLogged || $fallbackLogged];
+    $message=em_chyba_popis($error);
+    if($action==='move' && isset($row['progress']))$message.=' '.em_chyba_presun_popis($row);
+    return ['error'=>$message,'error_detail'=>$detail,'error_logged'=>$logged || $dbLogged || $fallbackLogged,
+        'error_handled'=>true,'move_incomplete'=>$action==='move' && isset($row['progress'])];
 }

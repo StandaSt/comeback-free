@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/* Jednotná obsluha filtrů je provoz/js/filtry.js. */
+/* Vykresli seznam zamestnancu s jednotnymi filtry z provoz/js/filtry.js.
+ * ID ma prostor pro cele cislo; sousedni filtr jmena ustupuje pouze zleva. */
 
 if (!function_exists('hr_employee_list_url')) {
     function hr_employee_list_url(array $params): string
@@ -57,8 +58,8 @@ $filterOptions = $employeeList['filter_options'];
             <table class="hr_table hr_employee_list_table">
                 <thead>
                     <tr class="hr_employee_list_filter_row">
-                        <th class="hr_table_cell" style="width: 6ch;"><input class="hr_employee_list_filter filter-input" style="width: 6ch; min-width: 6ch;" type="search" name="hr_emp_f[id]" value="<?= h($filters['id']) ?>" aria-label="Filtrovat ID"></th>
-                        <th class="hr_table_cell"><input class="hr_employee_list_filter filter-input" type="search" name="hr_emp_f[zamestnanec]" value="<?= h($filters['zamestnanec']) ?>" aria-label="Filtrovat zaměstnance"></th>
+                        <th class="hr_table_cell" style="width: 6ch;"><input class="hr_employee_list_filter filter-input" data-hr-filter-id inputmode="numeric" type="search" name="hr_emp_f[id]" value="<?= h($filters['id']) ?>" aria-label="Filtrovat ID"></th>
+                        <th class="hr_table_cell"><input class="hr_employee_list_filter filter-input" data-hr-filter-name type="search" name="hr_emp_f[zamestnanec]" value="<?= h($filters['zamestnanec']) ?>" aria-label="Filtrovat zaměstnance"></th>
                         <th class="hr_table_cell"><select class="hr_employee_list_filter filter-input" name="hr_emp_f[zarazeni]" aria-label="Filtrovat zařazení"><option value="">Vše</option><?php foreach ($filterOptions['zarazeni'] as $option): ?><option value="<?= h($option) ?>" <?= $option === $filters['zarazeni'] ? 'selected' : '' ?>><?= h($option) ?></option><?php endforeach; ?></select></th>
                         <th class="hr_table_cell"><select class="hr_employee_list_filter filter-input" name="hr_emp_f[pracoviste]" aria-label="Filtrovat pracoviště"><option value="">Vše</option><?php foreach ($filterOptions['pracoviste'] as $option): ?><option value="<?= h($option) ?>" <?= $option === $filters['pracoviste'] ? 'selected' : '' ?>><?= h($option) ?></option><?php endforeach; ?></select></th>
                         <th class="hr_table_cell"><select class="hr_employee_list_filter filter-input" name="hr_emp_f[vztah]" aria-label="Filtrovat typ vztahu"><option value="">Vše</option><?php foreach ($filterOptions['vztah'] as $option): ?><option value="<?= h($option) ?>" <?= $option === $filters['vztah'] ? 'selected' : '' ?>><?= h($option) ?></option><?php endforeach; ?></select></th>

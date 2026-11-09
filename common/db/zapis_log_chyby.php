@@ -1,5 +1,5 @@
 <?php
-// Zapisuje technickou chybu do log_chyby a jeji skutecne ID predava do titulku a detailu administratorske notifikace.
+// Zapisuje chybu do log_chyby a predava jeji ID i volitelny uplny popis notifikaci mimo kratky databazovy souhrn.
 declare(strict_types=1);
 
 /*
@@ -30,7 +30,8 @@ if (!function_exists('db_zapis_log_chyby')) {
         ?string $poznamka = null,
         bool $sendPush = true,
         ?string $pushTitle = null,
-        string $pushType = 'SYSTEM_ERROR_ADMIN'
+        string $pushType = 'SYSTEM_ERROR_ADMIN',
+        ?string $pushMessage = null
     ): bool {
 
         $stmt = $conn->prepare(
@@ -71,7 +72,7 @@ if (!function_exists('db_zapis_log_chyby')) {
         try {
             require_once __DIR__ . '/../notifikace/notifikace_2fa.php';
             return cb_push_send_error_admin(
-                $zprava,
+                $pushMessage ?? $zprava,
                 $soubor,
                 $radek,
                 1,

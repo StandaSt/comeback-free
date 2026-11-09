@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 // Stažení podepsaného výsledku AI analytika jako PDF.
 declare(strict_types=1);
 
@@ -53,7 +54,7 @@ try {
     $auditId = (int)$data['audit_id'];
     $pdf = cb_ai_analytik_export_pdf($data);
 
-    cb_user_akce_zapis([
+    cb_user_akce_zapis(['cinnost_server'=>true,
         'id_user_akce_typ' => 16,
         'modul' => 'provoz',
         'objekt' => 'ai_analytik_pdf',
@@ -73,7 +74,7 @@ try {
     echo (string)$pdf['content'];
 } catch (Throwable $error) {
     try {
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 20,
             'modul' => 'provoz',
             'objekt' => 'ai_analytik_pdf',

@@ -9,6 +9,7 @@ require_once __DIR__ . '/osoba_jmeno.php';
  * Dokonceni loginu muze jednorazove aktivovat vyvojove prebrani prav USER 1.
  * Dokonceny login pouze naplanuje kontrolu Restie po nacteni prihlaseneho IS.
  * Pri novem ci dokoncenem loginu uklizi priznak obnovy registrace 2FA notifikaci.
+ * Novému loginu uloží začátek šestihodinové posuvné platnosti od uživatelské aktivity.
  * Ucet s nastavenym PINem nabizi PIN i push; otevreny PIN musi byt zmenen pred dokoncenim kterekoli cesty.
  */
 
@@ -140,7 +141,7 @@ function cb_login_restia_kontrola(): void
     }
 }
 
-/* Dokonci prihlaseni bez cekani na Restii, kterou prohlizec overi az po nacteni IS. */
+/* Dokončí přihlášení s evidencí aktivity; Restii prohlížeč ověří až po načtení IS. */
 function cb_prvni_vstup_dokonci_login(mysqli $db, array $user): bool
 {
     unset($_SESSION['cb_prebrani_prav']);
@@ -184,9 +185,14 @@ function cb_prvni_vstup_dokonci_login(mysqli $db, array $user): bool
     $_SESSION['login_ok'] = 1;
     unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava']);
     unset($_SESSION['cb_auth_ok'], $_SESSION['cb_2fa_token'], $_SESSION['cb_token'], $_SESSION['cb_prvni_vstup_user_id'], $_SESSION['cb_prvni_vstup_platnost_do'], $_SESSION['cb_local_login_user_id'], $_SESSION['cb_2fa_obnova_registrace']);
-    $_SESSION['cb_timeout_min'] = 720;
+    $_SESSION['cb_timeout_min'] = 360;
     $_SESSION['cb_session_start_ts'] = time();
+    $_SESSION['cb_last_activity_ts'] = $_SESSION['cb_session_start_ts'];
+    $_SESSION['cb_activity_policy'] = 'idle6h';
     try {
+        // Evidence používá skutečný začátek session; její chyba musí projít stejným bezpečným úklidem.
+        cb_db_login_aktivita_ulozit($db, $idUser, $idLogin, date('Y-m-d H:i:s', $_SESSION['cb_last_activity_ts']),
+            cb_login_platnost_do($_SESSION['cb_last_activity_ts'])->format('Y-m-d H:i:s'));
         cb_prebrani_prav_po_loginu($db, $idUser);
     } catch (Throwable $error) {
         // Chybne prevzeti nesmi nechat otevrenou session s plnymi adminskymi pravy.

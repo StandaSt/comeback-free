@@ -4,6 +4,7 @@ declare(strict_types=1);
 /* Audit HR se potvrzuje spolecne se zmenou; neuspesny pokus zustava odlisnou udalosti. */
 require_once __DIR__ . '/hr_audit.php';
 require_once __DIR__.'/hr_casove_zmeny.php';
+require_once __DIR__.'/hr_pracovni_vztah_pravidla.php';
 require_once __DIR__.'/hr_dokumenty_upload.php';
 
 // Ucel pracovist: Pri ukonceni osoby uzavre mista vykonu prace i mnozinu MAIN, puvodni povolene pobocky zustavaji archivem.
@@ -13,6 +14,7 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
  * Ucel souboru: Zpracuje ulozeni zakladnich udaju a pracovniho pomeru zamestnance.
  * Soubor nema HTML vystup a po zpracovani vraci uzivatele zpet na kartu zamestnance.
  * Pred kazdym ulozenim kontroluje cil podle jednotneho osobniho rozsahu HR.
+ * Novy vztah nevyzaduje predchozi vztah; prekryv HPP uzavre az po potvrzeni presnych intervalu.
  * Ulozeni ponechava kartu v editaci; odchod do jine zalozky ji ukonci.
  * Ukonceni potvrzuje i nepovinne dokumenty v jedne transakci s auditem.
  */
@@ -48,9 +50,9 @@ function hr_post_zamestnanec_uprava(mysqli $db, int $zadalUser): void
 }
 
 /**
- * Ulozi zmeny pracovniho pomeru, uvazku, mzdy a benefitu v jedne transakci.
+ * Prida samostatny vztah nebo upravi konkretni vztah vcetne uvazku, mzdy a benefitu atomicky.
  */
-function hr_post_pracovni_pomer_uprava(mysqli $db): void
+function hr_post_pracovni_pomer_uprava(mysqli $db, bool $novyVztah = false): void
 {
     $idPerson = (int)($_POST['id_person'] ?? 0);
     try {
@@ -81,21 +83,43 @@ function hr_post_pracovni_pomer_uprava(mysqli $db): void
         hr_audit_transaction_begin($db);
         cb_hr_osobu_zamkni($db,$idPerson);
         // Upravujeme hodnoty platne k zadanemu dni; dnesni verze mohou byt odlisne.
-        $vybranyVztah=(int)($_POST['id_pracovni_vztah']??0);
-        $current = hr_fetch_employee_work_relation($db, $idPerson,$platnostOd,$vybranyVztah);
-        if (!$current) $current=hr_fetch_employee_work_relation($db,$idPerson,null,$vybranyVztah);
-        if (!$current) {
+        $vybranyVztah=$novyVztah ? 0 : (int)($_POST['id_pracovni_vztah']??0);
+        if (!$novyVztah && $vybranyVztah<=0) throw new CbUserVisibleException('Vyberte pracovní vztah k úpravě.');
+        $current = $novyVztah ? null : hr_fetch_employee_work_relation($db, $idPerson,$platnostOd,$vybranyVztah);
+        if (!$novyVztah && !$current) $current=hr_fetch_employee_work_relation($db,$idPerson,null,$vybranyVztah);
+        if (!$novyVztah && !$current) {
             $stmt=$db->prepare('SELECT datum_nastupu FROM hr_pracovni_vztah WHERE id_person=? AND (?=0 OR id_pracovni_vztah=?) AND platny=1 AND zruseno IS NULL ORDER BY datum_nastupu DESC LIMIT 1');
             $stmt->bind_param('iii',$idPerson,$vybranyVztah,$vybranyVztah); $stmt->execute(); $last=$stmt->get_result()->fetch_assoc(); $stmt->close();
             if ($last) $current=hr_fetch_employee_work_relation($db,$idPerson,$last['datum_nastupu'],$vybranyVztah);
         }
-        if (!is_array($current)) {
+        if (!$novyVztah && !is_array($current)) {
             throw new CbUserVisibleException('Aktuální pracovní poměr nebyl nalezen.');
         }
-        if ((int)$current['id_pracovni_vztah_typ'] !== $typ || (string)$current['datum_nastupu'] !== $nastup) {
+        // Zmena typu nesmi potichu ukoncit soubezne DPP nebo DPC; dalsi typ patri do pridani.
+        if (!$novyVztah && (int)$current['id_pracovni_vztah_typ']!==$typ) {
+            throw new CbUserVisibleException('Jiný typ vztahu přidejte v bloku Přidat pracovní vztah. Stávající vztah tím zůstane zachován.');
+        }
+        $verzeOsoby=hr_casove_verze($db,'hr_pracovni_vztah',$idPerson);
+        if ($typ===1) {
+            $prekryvy=hr_pracovni_hpp_prekryvy($verzeOsoby,$nastup,$novyVztah ? null : ($current['datum_ukonceni']??null),$vybranyVztah);
+            if ($prekryvy!==[] && ((string)($_POST['potvrdit_hpp']??'')!=='1'
+                || !hash_equals(hr_pracovni_hpp_otisk($prekryvy),(string)($_POST['potvrzene_hpp']??'')))) {
+                throw new CbUserVisibleException('Nový HPP se překrývá s evidovaným HPP. Obnovte kartu a potvrďte ukončení předchozího HPP (případně zrušení budoucího HPP).');
+            }
+            // Zamek osoby chrani kontrolu i uzavreni pred soubeznym zalozenim druheho HPP.
+            $pred=(new DateTimeImmutable($nastup))->modify('-1 day')->format('Y-m-d');
+            foreach ($prekryvy as $vztah) hr_casovy_interval_uzavrit($db,'hr_pracovni_vztah','id_pracovni_vztah',
+                ['id'=>(int)$vztah['id_pracovni_vztah'],'storno'=>$vztah['datum_nastupu']>=$nastup,'pred'=>$pred],$zadalUser);
+        }
+        if ($novyVztah) {
+            $odVztahu=$nastup;
+            $stmt=$db->prepare('INSERT INTO hr_pracovni_vztah (id_person,id_pracovni_vztah_typ,datum_nastupu,id_user_zadal,vytvoreno,platny) VALUES (?,?,?,?,NOW(),1)');
+            $stmt->bind_param('iisi',$idPerson,$typ,$nastup,$zadalUser); $stmt->execute(); $relationId=(int)$db->insert_id; $stmt->close();
+            $current=['id_pracovni_vztah'=>0,'uvazek'=>null,'hodin_tydne'=>null,'id_mzda_typ'=>null,'mzda_castka'=>null];
+        } elseif ((string)$current['datum_nastupu'] !== $nastup) {
             $oldRelationId = (int)$current['id_pracovni_vztah'];
-            // Novy vztah zacina ucinnosti zmeny; puvodni pomer zustane v historii.
-            $odVztahu=$typ===(int)$current['id_pracovni_vztah_typ'] ? $nastup : $platnostOd;
+            // Posun data verzuje pouze vybrany vztah; jiny typ se zaklada samostatne.
+            $odVztahu=$nastup;
             // DPP a DPC mohou soubezne existovat; zmena patri pouze vybranemu vztahu.
             $verzeVztahu=array_values(array_filter(hr_casove_verze($db,'hr_pracovni_vztah',$idPerson),static fn($v)=>(int)$v['id_pracovni_vztah']===$oldRelationId));
             $planVztahu=cb_hr_casovy_plan($verzeVztahu,$odVztahu,'id_pracovni_vztah','datum_nastupu','datum_ukonceni');
@@ -159,7 +183,8 @@ function hr_post_pracovni_pomer_uprava(mysqli $db): void
         // Pracovni vztah, uvazek a mzda patri mezi povinne casti kompletni karty.
         hr_casovy_stav_obnovit($db,$idPerson,$zadalUser);
         hr_audit_transaction_commit($db);
-        hr_audit_form_finish(hr_pracovni_pomer_url($idPerson), true, 'Pracovní poměr byl uložen.');
+        hr_audit_form_finish(hr_pracovni_pomer_url($idPerson).'&vztah='.$relationId.'&hr_den='.rawurlencode($platnostOd), true,
+            $novyVztah ? 'Pracovní vztah byl přidán.' : 'Pracovní poměr byl uložen.');
     } catch (Throwable $e) {
         try { hr_audit_transaction_rollback($db); } catch (Throwable $ignored) {}
         hr_audit_form_finish(hr_pracovni_pomer_url($idPerson), false, cb_hr_chyba_text($e, 'Uložení pracovního poměru', ['table' => 'hr_pracovni_vztah']), $_POST);

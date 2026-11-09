@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Přijímá omezené dávky událostí prohlížeče a zapisuje potvrzené serverové akce do společné historie uživatele. */
+/* Účel: Přijímá omezené dávky ovládání; potvrzené serverové akce Směn připojuje také k nové evidenci. */
 require_once __DIR__.'/uloz_akci.php';
 
 /** Povolené události se rozšiřují po modulech; klient si nesmí určit libovolný typ nebo výsledek serverové akce. */
@@ -46,7 +46,7 @@ function cb_aktivita_klient_validovat(array $event): array
 function cb_aktivita_server_zapis(string $module,string $code,array $context=[],int $type=12,string $object='akce',int $id=0,bool $success=true,?string $old=null,?string $new=null): bool
 {
     try {
-        return cb_user_akce_zapis(['id_user_akce_typ'=>$type,'modul'=>$module,'objekt'=>$object,'id_objektu'=>$id,
+        return cb_user_akce_zapis(['cinnost_server'=>true,'id_user_akce_typ'=>$type,'modul'=>$module,'objekt'=>$object,'id_objektu'=>$id,
             'zdroj'=>'server','vysledek'=>$success?1:0,'hodnota_old'=>$old,'hodnota_new'=>$new,
             'detail'=>array_merge($context,['udalost'=>$code,'puvod'=>'server','faze'=>$success?'potvrzeno':'odmitnuto'])]);
     } catch(Throwable $error) { error_log('Aktivita: serverový zápis selhal: '.$error->getMessage()); return false; }

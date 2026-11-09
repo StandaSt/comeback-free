@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-/* Účel: Definuje ploché menu Směn podle oprávnění; výběr týdne patří na stránku, nikoli do podmenu. */
+/* Definuje menu Smen podle opravneni. Zadane pozadavky jsou dostupne i pro osobni cteni;
+ * pravo planovat rozsiruje pouze serverem overeny rozsah lidi se spolecnou MAIN. */
 
 /** Jedna položka otevře stránku; její vlastní filtry vybírají týden. */
 function cb_smeny_pages(): array
@@ -8,6 +9,7 @@ function cb_smeny_pages(): array
     $pages = [
         ['page' => 'prehled', 'label' => 'Přehled'],
         ['page' => 'me_smeny', 'label' => 'Mé směny'],
+        ['page' => 'zadane_pozadavky', 'label' => 'Zadané požadavky'],
         ['page' => 'historie_smen', 'label' => 'Historie směn'],
     ];
 
@@ -17,7 +19,6 @@ function cb_smeny_pages(): array
     }
     if (function_exists('cb_smeny_planovani_vidi') && cb_smeny_planovani_vidi()) {
         $pages[] = ['page' => 'naplanovane_smeny', 'label' => 'Naplánované směny'];
-        $pages[] = ['page' => 'zadane_pozadavky', 'label' => 'Zadané požadavky'];
     }
 
     if (function_exists('cb_smeny_sablony_ma_pravo') && cb_smeny_sablony_ma_pravo()) {

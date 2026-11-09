@@ -1,4 +1,5 @@
 <?php
+// Potvrzený zápis a jeho nová evidence patří do stejné transakce.
 // Ulozi novou kontrolu; potvrzene starsi verze jen zneplatni ve stejne transakci.
 declare(strict_types=1);
 require_once __DIR__ . '/db_kontrola_trzeb_kolize.php';
@@ -44,6 +45,9 @@ function cb_kt_archiv_uloz(mysqli $db, array $snapshot, array $rows, string $tok
             $stmt->execute();
         }
         $stmt->close();
+        // Audit se uloží před potvrzením dat na témže spojení.
+        require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+        cb_cinnost_napojeni_operace('provoz',20005,14,$id,['id_pob'=>$branch]);
         $db->commit();
         return $id;
     } catch (Throwable $e) {

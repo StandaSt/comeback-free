@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 // admin_lib/admin_smeny_plan_doplnit.php * Obsluha rucniho doplneni smeny_plan
 declare(strict_types=1);
 
@@ -46,7 +47,7 @@ function cb_admin_smeny_plan_doplnit_handle(): void
             'success' => true,
             'message' => $output !== '' ? $output : 'Doplnění naplánovaných směn bylo dokončeno.',
         ];
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 15,
             'modul' => 'administrace',
             'objekt' => 'doplnit_smeny_plan',
@@ -69,7 +70,7 @@ function cb_admin_smeny_plan_doplnit_handle(): void
             'message' => $publicMessage,
         ];
         cb_admin_chyba_audit(static function () use ($e): void {
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 15,
                 'modul' => 'administrace',
                 'objekt' => 'doplnit_smeny_plan',

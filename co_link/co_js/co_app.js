@@ -1,4 +1,4 @@
-/* Co-Link: spusteni, navigace s aktivitou kolegu v IS, API a synchronizace s vypinatelnym merenim; casti sdileji jeden stav. */
+/* Co-Link: spuštění a navigace, přečtení celé konverzace, připomínky a evidence využití; části sdílejí jeden stav a API. */
 (() => {
   'use strict';
   const parts=window.CoLinkParts ||= Object.create(null);
@@ -7,13 +7,13 @@
   parts.starting=true;
   const boot=JSON.parse(document.getElementById('co-boot').textContent);
   const $=id=>document.getElementById(id);
-  const state={me:boot.identita,rights:{},conversations:[],people:[],slots:[],functions:[],messages:[],cid:0,thread:0,view:'home',search:'',staged:[],queue:[],sending:false,refreshing:false,windowEnd:0,more:false,readTimer:null,latestOnRender:false};
+  const state={me:boot.identita,rights:{},conversations:[],people:[],slots:[],functions:[],messages:[],cid:0,thread:0,view:'home',search:'',staged:[],queue:[],sending:false,refreshing:false,windowEnd:0,more:false,latestOnRender:false};
   // Rezim IS je pouze pro nas vlastni ramec stejneho puvodu, samostatna PWA ma vlastni navigaci.
   const embedded=(()=>{try{return new URL(location.href).searchParams.get('is')==='1'&&window.parent!==window&&window.parent.location.origin===location.origin;}catch(_){return false;}})();
   const ctx={boot,$,state,embedded,pollTimer:null,noticeTimer:null,panelCleanup:null,homeQrTimer:null,activeRefresh:null,shellList:null,shellSearch:null,shellDirectory:null,composerEditor:null,searchOpen:false};
   // Verzi menit spolecne pri zmene kterekoli casti; stare HTML pouzije tento aktualni seznam take.
-  const partVersion='20261105-online-vzhled-1';
-  const partNames=["rozhrani","zpravy","psani","adresar","sprava_konverzaci","nastaveni"];
+  const partVersion='20261107-vyuziti-3';
+  const partNames=["rozhrani","zpravy","vyrizeni","psani","adresar","sprava_konverzaci","nastaveni","vyuziti"];
   // Vstup zustava samostatne pouzitelny i pres puvodni app.js; casti se nactou pred jedinym init.
   async function loadParts(){
     await Promise.all(partNames.map(name=>new Promise((resolve,reject)=>{
@@ -43,7 +43,6 @@
   const flush=(...args)=>ctx.flush(...args);
   const contacts=(...args)=>ctx.contacts(...args);
   const renderMessages=(...args)=>ctx.renderMessages(...args);
-  const scheduleReads=(...args)=>ctx.scheduleReads(...args);
   const panel=(...args)=>ctx.panel(...args);
   const directory=(...args)=>ctx.directory(...args);
   const privateForm=(...args)=>ctx.privateForm(...args);
@@ -110,6 +109,7 @@
   // Konverzace maji vlastni kompaktni radky; Adresar a sprava si ponechaji rozmery standardniho menu.
   function shellConversations(shell){
     const {list,filter,menu}=shell;list.replaceChildren();
+    const tasks=node('li');tasks.append(ctx.reminderButton(()=>{menu.querySelector('[data-cb-menu-close]')?.click();return ctx.showTasks();},'blok_menu_btn task-menu'));list.append(tasks);
     for(const [kind,label]of [['kanal','Kanály'],['soukroma','Soukromé zprávy'],['skupina','Skupiny']]){
       const group=node('li'),heading=node('div',undefined,'co_link_menu_heading');heading.append(node('span',label));
       if(kind!=='kanal'||state.rights[701]){const add=button('+',kind==='kanal'?()=>channelForm():kind==='soukroma'?directory:privateForm,'co_link_menu_add');add.setAttribute('aria-label',kind==='kanal'?'Vytvořit kanál':kind==='soukroma'?'Najít člověka v adresáři':'Vytvořit skupinu');heading.append(add);}
@@ -124,6 +124,7 @@
     const shell=shellNavigation();if(shell){shellConversations(shell);return;}
     const list=$('conversation-list');list.replaceChildren();const filter=$('filter').value.toLocaleLowerCase('cs');
     $('directory-open').classList.toggle('active',state.view==='directory');
+    list.append(ctx.reminderButton());
     for(const [kind,label]of [['kanal','KANÁLY'],['soukroma','SOUKROMÉ ZPRÁVY'],['skupina','SKUPINY']]){
       const channels=state.conversations.filter(c=>c.typ===kind&&title(c).toLocaleLowerCase('cs').includes(filter));
       const heading=node('div',undefined,'list-heading');heading.append(node('h2',label,'list-title'));
@@ -146,7 +147,15 @@
     if(state.refreshing||!state.me||document.hidden)return;
     state.refreshing=true;
     try{
-      const s=await api('stav',null,{},diagnosticGroup);state.rights=s.prava;state.conversations=s.konverzace;conversationList();
+      const s=await api('stav',null,{},diagnosticGroup);state.rights=s.prava;state.conversations=s.konverzace;const remindersChanged=ctx.reminderState(s.vyrizeni);
+      if(remindersChanged&&ctx.taskHost?.isConnected&&$('panel').open)await ctx.loadTasks(ctx.taskHost);
+      // Otevření znamená přečtení celé historie i vláken, bez čekání na rolování nebo vykreslení.
+      // Samotný seznam na telefonu nic nepotvrzuje; nové zprávy v otevřeném chatu potvrdí další synchronizace.
+      if(state.view==='chat'&&state.cid&&!document.hidden&&(embedded||$('app').classList.contains('chat-open')||!matchMedia('(max-width:700px)').matches)&&Number(current()?.neprecteno)>0){
+        const read=await api('precteno',{konverzace:state.cid},{},diagnosticGroup);
+        state.conversations=read.konverzace;
+      }
+      conversationList();
       // PP aktualizuje indikaci hned pri synchronizaci; ostatni moduly ji ctou ze spolecne hlavicky.
       if(embedded)window.parent.CB_COLINK_HEADER?.setUnread(state.conversations.reduce((sum,c)=>sum+Number(c.neprecteno||0),0));
       $('connection').textContent='Připojeno';$('connection').classList.remove('offline');
@@ -166,7 +175,6 @@
         updateHeader();
         // Az po vykresleni a uprave hlavicky/psani zname skutecnou vysku prostoru pro zpravy.
         if(state.latestOnRender&&!state.search&&!state.windowEnd){$('messages').scrollTop=$('messages').scrollHeight;state.latestOnRender=false;}
-        scheduleReads();
       }
     }catch(e){diagnosticGroup?.outcome('error');$('connection').textContent=navigator.onLine?'Spojení přerušeno':'Bez připojení';$('connection').classList.add('offline');if(e.status===401){clearTimeout(ctx.pollTimer);$('app').hidden=true;$('welcome').hidden=false;$('welcome-text').textContent=e.message;state.me=null;$('panel').close();}else if(e.status===403){state.cid=0;$('messages').replaceChildren(node('p',e.message,'hint'));$('composer').hidden=true;}}
     finally{state.refreshing=false;}
@@ -187,17 +195,20 @@
   }
   // Prechod zachova koncept, ale vzdy nacte nejnovejsi zpravy misto drive ulozene historie.
   // Cela navigace ma vlastni ID; chyby refresh zustavaji obslouzene puvodnim rozhranim.
-  async function openChat(id){
-    const task=group=>openChatCore(id,group);
+  async function openChat(id,target=null){
+    const task=group=>openChatCore(id,group,target);
     return window.CB_DIAG?window.CB_DIAG.run('co_link','open_chat',{conversation:id},task):task(null);
   }
-  async function openChatCore(id,diagnosticGroup=null){
+  async function openChatCore(id,diagnosticGroup=null,target=null){
     clearInterval(ctx.homeQrTimer);ctx.homeQrTimer=null;state.view='chat';$('app').classList.remove('show-home');$('messages').classList.remove('home-screen','directory-screen');$('messages').setAttribute('role','log');$('messages').setAttribute('aria-label','Zprávy');
     saveDraft();savePosition();state.cid=id;state.thread=0;state.search='';ctx.searchOpen=false;state.windowEnd=0;state.signature='';state.messages=[];state.staged=[];$('search').value='';$('app').classList.add('chat-open');
-    state.latestOnRender=true;try{localStorage.setItem(storageKey()+':last-chat',String(id));}catch(_){}
+    // Osobní záložka načte i starou zprávu a případné vlákno, nikoli jen nejnovější stránku.
+    if(target){state.thread=target.rodic;state.windowEnd=target.zprava;}
+    state.latestOnRender=!target;try{localStorage.setItem(storageKey()+':last-chat',String(id));}catch(_){}
     history.replaceState(null,'',appLocation(id));if(embedded)window.focus();loadDraft();renderStaged();renderMessages();updateHeader();pending();await refresh(diagnosticGroup);
     // Pri prekryvu s predchozim pozadavkem dokoncime i nacteni nove otevrene konverzace.
-    if(state.cid===id&&state.latestOnRender)await refresh(diagnosticGroup);
+    if(state.cid===id&&(state.latestOnRender||target&&Number(state.messages.at(-1)?.id)!==target.zprava))await refresh(diagnosticGroup);
+    if(target&&state.cid===id)$('messages').querySelector('.message[data-id="'+target.zprava+'"]')?.scrollIntoView({block:'center'});
   }
   // Telefon otevre primo seznam konverzaci; uvitaci QR zustava jen na pocitaci pro pripojeni telefonu.
   async function home(){
@@ -230,6 +241,8 @@
     if(wanted&&state.conversations.some(c=>Number(c.id)===wanted))await openChat(wanted);else await home();
     // První dokončené otevření zapisujeme jednou za instanci aplikace, nikdy při pollingu.
     if(!ctx.openAuditStarted){ctx.openAuditStarted=true;api('otevreno',{prostredi:embedded?'is':'pwa'}).catch(()=>{ctx.openAuditStarted=false;});}
+    // Zvláštní evidence rozlišuje PC/mobil a návrat po neaktivitě; původní audit zůstává zachován.
+    ctx.initUsage();
     await flush();poll();const url=new URL(location.href);if(url.searchParams.has('instalace')){url.searchParams.delete('instalace');history.replaceState(null,'',url);phoneSetup();}
   }
   // Propoji ovladani a zvoli vstup pres IS, existujici zarizeni nebo QR.
@@ -242,12 +255,12 @@
     $('back').addEventListener('click',()=>{$('app').classList.remove('chat-open');});
     $('mute').addEventListener('click',()=>{const c=current();api('ztisit',{konverzace:state.cid,ztiseno:!Number(c.ztiseno)}).then(refresh).catch(fail);});
     $('thread-close').addEventListener('click',()=>{saveDraft();state.thread=0;state.windowEnd=0;state.signature='';state.latestOnRender=true;loadDraft();refresh();updateHeader();});
-    $('messages').addEventListener('scroll',()=>{scheduleReads();savePosition();},{passive:true});document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();scheduleReads();}else{saveDraft();savePosition();}});window.addEventListener('focus',scheduleReads);window.addEventListener('pagehide',()=>{saveDraft();savePosition();});
+    $('messages').addEventListener('scroll',savePosition,{passive:true});document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();}else{saveDraft();savePosition();}});window.addEventListener('focus',()=>refresh());window.addEventListener('pagehide',()=>{saveDraft();savePosition();});
     // Zavreni hledani odstrani i filtr, aby ve skrytem poli nezustal omezeny seznam zprav.
     const closeSearch=()=>{ctx.searchOpen=false;$('search').value='';state.search='';state.signature='';updateHeader();refresh();};
     $('search-toggle').addEventListener('click',()=>{if(ctx.searchOpen){closeSearch();return;}ctx.searchOpen=true;updateHeader();$('search').focus();});
     $('search-form').addEventListener('submit',e=>{e.preventDefault();state.search=$('search').value.trim();state.signature='';state.windowEnd=0;refresh();});$('clear-search').addEventListener('click',closeSearch);
-    $('panel').addEventListener('close',()=>{if(ctx.panelCleanup)ctx.panelCleanup();ctx.panelCleanup=null;$('panel-content').className='';scheduleReads();});
+    $('panel').addEventListener('close',()=>{if(ctx.panelCleanup)ctx.panelCleanup();ctx.panelCleanup=null;$('panel-content').className='';});
     window.addEventListener('online',()=>{state.queue.forEach(q=>q.failed=false);persist();flush();});window.addEventListener('offline',()=>{$('connection').textContent='Bez připojení';$('connection').classList.add('offline');});
     const token=new URLSearchParams(location.hash.slice(1)).get('pripojit');
     if(token){history.replaceState(null,'',location.pathname);$('welcome').hidden=false;$('welcome-text').textContent='Připojuji vaše zařízení…';const r=await api('qr_pripojit',{token,nazev:/iPhone|iPad/.test(navigator.userAgent)?'iPhone / iPad':'Telefon'});state.me={csrf:r.csrf};location.replace('./?instalace=1');return;}

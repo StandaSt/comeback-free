@@ -3,6 +3,7 @@
  * Ucel souboru: Vykresli zakladni HTML kostru prihlasene aplikace.
  * Vsechna data a URL pripravuje common/lib/priprava_kostry_stranky.php.
  * Kompletni menu povolenych modulu je predem vykreslene stejnou cestou jako aktivni menu.
+ * Trvalý obal PP odděluje společné info od vnitřního rozložení právě otevřeného modulu.
  */
 declare(strict_types=1);
 ?>
@@ -18,6 +19,10 @@ require_once __DIR__ . '/hlavicka.php';
 // Vykresli aktivni modul do hlavni pracovni plochy.
 cb_modul_nacti($cbInitialModule);
 ?>
+<?php // Navigace přesune PP do tohoto obalu; menu a dialogy zůstanou v hlavní kostře. ?>
+<div class="cb_workspace" data-cb-workspace hidden>
+    <div class="cb_system_info" data-cb-system-info hidden></div>
+</div>
 </main>
 <?php
 // Menu nesmí při přepnutí čekat na obsah modulu nebo aktualizaci Restie.

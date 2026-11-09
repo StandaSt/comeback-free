@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /*
@@ -15,7 +16,7 @@ cb_admin_ajax_spustit(static function (): array {
         (string)($_POST['smer'] ?? '')
     );
 
-    cb_user_akce_zapis([
+    cb_user_akce_zapis(['cinnost_server'=>true,
         'id_user_akce_typ' => 14,
         'modul' => 'administrace',
         'objekt' => 'cis_prava',

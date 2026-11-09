@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Účel: Čte vlastní evidované hodiny z platných denních reportů IS a interní plán směn; vedení poskytuje povolené pobočky a přehled souhlasů. */
+/* Účel: Čte pouze reporty vznikle v IS (zdroj 2), dostupne mesice a zveřejněný interní plán. Čte vlastní evidované hodiny z platných denních reportů IS a interní plán směn; vedení poskytuje povolené pobočky a přehled souhlasů. */
 
 /** Čte skutečně evidované hodiny vlastní osoby ze všech platných reportů IS stejně jako Přehled hodin v Provozu.
  * Historický název ro.id_user v reportech již odkazuje na HR osobu, stejně jako Přehled hodin v Provozu.
@@ -15,7 +15,7 @@ function cb_smeny_prehled_osobni_reporty(mysqli $db, int $person, string $from, 
         ro.smena_od,ro.smena_do,ro.odpracovano
         FROM reporty_is r JOIN reporty_is_osoby ro ON ro.id_reportu=r.id_reportu
         JOIN pobocka p ON p.id_pob=r.id_pob LEFT JOIN cis_slot cs ON cs.id_slot=ro.slot
-        WHERE r.platny=1 AND ro.id_user=? AND r.datum_reportu>=? AND r.datum_reportu<?
+        WHERE r.platny=1 AND r.zdroj=2 AND ro.id_user=? AND r.datum_reportu>=? AND r.datum_reportu<?
         ORDER BY r.datum_reportu,r.id_pob,ro.smena_od,ro.slot,ro.id_reporty_osoby', 'iss', [$person,$from,$to]);
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
@@ -36,7 +36,7 @@ function cb_smeny_prehled_ma_slot(mysqli $db, int $person): bool
 function cb_smeny_prehled_osobni_smeny(mysqli $db, int $person, string $from, string $to): array
 {
     if ($person <= 0) return [];
-    $stmt = cb_smeny_planovani_sql($db, 'SELECT s.id_slot,s.zacatek,s.konec,r.tyden_od,p.nazev pobocka,cs.slot,
+    $stmt = cb_smeny_planovani_sql($db, 'SELECT s.id_slot,s.zacatek,s.konec,r.id_pob,r.tyden_od,p.nazev pobocka,cs.slot,
         DATE(DATE_SUB(s.zacatek,INTERVAL 6 HOUR)) datum
         FROM smeny_rozpis r JOIN smeny_smena s ON s.id_smeny_rozpis=r.id_smeny_rozpis AND s.verze=r.zverejnena_verze
         JOIN pobocka p ON p.id_pob=r.id_pob JOIN cis_slot cs ON cs.id_slot=s.id_slot
@@ -79,4 +79,21 @@ function cb_smeny_prehled_souhlasy(mysqli $db, array $branches, string $week): a
     $ids=implode(',',array_map('intval',array_keys($branches)));
     $stmt=cb_smeny_planovani_sql($db,'SELECT o.*,p.nazev pobocka,' . cb_osoba_jmeno_sql('ou.id_person',true) . ' jmeno FROM smeny_oznameni o JOIN smeny_rozpis r ON r.id_smeny_rozpis=o.id_smeny_rozpis JOIN pobocka p ON p.id_pob=r.id_pob LEFT JOIN ' . cb_osoby_zdroj_sql() . ' ou ON ou.id_person=o.id_person WHERE r.tyden_od=? AND r.id_pob IN ('.$ids.') ORDER BY (o.potvrzeno IS NULL) DESC,p.nazev,jmeno,o.verze,o.id_smeny_oznameni','s',[$week]);
     $rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();return $rows;
+}
+
+/** Nabidka historie obsahuje jen mesice vlastnich IS reportu nebo zverejnenych IS smen. */
+function cb_smeny_prehled_osobni_mesice(mysqli $db, int $person, string $today): array
+{
+    if ($person<=0) return [];
+    $stmt=cb_smeny_planovani_sql($db,'SELECT DISTINCT mesic FROM (
+        SELECT DATE_FORMAT(r.datum_reportu,"%Y-%m") mesic FROM reporty_is r
+        JOIN reporty_is_osoby ro ON ro.id_reportu=r.id_reportu
+        WHERE r.platny=1 AND r.zdroj=2 AND ro.id_user=? AND r.datum_reportu<=?
+        UNION ALL
+        SELECT DATE_FORMAT(DATE_SUB(s.zacatek,INTERVAL 6 HOUR),"%Y-%m") mesic
+        FROM smeny_rozpis r JOIN smeny_smena s ON s.id_smeny_rozpis=r.id_smeny_rozpis AND s.verze=r.zverejnena_verze
+        WHERE s.id_person=? AND DATE(DATE_SUB(s.zacatek,INTERVAL 6 HOUR))<=?
+        ) dostupne ORDER BY mesic DESC','isis',[$person,$today,$person,$today]);
+    $months=array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC),'mesic'); $stmt->close();
+    return $months;
 }

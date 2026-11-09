@@ -1,5 +1,5 @@
 <?php
-// lib/chyby.php * Jednotne zpracovani a konkretni popis neocekavanych chyb IS
+// lib/chyby.php * Jednotne zpracovani chyb IS; modul muze prevzit i fatalni chybu se svym kontextem a JSON odpovedi.
 declare(strict_types=1);
 
 /*
@@ -120,12 +120,19 @@ function cb_chyba_globalni_format(): string
 /** @param array<string,mixed> $context */
 function cb_chyba_globalni_vystup(Throwable $error, array $context = []): void
 {
+    unset($GLOBALS['CB_CHYBA_PAMET_REZERVA']);
     if (!empty($GLOBALS['CB_CHYBA_GLOBALNE_VYRIZENA'])) {
         return;
     }
     $GLOBALS['CB_CHYBA_GLOBALNE_VYRIZENA'] = true;
 
     try {
+        // Modulova obsluha vraci stejny format jako jeho bezne chyby a zabrani druhemu administratorskemu hlaseni.
+        $handler = $GLOBALS['CB_CHYBA_MODUL_HANDLER'] ?? null;
+        if (is_callable($handler)) {
+            $handler($error);
+            return;
+        }
         $context += [
             'module' => (string)($GLOBALS['CURRENT_MODULE'] ?? 'SYSTEM'),
             'action' => 'Nezachycená chyba webového požadavku',
@@ -175,6 +182,8 @@ function cb_chyba_globalni_exception(Throwable $error): void
 
 function cb_chyba_globalni_shutdown(): void
 {
+    // Rezerva modulu se uvolni pred vytvorenim vyjimky i logovanim pri vycerpani memory_limit.
+    unset($GLOBALS['CB_CHYBA_PAMET_REZERVA']);
     if (!empty($GLOBALS['CB_CHYBA_GLOBALNE_VYRIZENA'])) {
         return;
     }

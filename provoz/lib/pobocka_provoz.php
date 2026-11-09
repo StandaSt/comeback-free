@@ -1,4 +1,5 @@
 <?php
+// Uložení nastavení pobočky zahrnuje novou evidenci potvrzené operace.
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 // Pravidla provozu pobocek: zaviraci casy, globalni dny bez provozu a povinnost dennich reportu.
@@ -245,7 +246,7 @@ function cb_pobocka_provoz_valid_closed_day(array $data): array
 
 function cb_pobocka_provoz_log(array $payload): void
 {
-    if (!cb_user_akce_zapis($payload + [
+    if (!cb_user_akce_zapis(['cinnost_server'=>true] + $payload + [
         'id_user_akce_typ' => 14,
         'modul' => 'provoz',
         'zdroj' => 'nastaveni_reportu',

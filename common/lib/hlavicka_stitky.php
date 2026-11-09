@@ -1,5 +1,5 @@
 <?php
-// Připravuje pouze čtením osobní štítky a nepřečtené zprávy Co-Linku; směny ukazují ranní nástupy od 08:00 a poslední tým do 04:00.
+// Připravuje pouze čtením osobní štítky, otevřené a nové nepřečtené tikety HelpDesku a nepřečtené zprávy Co-Linku; směny ukazují ranní nástupy od 08:00 a poslední tým do 04:00.
 declare(strict_types=1);
 // Jmeno ve smenovem tooltipu zahrnuje titul ze stejneho osobniho zdroje jako ostatni moduly.
 require_once __DIR__.'/osoba_jmeno.php';
@@ -15,11 +15,12 @@ function cb_hlavicka_stitek(string $text, string $tooltip, array $table = []): a
     return ['text'=>$text, 'tooltip'=>$tooltip, 'table'=>$table];
 }
 
-/** Počítá zprávy ostatních na vlastních tiketech odděleně od dosud neotevřených nových tiketů. */
+/** K řešení zahrnuje všechny neuzavřené tikety; červený počet jen nové, které uživatel dosud neotevřel. */
 function cb_hlavicka_helpdesk(mysqli $db, int $user): array
 {
     $scope=cb_helpdesk_visible_scope($user);
     $sql="SELECT
+        SUM(CASE WHEN h.stav<>'vyřešeno' THEN 1 ELSE 0 END) unresolved,
         SUM(CASE WHEN h.stav='nový' AND hr.id_helpdesk_read IS NULL THEN 1 ELSE 0 END) fresh,
         COALESCE(SUM(CASE WHEN h.id_user_zalozil=? THEN
             (SELECT COUNT(*) FROM helpdesk_zprava z WHERE z.id_helpdesk=h.id_helpdesk
@@ -31,9 +32,11 @@ function cb_hlavicka_helpdesk(mysqli $db, int $user): array
     $params=[$user,$user,$user,...$scope['params']];
     $stmt->bind_param('iii'.$scope['types'],...$params);
     $stmt->execute();$row=$stmt->get_result()->fetch_assoc();$stmt->close();
-    $tags=[];$fresh=(int)$row['fresh'];$replies=(int)$row['replies'];
-    if($fresh>0)$tags[]=cb_hlavicka_stitek($fresh.' '.($fresh===1?'nový':($fresh<5?'nové':'nových')),
-        'Nové tikety ve stavu Nový, které máš oprávnění vidět a dosud jsi je neotevřel.');
+    $fresh=(int)$row['fresh'];$replies=(int)$row['replies'];
+    $tags=[cb_hlavicka_stitek('K řešení '.(int)$row['unresolved'],
+        'Počet všech neuzavřených tiketů, které máš oprávnění vidět, včetně nových.')];
+    // Červené kolečko upozorňuje pouze na dosud neotevřené nové tikety tohoto uživatele.
+    $tags[0]['new_count']=$fresh;
     if($replies>0)$tags[]=cb_hlavicka_stitek($replies.' '.($replies===1?'odpověď':($replies<5?'odpovědi':'odpovědí')),
         'Počet nepřečtených nesystémových zpráv ostatních na tvoje vlastní tikety. Vlastní zprávy se nepočítají.');
     return $tags;

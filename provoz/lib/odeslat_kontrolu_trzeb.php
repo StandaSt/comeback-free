@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 // Samostatný JSON endpoint náhledu a výslovného odeslání archivních kontrol, s kontrolou práv a CRF.
 declare(strict_types=1);
 require_once __DIR__ . '/../../common/lib/session_boot.php';
@@ -43,7 +44,7 @@ try {
         unset($_SESSION['kt_email'][$token]);
         cb_mail_send('hr',$state['recipient']['email'],$preview['subject'],$preview['body'],
             html_entity_decode(strip_tags(str_replace(['</p>','</tr>','<br>'],"\n",$preview['body'])),ENT_QUOTES,'UTF-8'),[], $state['sender']);
-        cb_user_akce_zapis(['id_user_akce_typ'=>16,'modul'=>'provoz','objekt'=>'kontrola_trzeb_email','pole'=>'email_prijemce',
+        cb_user_akce_zapis(['cinnost_server'=>true,'id_user_akce_typ'=>16,'modul'=>'provoz','objekt'=>'kontrola_trzeb_email','pole'=>'email_prijemce',
             'hodnota_new'=>$state['recipient']['email'],'zdroj'=>'kontrola_trzeb',
             'detail'=>['od'=>$state['data']['from'],'do'=>$state['data']['to'],
                 'kontroly'=>implode(',',array_column($state['data']['controls'],'id')),'odpoved_na'=>$state['sender']['email']]]);

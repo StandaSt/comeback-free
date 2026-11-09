@@ -1,4 +1,5 @@
 <?php
+// Potvrzený zápis a jeho nová evidence patří do stejné transakce.
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 // Denni report Vyroby bez Restie vcetne jedne casove prestavky.
@@ -265,6 +266,9 @@ function cb_vyroba_save(mysqli $conn, int $actorId, array $post): void
             $stmt->execute();
         }
         $stmt->close();
+        // Audit se uloží před potvrzením dat na témže spojení.
+        require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+        cb_cinnost_napojeni_operace('provoz',20002,7,$reportId,['id_pob'=>$branch]);
         $conn->commit();
     } catch (Throwable $error) {
         $conn->rollback();

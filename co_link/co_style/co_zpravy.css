@@ -1,3 +1,4 @@
+/* Osobní připomínky jsou oddělené od přečtení a viditelné jen vlastníkovi. */
 /* Zobrazeni zprav, precteni a aktivnich vlaken; take indikace nedavne aktivity kolegu v navigaci. */
 
 /* Zvyraznujeme jen zaporny stav a vlakna, ktera uz obsahuji odpovedi. */
@@ -288,3 +289,11 @@
     padding:4px 6px;
   }
 }
+
+/* Osobní záložka má vlastní barvu; běžné počty nepřečtených zůstávají oddělené. */
+.message.task-marked{background:#fff5ce;border-left:3px solid #c99a24;border-radius:8px;}
+.task-marked .task-toggle{color:#765300;font-weight:bold;}
+.task-menu{color:#765300;background:#fff5ce;margin-bottom:8px;}
+.task-item{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
+.task-item>small{display:block;color:var(--muted);margin:4px 0;}
+.task-item .message-text{max-height:180px;overflow:auto;}

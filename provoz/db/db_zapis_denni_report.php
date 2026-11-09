@@ -1,4 +1,5 @@
 <?php
+// Potvrzený zápis a jeho nová evidence patří do stejné transakce.
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 // Finalni zapis denniho reportu vcetne jedne casove prestavky a historicke delky pauzy.
@@ -585,6 +586,9 @@ function cb_db_zapis_denni_report_from_form(mysqli $conn, int $idPob, string $da
         }
         $stmtPerson->close();
 
+        // Audit se uloží před potvrzením dat na témže spojení.
+        require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
+        cb_cinnost_napojeni_operace('provoz',20002,7,$idReportu,['id_pob'=>$idPob]);
         $conn->commit();
         return $idReportu;
     } catch (Throwable $e) {

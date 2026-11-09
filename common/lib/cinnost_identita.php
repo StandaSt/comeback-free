@@ -26,4 +26,14 @@ final class CbCinnostIdentita
         if ($user < 1) throw new RuntimeException('Co-Link nemá ověřeného uživatele.');
         return new self($user, null, null);
     }
+
+    /** Čerstvé připojení ještě nemá příchozí cookie; prokáže se serverem vytvořeným tokenem platného zařízení. */
+    public static function zNovehoCoLinku(string $token): self
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D',$token) || !function_exists('co_zarizeni_podle_tokenu_nacist')) throw new RuntimeException('Chybí ověřené připojení.');
+        $device=co_zarizeni_podle_tokenu_nacist(hash('sha256',$token))[0]??[];
+        $user=(int)($device['uzivatel']??0);
+        if ($user<1 || !co_osoba($user) || !co_pravo($user,700)) throw new RuntimeException('Neplatná identita připojení.');
+        return new self($user,null,null);
+    }
 }

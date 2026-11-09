@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Kompaktní správa sdělení s náhledem příjemců a samostatně obnovovaným archivem jejich přečtení. */
+/* Účel: Správa sdělení s náhledem příjemců, editací obsahu, ukončením platnosti a archivem přečtení. */
 require_once __DIR__.'/../admin_lib/admin_sdeleni.php';
 require_once __DIR__.'/../../common/lib/admin_sdeleni.php';
 $sdFirmy=cb_admin_sdeleni_firmy(db(),cb_sdeleni_user());
@@ -46,7 +46,7 @@ $sdMore=count($sdArchive)>50;$sdArchive=array_slice($sdArchive,0,50);
     <?php if ($sdArchive===[]): ?><p>Žádná sdělení.</p><?php endif; ?>
     <?php foreach ($sdArchive as $sd): ?>
         <?php // Archiv ukazuje jen stručný řádek; obsah se otevře až na žádost správce. ?>
-        <details class="sd_archive_item sd_archive_fold"<?= $sdId>0?' open':'' ?>>
+        <details class="sd_archive_item sd_archive_fold" data-sdeleni-item="<?= (int)$sd['id_sdeleni'] ?>"<?= $sdId>0?' open':'' ?>>
             <summary class="sd_archive_summary">
                 <span class="sd_meta"><?= (int)$sd['id_sdeleni'] ?></span>
                 <strong><?= h($sd['nadpis']) ?></strong>
@@ -56,14 +56,33 @@ $sdMore=count($sdArchive)>50;$sdArchive=array_slice($sdArchive,0,50);
             <div class="sd_archive_detail">
             <p class="sd_text"><?= h($sd['obsah']) ?></p>
             <p class="sd_meta"><?= h($sd['autor']?:'Uživatel #'.$sd['id_user_vytvoril']) ?> · <?= h(cb_sdeleni_cas($sd['odeslano'])) ?> · Platnost do <?= h(cb_sdeleni_cas($sd['platnost_do'])) ?></p>
-            <?php if ($sdId===0): ?>
-                <a href="<?= h(cb_root_url('index.php?m=administrace&page=sdeleni&sd_id='.(int)$sd['id_sdeleni'])) ?>">Příjemci a časy přečtení</a>
-            <?php else: $sdRecipients=cb_sdeleni_admin_prijemci(db(),$sdId); ?>
+            <form class="sd_form" data-sdeleni-edit-form hidden>
+                <input type="hidden" name="id_sdeleni" value="<?= (int)$sd['id_sdeleni'] ?>">
+                <input type="hidden" name="verze" value="<?= h(hash('sha256',$sd['nadpis']."\0".$sd['obsah'])) ?>">
+                <label>Nadpis<input name="nadpis" maxlength="120" value="<?= h($sd['nadpis']) ?>" required></label>
+                <label>Text<textarea name="obsah" rows="4" maxlength="1000" required><?= h($sd['obsah']) ?></textarea></label>
+                <p class="sd_meta">Příjemci, platnost a potvrzení přečtení zůstanou zachované.</p>
+                <button class="sd_button" type="submit">Uložit změny</button>
+                <button class="sd_button" type="button" data-sdeleni-edit-cancel>Zrušit</button>
+            </form>
+            <p class="sd_status" data-sdeleni-item-status role="status"></p>
+            <?php if ($sdId>0): $sdRecipients=cb_sdeleni_admin_prijemci(db(),$sdId); ?>
                 <div class="sd_table_scroll"><table class="sd_table"><thead><tr><th>Uživatel</th><th>Zobrazeno</th><th>Přečteno</th></tr></thead><tbody>
                 <?php foreach ($sdRecipients as $person): ?><tr><td><?= h($person['jmeno']?:'Uživatel #'.$person['id_user']) ?></td><td><?= h(cb_sdeleni_cas($person['zobrazeno'])) ?></td><td><?= h(cb_sdeleni_cas($person['precteno'])) ?></td></tr><?php endforeach; ?>
                 </tbody></table></div>
-                <a href="<?= h(cb_root_url('index.php?m=administrace&page=sdeleni')) ?>">Zpět na všechna sdělení</a>
             <?php endif; ?>
+            <?php // Navigace a ovládání sdílejí jediný kompaktní řádek. ?>
+            <div class="sd_archive_footer">
+                <?php if ($sdId===0): ?>
+                    <a data-sdeleni-nav href="<?= h(cb_root_url('index.php?m=administrace&page=sdeleni&sd_id='.(int)$sd['id_sdeleni'])) ?>">Příjemci a časy přečtení</a>
+                <?php else: ?>
+                    <a data-sdeleni-nav href="<?= h(cb_root_url('index.php?m=administrace&page=sdeleni')) ?>">Zpět na všechna sdělení</a>
+                <?php endif; ?>
+                <div data-sdeleni-actions>
+                    <button class="sd_button" type="button" data-sdeleni-edit>Upravit sdělení</button>
+                    <?php if ($sd['aktivni']): ?><button class="sd_button" type="button" data-sdeleni-stop>Ukončit zobrazování</button><?php else: ?><span class="sd_meta">Zobrazování ukončeno</span><?php endif; ?>
+                </div>
+            </div>
             </div>
         </details>
     <?php endforeach; ?>

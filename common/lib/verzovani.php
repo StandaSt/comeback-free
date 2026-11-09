@@ -1,5 +1,5 @@
 <?php
-/* Účel: Řídí oprávnění, validaci, číslování a společný vstup ručně psaných změn IS. */
+/* Účel: Řídí právo 112, validaci data a modulu, určení HR autora a ukládání ručně psaných změn IS. */
 declare(strict_types=1);
 require_once __DIR__ . '/../db/db_verzovani.php';
 
@@ -22,16 +22,26 @@ function cb_verze_sprava_povolena(): bool
         && function_exists('cb_pravo_ma') && cb_pravo_ma(100) && cb_pravo_ma(112);
 }
 
-/** Změna musí mít známý typ a neprázdný prostý text; HTML se při výpisu escapuje. */
-function cb_verze_overit(array $post): array
+/** Datum se ověřuje bez automatického posunu neplatného dne; modul musí být z číselníku. */
+function cb_verze_overit(array $post, array $moduly): array
 {
     $typ = filter_var($post['typ'] ?? null, FILTER_VALIDATE_INT);
+    $datum = is_string($post['datum'] ?? null) ? trim($post['datum']) : '';
+    $den = DateTimeImmutable::createFromFormat('!Y-m-d', $datum);
+    if (!$den || $den->format('Y-m-d') !== $datum || $datum < '1000-01-01' || $datum > '9999-12-31') {
+        throw new CbUserVisibleException('Zadejte platné datum změny.');
+    }
+    $modul = filter_var($post['id_modul'] ?? null, FILTER_VALIDATE_INT);
+    $povolene = array_map('intval', array_column($moduly, 'id_modul'));
+    if ($modul === false || $modul === null || ($modul !== 0 && !in_array($modul, $povolene, true))) {
+        throw new CbUserVisibleException('Vyberte modul změny.');
+    }
     $obsah = is_string($post['obsah'] ?? null) ? trim(str_replace(["\r\n", "\r"], "\n", $post['obsah'])) : '';
     if (!isset(cb_verze_typy()[$typ ?: 0])) throw new CbUserVisibleException('Vyberte typ změny.');
     if ($obsah === '' || !mb_check_encoding($obsah, 'UTF-8') || mb_strlen($obsah) > 4000) {
         throw new CbUserVisibleException('Napište text změny, nejvýše 4 000 znaků.');
     }
-    return ['typ' => (int)$typ, 'obsah' => $obsah];
+    return ['datum' => $datum, 'typ' => (int)$typ, 'id_modul' => $modul === 0 ? null : $modul, 'obsah' => $obsah];
 }
 
 /** Oba přehledy čtou tentýž zdroj; chybějící tabulka nesmí rozbít celý IS. */
@@ -56,15 +66,18 @@ function cb_verze_prehled_html(array $radky): string
 /** Při souběhu unikátní index odmítne stejné číslo; nová transakce načte další pořadí. */
 function cb_verze_ulozit(mysqli $db, array $data, int $autor, string $kod): string
 {
+    // Oprávnění chrání také přímé volání služby; zadal vždy označuje ověřenou HR osobu.
+    if (!cb_verze_sprava_povolena()) throw new CbUserVisibleException('Nemáte právo spravovat změny v IS.');
+    if ($autor <= 0) throw new CbUserVisibleException('K přihlášenému účtu chybí jednoznačná aktivní HR osoba.');
     $nyni = new DateTimeImmutable('now', new DateTimeZone('Europe/Prague'));
-    $datum = $nyni->format('Y-m-d');
+    $datum = $data['datum'];
     for ($pokus = 0; $pokus < 10; $pokus++) {
         $db->begin_transaction();
         try {
             $existuje = cb_db_verze_pozadavek($db, $kod);
             if ($existuje !== null) { $db->commit(); return cb_verze_cislo($existuje); }
             $poradi = cb_db_verze_dalsi_poradi($db, $datum);
-            cb_db_verze_vlozit($db, $datum, $poradi, $data['typ'], $data['obsah'], $autor, $nyni->format('Y-m-d H:i:s'), $kod);
+            cb_db_verze_vlozit($db, $datum, $poradi, $data['typ'], $data['id_modul'], $data['obsah'], $autor, $nyni->format('Y-m-d H:i:s'), $kod);
             $db->commit();
             return cb_verze_cislo(['datum' => $datum, 'poradi' => $poradi]);
         } catch (Throwable $error) {
@@ -84,13 +97,17 @@ function cb_verze_vstup(): void
     if ($akce === 'ulozit' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!cb_verze_sprava_povolena()) { http_response_code(403); echo 'Nemáte právo spravovat změny v IS.'; exit; }
         cb_crf_vyzaduj();
-        $draft = ['typ' => is_scalar($_POST['typ'] ?? null) ? $_POST['typ'] : '', 'obsah' => is_string($_POST['obsah'] ?? null) ? $_POST['obsah'] : ''];
+        $draft = [];
+        foreach (['datum', 'typ', 'id_modul', 'obsah'] as $pole) {
+            $draft[$pole] = is_string($_POST[$pole] ?? null) ? $_POST[$pole] : '';
+        }
         try {
-            $data = cb_verze_overit($_POST);
+            $data = cb_verze_overit($_POST, cb_db_verze_moduly(db()));
             $kod = is_string($_POST['kod_pozadavku'] ?? null) ? $_POST['kod_pozadavku'] : '';
             if (preg_match('/^[a-f0-9]{64}$/D', $kod) !== 1
                 || !isset($_SESSION['cb_verze_formulare'][$kod])) throw new CbUserVisibleException('Formulář vypršel. Zkontrolujte text a uložte jej znovu.');
-            $cislo = cb_verze_ulozit(db(), $data, (int)$_SESSION['cb_user']['id_user'], $kod);
+            $autor = cb_db_verze_autor(db(), (int)$_SESSION['cb_user']['id_user']);
+            $cislo = cb_verze_ulozit(db(), $data, $autor ?? 0, $kod);
             $_SESSION['cb_verze_notice'] = ['ok' => true, 'text' => 'Uložena verze ' . $cislo . '.'];
         } catch (Throwable $error) {
             $_SESSION['cb_verze_notice'] = ['ok' => false, 'text' => $error instanceof CbUserVisibleException ? $error->getMessage() : 'Změnu se nepodařilo uložit. Text zůstal ve formuláři.', 'draft' => $draft];

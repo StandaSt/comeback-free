@@ -5,6 +5,7 @@
  * do sve samostatne migrace.
  * Akce na testovaci osoby odmita pred predanim zapisovacimu handleru.
  * Všechny podporované změny potvrzuje až se společným auditem HR.
+ * Pridani pracovniho vztahu ma vlastni auditovanou akci, oddelenou od upravy.
  * Vice dokumentu zamestnance predava spolecne obsluze nahravani.
  */
 declare(strict_types=1);
@@ -42,7 +43,7 @@ function cb_hr_request_dispatch(mysqli $db, string $page, array $user): void
     }
     // Skryti testovaci osoby plati i pro rucne odeslany formular, nejen pro seznam.
     $employeeAction = str_starts_with($action, 'hr_zamestnanec_')
-        || in_array($action, ['hr_pracovni_pomer_upravit', 'hr_pracovni_preruseni_ulozit',
+        || in_array($action, ['hr_pracovni_pomer_pridat', 'hr_pracovni_pomer_upravit', 'hr_pracovni_preruseni_ulozit',
             'hr_pracovni_preruseni_uzavrit', 'hr_pracovni_pomer_ukoncit'], true);
     if ($employeeAction && hr_zamestnanci_je_testovaci($db, (int)($_POST['id_person'] ?? 0))) {
         hr_audit_form_finish(cb_root_url('index.php?m=hr&page=zamestnanci'), false,
@@ -76,8 +77,8 @@ function cb_hr_request_dispatch(mysqli $db, string $page, array $user): void
         hr_post_zamestnanec_foto($db, (int)($user['id_user'] ?? 0));
         return;
     }
-    if ($action === 'hr_pracovni_pomer_upravit') {
-        hr_post_pracovni_pomer_uprava($db);
+    if (in_array($action, ['hr_pracovni_pomer_pridat','hr_pracovni_pomer_upravit'], true)) {
+        hr_post_pracovni_pomer_uprava($db, $action === 'hr_pracovni_pomer_pridat');
         return;
     }
     if ($action === 'hr_pracovni_preruseni_ulozit') {

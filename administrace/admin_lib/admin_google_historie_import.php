@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /* Opakovatelný převod platných Google reportů do společné historie reporty_is.
@@ -356,7 +357,7 @@ function cb_admin_google_historie_handle(): void
                 'preview' => $preview, 'data' => $data,
             ];
             cb_admin_chyba_audit(static function () use ($result, $idPob): void {
-                cb_user_akce_zapis([
+                cb_user_akce_zapis(['cinnost_server'=>true,
                     'id_user_akce_typ' => 14, 'modul' => 'administrace',
                     'objekt' => 'google_historie_reporty_is', 'id_objektu' => (int)$idPob,
                     'pole' => 'prevod_pobocky',
@@ -376,7 +377,7 @@ function cb_admin_google_historie_handle(): void
     } catch (Throwable $e) {
         $message = cb_admin_chyba_text($e, 'Převod historických reportů');
         cb_admin_chyba_audit(static function () use ($e): void {
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14, 'modul' => 'administrace',
                 'objekt' => 'google_historie_reporty_is', 'pole' => 'prevod',
                 'vysledek' => 0, 'err_msg' => $e->getMessage(),

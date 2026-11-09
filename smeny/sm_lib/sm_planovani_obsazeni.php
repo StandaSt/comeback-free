@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
 // Ucel rozsahu: Kandidaty urcuji mista vykonu prace; vypomoc rozsiri oblasti, nikoli prava planovace.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+/* Kolize a obsazene intervaly vyhodnocuje pouze z internich pracovnich a zverejnenych verzi IS. */
 /* Účel: Nabízí kvalifikované netestovací pracovníky ve skupinách podle MAIN a požadavku; chrání zápis do sloupců i kolize napříč pobočkami. */
 
 /** Kandidati maji slot a alespon jednu MAIN; bezna nabidka vychazi z pokryti planovane pobocky mistem prace. */
@@ -102,13 +103,7 @@ function cb_smeny_planovani_interni_verze_sql(): string
     return '((r.id_smeny_rozpis=? AND s.verze=COALESCE(r.pracovni_verze,r.zverejnena_verze) AND s.klic_smeny<>?) OR (r.id_smeny_rozpis<>? AND (s.verze=r.pracovni_verze OR s.verze=r.zverejnena_verze)))';
 }
 
-/** Externí směny chrání jen týdny bez interní publikace; nahrazovaný týden plánované pobočky se vynechá. */
-function cb_smeny_planovani_externi_verze_sql(): string
-{
-    return 'NOT(e.id_pob=? AND e.start_day=?) AND NOT EXISTS(SELECT 1 FROM smeny_rozpis r WHERE r.id_pob=e.id_pob AND r.tyden_od=e.start_day AND r.zverejnena_verze IS NOT NULL)';
-}
-
-/** Dva hromadné čtecí dotazy vrátí obsazení jen nabízených osob; slot ani pobočka kolizi neomezují. */
+/** Jediny hromadny cteci dotaz vrati obsazeni nabizenych osob napric pobockami a sloty. */
 function cb_smeny_planovani_obsazene_intervaly(mysqli $db, array $plan, array $personIds): array
 {
     $personIds = array_values(array_unique(array_filter(array_map('intval',$personIds),static fn(int $id):bool=>$id>0)));
@@ -119,8 +114,6 @@ function cb_smeny_planovani_obsazene_intervaly(mysqli $db, array $plan, array $p
     $idPlan = (int)$plan['id_smeny_rozpis'];
     $stmt = cb_smeny_planovani_sql($db,'SELECT s.id_person,s.zacatek,s.konec FROM smeny_smena s JOIN smeny_rozpis r ON r.id_smeny_rozpis=s.id_smeny_rozpis WHERE s.id_person IN ('.$ids.') AND s.zacatek<? AND s.konec>? AND '.cb_smeny_planovani_interni_verze_sql(),'ssisi',[$end,$start,$idPlan,'',$idPlan]);
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC); $stmt->close();
-    $stmt = cb_smeny_planovani_sql($db,'SELECT hp.id_person,TIMESTAMP(e.datum,e.cas_od) zacatek,TIMESTAMP(DATE_ADD(e.datum,INTERVAL (e.cas_do<=e.cas_od) DAY),e.cas_do) konec FROM smeny_plan e JOIN hr_person hp ON hp.id_user=e.id_user WHERE hp.id_person IN ('.$ids.') AND e.zdroj=1 AND e.datum BETWEEN DATE_SUB(DATE(?),INTERVAL 1 DAY) AND DATE(?) AND TIMESTAMP(e.datum,e.cas_od)<? AND TIMESTAMP(DATE_ADD(e.datum,INTERVAL (e.cas_do<=e.cas_od) DAY),e.cas_do)>? AND '.cb_smeny_planovani_externi_verze_sql(),'ssssis',[$start,$end,$end,$start,(int)$plan['id_pob'],$plan['tyden_od']]);
-    $rows = array_merge($rows,$stmt->get_result()->fetch_all(MYSQLI_ASSOC)); $stmt->close();
     $busy = [];
     foreach ($rows as $row) $busy[(int)$row['id_person']][$row['zacatek'].'|'.$row['konec']] = ['od'=>$row['zacatek'],'do'=>$row['konec']];
     foreach ($busy as &$intervals) $intervals = array_values($intervals);
@@ -136,10 +129,7 @@ function cb_smeny_planovani_kolize(mysqli $db, array $plan, int $idPerson, strin
     $stmt = cb_smeny_planovani_sql($db, 'SELECT s.id_smeny_smena FROM smeny_smena s JOIN smeny_rozpis r ON r.id_smeny_rozpis=s.id_smeny_rozpis WHERE s.id_person=? AND s.zacatek<? AND s.konec>? AND '.cb_smeny_planovani_interni_verze_sql().' LIMIT 1 FOR UPDATE', 'issisi',[$idPerson,$end,$start,$idPlan,$exceptKey,$idPlan]);
     $collision = $stmt->get_result()->fetch_assoc() !== null; $stmt->close();
     if ($collision) throw new CbUserVisibleException('Pracovník už má v tomto čase jinou směnu v IS.');
-    // Externí zdroj se bere pouze bez publikovaného interního týdne; právě nahrazovaný týden této pobočky vynecháme.
-    $stmt = cb_smeny_planovani_sql($db, 'SELECT e.id_user FROM smeny_plan e JOIN hr_person hp ON hp.id_user=e.id_user WHERE hp.id_person=? AND e.zdroj=1 AND e.datum BETWEEN DATE_SUB(DATE(?),INTERVAL 1 DAY) AND DATE(?) AND TIMESTAMP(e.datum,e.cas_od)<? AND TIMESTAMP(DATE_ADD(e.datum,INTERVAL (e.cas_do<=e.cas_od) DAY),e.cas_do)>? AND '.cb_smeny_planovani_externi_verze_sql().' LIMIT 1', 'issssis',[$idPerson,$start,$end,$end,$start,(int)$plan['id_pob'],$plan['tyden_od']]);
-    $collision = $stmt->get_result()->fetch_assoc() !== null; $stmt->close();
-    if ($collision) throw new CbUserVisibleException('Pracovník má v tomto čase externě naplánovanou směnu na jiné pobočce nebo v sousedním týdnu.');
+
 }
 
 /** Zápis jedné směny patří do transakce dispatcheru a mění výhradně pracovní verzi. */

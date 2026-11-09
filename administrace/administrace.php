@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /*
@@ -190,7 +191,7 @@ if (
                 (int)($_POST['id_pravo'] ?? 0),
                 (int)($_POST['vyjimka'] ?? 0) === 1
             );
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14,
                 'modul' => 'administrace',
                 'objekt' => 'prava_vyjimky',
@@ -235,7 +236,7 @@ if (
             }
 
             $result = cb_admin_pravo_aktivni_uloz($idPravo, $aktivni);
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14,
                 'modul' => 'administrace',
                 'objekt' => 'cis_prava',
@@ -263,7 +264,7 @@ if (
             (int)($_POST['id_pravo'] ?? 0),
             (int)($_POST['allowed'] ?? 0) === 1
         );
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 14,
             'modul' => 'administrace',
             'objekt' => 'prava_global',

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Zapisuje skutecneho autora akce vsech modulu vcetne Co-Linku a E-mailu; pri testu prav doplni zdrojovy profil do detailu logu. */
+/* Zapisuje skutečného autora; výslovně označené serverové operace předává i nové evidenci, nikdy libovolné HTTP požadavky. */
 require_once __DIR__ . '/prebrani_prav.php';
 
 require_once __DIR__ . '/../db/db_user_akce.php';
@@ -157,6 +157,10 @@ if (!function_exists('cb_user_akce_zapis')) {
             'err_msg' => $errMsg,
         ]);
 
+        if ($saved && ($payload['cinnost_server']??false)===true) {
+            require_once __DIR__.'/cinnost_napojeni.php';
+            cb_cinnost_napojeni_server_payload($payload);
+        }
         if ($saved && function_exists('cb_tmp_measure_detail_add')) {
             cb_tmp_measure_detail_add([
                 'typ' => 'ajax',

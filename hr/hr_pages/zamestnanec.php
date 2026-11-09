@@ -19,6 +19,7 @@ declare(strict_types=1);
  * Dlouhe poznamky historie zkracuje v tabulce, plny text zustava v zalomenem tooltipu.
  * Prehled ukazuje aktualni benefity a spolecne zahlavi data zapisu casove osy.
  * Historie karty zahrnuje audit vsech ulozenych zmen vcetne slotu, funkci a manazerskych pozic.
+ * Pridani vztahu je dostupne stale; soubezne vztahy lze jednotlive vybrat k uprave.
  * Karta i ukonceni prenaseji vice dokumentu po jednom; tokeny se potvrdi spolecne s HR daty.
  */
 require_once __DIR__ . '/../hr_lib/telefon.php';
@@ -189,7 +190,10 @@ $employeeDocumentOpenUrl = static function (array $document): string {
         // Volba dne umozni prohlizet a opravovat plan bez zmeny dnesniho stavu.
         $workDay=cb_hr_den();
         try { if(isset($_GET['hr_den'])) $workDay=cb_hr_den((string)$_GET['hr_den']); } catch (InvalidArgumentException $e) {}
-        $workRelation = hr_fetch_employee_work_relation($db, (int)$employee['id_person'],$workDay);
+        $workRelations = hr_fetch_employee_work_relations($db, (int)$employee['id_person']);
+        // Vyber existujiciho vztahu je oddelen od stale dostupneho pridani dalsiho.
+        $selectedRelation = max(0, (int)($_GET['vztah'] ?? 0));
+        $workRelation = hr_fetch_employee_work_relation($db, (int)$employee['id_person'],$workDay,$selectedRelation);
         $workTypes = hr_fetch_lookup($db, 'hr_cis_pracovni_vztah_typ', 'id_pracovni_vztah_typ', 'nazev', "CASE nazev WHEN 'HPP' THEN 1 WHEN 'DPČ' THEN 2 WHEN 'DPP' THEN 3 ELSE 9 END, id_pracovni_vztah_typ");
         $salaryTypes = hr_fetch_work_salary_types($db);
         $activeBenefits = hr_fetch_active_benefits($db);
@@ -212,68 +216,13 @@ $employeeDocumentOpenUrl = static function (array $document): string {
         ?>
         <?php // Obal sjednocuje kompaktni odstupy v prohlizeni i editaci pracovniho pomeru. ?>
         <div class="hr_employee_work_compact">
-        <form method="get" action="<?= h(cb_root_url('index.php')) ?>" class="hr_assignment_fields">
+        <form method="get" action="<?= h(cb_root_url('index.php')) ?>" class="hr_assignment_fields" data-hr-employee-block="relation-picker">
             <input type="hidden" name="m" value="hr"><input type="hidden" name="page" value="zamestnanec"><input type="hidden" name="id" value="<?= (int)$employee['id_person'] ?>"><input type="hidden" name="sekce" value="pracovni_pomer">
             <?php if ($isEdit): ?><input type="hidden" name="upravit" value="1"><?php endif; ?>
-            <label class="hr_form_label">Stav pracovního poměru k <input type="date" name="hr_den" value="<?= h($workDay) ?>" required></label><button class="hr_secondary_button" type="submit">Zobrazit</button>
+            <label class="hr_form_label">Stav pracovního poměru k <input type="date" name="hr_den" value="<?= h($workDay) ?>" required></label><label class="hr_form_label">Pracovní vztah <select name="vztah"><option value="0">Aktuální vztah</option><?php foreach ($workRelations as $relationOption): ?><?php if ($relationOption['datum_nastupu']>$workDay || (!empty($relationOption['datum_ukonceni']) && $relationOption['datum_ukonceni']<$workDay)) continue; ?><option value="<?= (int)$relationOption['id_pracovni_vztah'] ?>"<?= $selectedRelation===(int)$relationOption['id_pracovni_vztah']?' selected':'' ?>><?= h($relationOption['vztah'].' · '.hr_format_date($relationOption['datum_nastupu'])) ?></option><?php endforeach; ?></select></label><button class="hr_secondary_button" type="submit">Zobrazit</button>
         </form>
-        <section class="hr_panel" data-hr-employee-block="relation">
-            <div class="hr_panel_header"><h2 class="hr_panel_title">Pracovní poměr</h2><?php if ($isEdit && $workRelation !== null): ?><button class="hr_primary_button" type="submit" form="hr-work-relation-form" data-hr-employee-save>Uložit změny</button><?php endif; ?></div>
-            <?php if ($workRelation === null): ?>
-                <p class="hr_empty_state">Aktuální pracovní poměr není evidován.</p>
-            <?php else: ?>
-                <?php
-                $workStart = DateTimeImmutable::createFromFormat('!Y-m-d', (string)$workRelation['datum_nastupu']);
-                $workStartValue = $workStart === false ? '' : $workStart->format('d.m.Y');
-                $workTypeId = (int)$workRelation['id_pracovni_vztah_typ'];
-                $workTypeIsSet = in_array($workTypeId, [1, 2, 3, 5], true);
-                $workloadCode = $workTypeId === 3
-                    ? 0
-                    : ($workRelation['uvazek'] === null ? null : (int)$workRelation['uvazek']);
-                $workHours = $workRelation['hodin_tydne'] === null ? '' : rtrim(rtrim(number_format((float)$workRelation['hodin_tydne'], 1, '.', ''), '0'), '.');
-                $salaryTypeId = $workRelation['id_mzda_typ'] === null ? null : (int)$workRelation['id_mzda_typ'];
-                $salaryAmount = $workRelation['mzda_castka'] === null ? '' : (string)$workRelation['mzda_castka'];
-                $selectedBenefitIds = hr_fetch_employee_work_benefit_ids($db, (int)$workRelation['id_pracovni_vztah'],$workDay);
-                ?>
-                <?php // Aktualni pracovni pomer pouziva stejna pole v obou rezimech; citaci rezim je pouze uzamkne. ?>
-                <form id="hr-work-relation-form" data-hr-employee-form="relation" class="hr_form<?= $isEdit ? '' : ' hr_employee_read_mode' ?>" data-hr-work-relation-form data-hr-work-type-hpp="1" data-hr-work-type-dpp="2" data-hr-work-type-dpc="3"<?= $isEdit ? ' method="post" action="' . h(cb_root_url('index.php?m=hr&page=zamestnanec&id=' . rawurlencode((string)$employee['id_person']) . '&sekce=pracovni_pomer&upravit=1')) . '"' : '' ?>>
-                    <?php if ($isEdit): ?><input type="hidden" name="id_pracovni_vztah" value="<?= (int)$workRelation['id_pracovni_vztah'] ?>"><input type="hidden" name="cb_action" value="hr_pracovni_pomer_upravit"><input type="hidden" name="id_person" value="<?= h((string)$employee['id_person']) ?>"><?php endif; ?>
-                    <fieldset class="hr_employee_mode_fields"<?= $isEdit ? '' : ' disabled' ?>>
-                    <table class="hr_work_relation_table">
-                        <colgroup><col><col><col><col><col><col><col><col></colgroup>
-                        <tr>
-                            <td style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text">Typ vztahu</span></td>
-                            <td style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text">Datum nástupu</span></td>
-                            <td data-hr-workload-kind-heading style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text">Úvazek</span></td>
-                            <td data-hr-workload-hours-heading style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text">Hodin týdně</span></td>
-                            <td data-hr-workload-dpp-heading hidden colspan="2" style="white-space:nowrap"><span class="hr_form_label_text">DPP</span></td>
-                            <td style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text">Typ mzdy</span></td>
-                            <td style="padding-right:10px;white-space:nowrap"><span class="hr_form_label_text" data-hr-salary-label>Částka Kč / hodinu</span></td>
-                            <td style="white-space:nowrap"><span class="hr_form_label_text">Platí od</span></td>
-                        </tr>
-                        <tr>
-                            <td style="padding-right:10px"><select name="id_pracovni_vztah_typ" data-hr-work-relation-type style="width:270px"><option value=""<?= !$workTypeIsSet ? ' selected' : '' ?>>Zvolte typ prac. vztahu</option><?php foreach ($workTypes as $workType): ?><option value="<?= h((string)$workType['id']) ?>"<?= $workTypeId === (int)$workType['id'] ? ' selected' : '' ?>><?= h($workType['label']) ?></option><?php endforeach; ?></select></td>
-                            <td style="padding-right:10px"><input name="datum_nastupu" data-cb-date style="width:135px" value="<?= h($workStartValue) ?>"></td>
-                            <td data-hr-workload-kind-cell style="padding-right:10px"><select name="uvazek" data-hr-workload-kind style="width:130px"><option value=""<?= $workloadCode === null ? ' selected' : '' ?>>Nezadáno</option><option value="1"<?= $workloadCode === 1 ? ' selected' : '' ?>>Plný</option><option value="2"<?= $workloadCode === 2 ? ' selected' : '' ?>>Poloviční</option><option value="4"<?= $workloadCode === 4 ? ' selected' : '' ?>>Čtvrtinový</option><option value="0"<?= $workloadCode === 0 ? ' selected' : '' ?>>Vlastní</option></select></td>
-                            <td data-hr-workload-hours-cell style="padding-right:10px"><input type="text" inputmode="decimal" name="hodin_tydne" data-hr-workload-hours maxlength="4" style="width:70px" value="<?= h($workHours) ?>"></td>
-                            <td data-hr-workload-dpp-cell hidden colspan="2" style="white-space:nowrap">Max. limit je 300 hod. za rok</td>
-                            <td style="padding-right:10px"><select name="id_mzda_typ" data-hr-salary-type style="width:130px"><option value=""<?= $salaryTypeId === null ? ' selected' : '' ?>>Nezadáno</option><?php foreach ($salaryTypes as $salaryType): ?><option value="<?= h((string)$salaryType['id']) ?>"<?= $salaryTypeId === (int)$salaryType['id'] ? ' selected' : '' ?>><?= h($salaryType['label']) ?></option><?php endforeach; ?></select></td>
-                            <td style="padding-right:10px"><input type="text" inputmode="numeric" pattern="[0-9]*" name="mzda_castka" data-hr-salary-amount required maxlength="10" style="width:100px" value="<?= h($salaryAmount) ?>"></td>
-                            <td><input name="platnost_od" data-cb-date required style="width:135px" value="<?= h($isEdit ? (new DateTimeImmutable($workDay))->format('d.m.Y') : hr_format_date($workDay)) ?>"></td>
-                        </tr>
-                    </table>
-                    <fieldset class="hr_work_benefits_fieldset">
-                        <legend class="hr_form_label_text">Benefity</legend>
-                        <div class="hr_work_benefits">
-                            <?php foreach ($activeBenefits as $benefit): ?>
-                                <label class="hr_form_label_text" style="white-space:nowrap"><input type="checkbox" name="benefity[]" value="<?= h((string)$benefit['id']) ?>"<?= in_array((int)$benefit['id'], $selectedBenefitIds, true) ? ' checked' : '' ?>> <?= h($benefit['label']) ?></label>
-                            <?php endforeach; ?>
-                        </div>
-                    </fieldset>
-                    </fieldset>
-                </form>
-            <?php endif; ?>
-        </section>
+        <?php $relationIsNew=false; require __DIR__.'/../hr_includes/zamestnanec_pracovni_vztah.php'; ?>
+        <?php $relationIsNew=true; require __DIR__.'/../hr_includes/zamestnanec_pracovni_vztah.php'; ?>
 
         <?php if ($workRelation !== null): ?>
             <section class="hr_panel" data-hr-employee-block="interruption">

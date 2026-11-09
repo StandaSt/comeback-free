@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: zapisuje audit operací a výslovně povolená metadata bez textu zpráv a přihlašovacích tajemství. */
+/* Co-Link: zapisuje audit operací a novou jednotnou evidenci bez textu zpráv a přihlašovacích tajemství. */
 declare(strict_types=1);
 require_once __DIR__ . '/../co_lib/co_sql.php';
 
@@ -27,4 +27,6 @@ function co_audit(int $user, string $action, ?int $object = null, array $detail 
     } else {
         co_sql('INSERT INTO co_audit(uzivatel,akce,objekt) VALUES(?,?,?)',[$user,$action,$object])->close();
     }
+    require_once __DIR__.'/../co_lib/co_cinnost.php';
+    co_cinnost($user,$action,$object,$detail);
 }

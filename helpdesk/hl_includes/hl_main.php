@@ -1,5 +1,5 @@
 <?php
-// Ucel souboru: Sestavuje seznam, detail a formular HelpDesku i serverovy kontext jednotne evidence ovladani.
+// Ucel souboru: Sestavuje seznam s predmetem pres sirku karty, detail a formular HelpDesku i kontext jednotne evidence ovladani.
 declare(strict_types=1);
 // Udaje a zobrazovane jmeno osoby vcetne titulu sdili centralni cteci zdroj.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
@@ -326,7 +326,6 @@ foreach ($items as $item) {
                       <div class="helpdesk_ticket_head">
                         <div class="helpdesk_ticket_title_group">
                           <strong class="helpdesk_ticket_number"><?= cb_helpdesk_ticket_h('Tiket č.: ' . (string)(int)$item['id_helpdesk']) ?></strong>
-                          <strong class="helpdesk_ticket_subject"><?= cb_helpdesk_ticket_h((string)$item['predmet']) ?></strong>
                         </div>
                         <div class="helpdesk_ticket_meta">
                           <strong class="helpdesk_ticket_author <?= cb_helpdesk_ticket_h(cb_helpdesk_ticket_author_class($item)) ?>"><?= cb_helpdesk_ticket_h(cb_helpdesk_ticket_author($item)) ?></strong>
@@ -341,6 +340,8 @@ foreach ($items as $item) {
                           </span>
                         </div>
                       </div>
+                      <?php // Předmět má vlastní řádek, aby autor a statistiky neomezovaly jeho šířku. ?>
+                      <strong class="helpdesk_ticket_subject"><?= cb_helpdesk_ticket_h((string)$item['predmet']) ?></strong>
                       <div class="helpdesk_ticket_desc">
                         <div class="helpdesk_ticket_badges">
                           <span class="helpdesk_ticket_badge"><span data-hd-state-text="1"><?= cb_helpdesk_ticket_h((string)$item['stav']) ?></span></span>

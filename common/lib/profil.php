@@ -4,6 +4,7 @@ declare(strict_types=1);
 /* Účel: Načítá vlastní profil a mění výhradně přihlašovací údaje účtu IS.
  * Uctu s nastavenym PINem umoznuje jeho zmenu po overeni hesla a dosavadniho PINu.
  * Kontakty, osobní údaje ani pracovní zařazení v HR se zde nikdy nezapisují.
+ * Změna hesla uchovává důvod ukončení u každého dotčeného přihlášení.
  */
 require_once __DIR__ . '/obnoveni_hesla.php';
 require_once __DIR__ . '/email_zmena.php';
@@ -122,6 +123,8 @@ function cb_profil_zmen_heslo(mysqli $db, array $post): void
         $stmt->bind_param('si', $hash, $id);
         $stmt->execute();
         $stmt->close();
+        // Důvod musí být uložen dříve, než se zruší aktivní příznaky všech relací.
+        cb_db_login_ukonceni_ulozit($db, $id, 0, 'zmena_hesla', true);
         foreach ([
             'UPDATE user_prvni_vstup_token SET zruseno=NOW() WHERE id_user=? AND pouzito IS NULL AND zruseno IS NULL',
             'UPDATE user_login l JOIN user_pc_session s ON s.id_login=l.id_login SET l.duvod=0 WHERE s.id_user=? AND s.zruseno IS NULL AND l.akce=1 AND l.duvod=2',

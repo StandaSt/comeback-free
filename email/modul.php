@@ -1,5 +1,5 @@
 <?php
-/* E-mail: MAIN vedoucich a volba treninku ve sdilenych schrankach; kompaktni plocha, osobni a sdilena pripojeni a spravni prehled kdo ma pristup s vysvetlenim. */
+/* E-mail: kompaktni plocha, hromadne oznaceni vybranych zprav jako prectene a formular s povinnym predmetem. */
 declare(strict_types=1);
 if (!defined('CB_EMBEDDED_MODULE') || CB_EMBEDDED_MODULE!=='email' || empty($_SESSION['login_ok'])) { http_response_code(404); exit; }
 require_once __DIR__.'/core.php';
@@ -12,7 +12,7 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
 <section class="pp em-client" data-module="email" data-page="prehled" data-email-root data-api="<?= h(cb_root_url('email/email_pozadavky.php')) ?>" data-editor-src="<?= h(cb_root_url('email/editor.js').'?v='.filemtime(__DIR__.'/editor.js')) ?>" aria-label="E-mail">
     <div class="em-notice" role="status" aria-live="polite" data-em-notice hidden></div>
     <div class="em-list-panel">
-        <div class="em-list-toolbar"><button type="button" data-em-action="refresh" title="Zkontrolovat nové zprávy">↻ Obnovit</button><button type="button" data-em-action="select">Vybrat vše</button><button type="button" data-em-action="bulk_move">Přesunout</button><button type="button" data-em-action="bulk_trash">Do koše</button></div>
+        <div class="em-list-toolbar"><button type="button" data-em-action="refresh" title="Zkontrolovat nové zprávy">↻ Obnovit</button><button type="button" data-em-action="select">Vybrat vše</button><button type="button" data-em-action="bulk_move">Přesunout</button><button type="button" data-em-action="bulk_trash">Do koše</button><button type="button" class="em-bulk-read" data-em-action="bulk_read" title="Označit vybrané zprávy jako přečtené" aria-label="Označit vybrané zprávy jako přečtené" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
         <form class="em-search" data-em-search><div class="em-search-query"><button type="button" class="em-search-clear" data-em-action="clear_search" data-em-search-clear aria-label="Vymazat hledání a obnovit seznam" title="Vymazat hledání a obnovit seznam" hidden>×</button><input name="search" type="search" maxlength="200" placeholder="Hledat v poště…" aria-label="Hledat v poště"><button type="submit" title="Hledat v předmětu a adresách; potvrďte Enterem nebo lupou" aria-label="Hledat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button><label title="Pouze nepřečtené"><input type="checkbox" name="unseen"> Nepřečtené</label></div><div class="em-search-options"><label class="em-search-body" title="Pomalejší hledání také v textu zpráv; potvrďte Enterem nebo lupou"><input type="checkbox" name="body"> Hledat také v obsahu</label><label title="Při změně schránky zachovat potvrzené hledání"><input type="checkbox" name="remember"> Pamatuj filtr</label></div></form>
         <div class="em-search-active" data-em-search-active hidden><span data-em-search-term></span><button type="button" data-em-action="clear_search">Zrušit hledání</button></div>
         <div class="em-message-list" data-em-list role="list" aria-label="Seznam zpráv"><div class="em-empty">Vyberte schránku.</div></div>
@@ -132,7 +132,7 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
             <?php if($field==='bcc'): ?></div><?php endif; ?>
             <?php endforeach; ?>
             <p class="em-recipient-status" data-em-recipient-status role="status" hidden></p>
-            <label class="em-compose-field">Předmět<input name="subject" maxlength="998"></label>
+            <label class="em-compose-field">Předmět (povinný pro odeslání)<input name="subject" maxlength="998" required></label>
             <div class="em-body-label"><div class="em-compose-message-heading"><span>Zpráva</span><label data-em-quote hidden><input type="checkbox" name="include_quote" checked> Připojit původní zprávu</label></div>
                 <div class="em-compose-message"><div data-em-compose-editor></div><section data-em-quote-content hidden><div class="em-quote-separator">Původní zpráva</div><div data-em-quote-preview></div></section></div>
             </div>

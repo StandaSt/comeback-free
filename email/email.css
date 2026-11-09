@@ -30,6 +30,9 @@
 /* Obe horni listy maji stejnou nizkou vysku; dalsi radek vznikne jen pri nutnem zalomeni tlacitek. */
 .em-list-toolbar,.em-toolbar{display:flex;align-items:center;flex-wrap:wrap;min-height:31px;background:#f5f5f5;border-bottom:1px solid #d8dcdf;padding:1px 5px;gap:0;flex-shrink:0;}
 .em-list-toolbar button{padding:4px 8px;font-size:12px;line-height:18px;}
+/* Oko zustava citelne a zarovnane s ostatnimi akcemi v kompaktni liste. */
+.em-list-toolbar .em-bulk-read{display:inline-flex;align-items:center;justify-content:center;}
+.em-bulk-read svg{width:18px;height:18px;}
 .em-toolbar button{font-size:13px;padding:4px 10px;line-height:18px;}
 /* Hlavni akce odpovedi je viditelna hned, bez zvetseni kompaktni listy; neaktivni zustava nenapadna. */
 .em-toolbar button[data-em-action="reply"]:not(:disabled){background:#168da6;color:#fff;font-weight:700;border-radius:3px;}

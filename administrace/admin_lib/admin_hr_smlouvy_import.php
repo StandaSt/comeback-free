@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 /*
  * Ucel souboru: Ovlada potvrzeny doplnovaci import HR z administrace.
  * Kontrola i import maji vlastni prubehovou stranku; zapis vyzaduje nahled,
@@ -71,7 +72,7 @@ function cb_admin_hr_smlouvy_handle(): void
     }
     if ($import) {
         cb_admin_chyba_audit(static function () use ($success): void {
-            cb_user_akce_zapis(['id_user_akce_typ'=>14,'modul'=>'administrace','objekt'=>'hr_import_smlouvy','pole'=>'spusteni','vysledek'=>$success ? 1 : 0,'zdroj'=>'administrace']);
+            cb_user_akce_zapis(['cinnost_server'=>true,'id_user_akce_typ'=>14,'modul'=>'administrace','objekt'=>'hr_import_smlouvy','pole'=>'spusteni','vysledek'=>$success ? 1 : 0,'zdroj'=>'administrace']);
         });
     }
     echo '<p><a href="'.h(cb_root_url('index.php?m=administrace&page=spousteni_scriptu')).'">Zpět do administrace</a></p></body></html>';

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Ověří výběr a přesný náhled příjemců před zveřejněním admin sdělení.
+/* Účel: Ověří výběr a přesný náhled příjemců před zveřejněním a spravuje obsah a platnost sdělení.
  * Koncept žije krátce jen v session; do DB se ukládá zpráva a konkrétní příjemci bez JSON filtrů.
  */
 require_once __DIR__.'/../../common/db/db_admin_sdeleni.php';
@@ -65,6 +65,23 @@ function cb_admin_sdeleni_vstup(string $action, int $user): array
     if ($action==='ciselniky' && ($_SERVER['REQUEST_METHOD']??'')==='GET') { return cb_sdeleni_ciselniky($db,$firmy); }
     if (($_SERVER['REQUEST_METHOD']??'')!=='POST') { throw new CbUserVisibleException('Použijte formulář sdělení.'); }
     cb_crf_vyzaduj();
+    if (in_array($action,['upravit','ukoncit'],true)) {
+        $id=filter_var($_POST['id_sdeleni']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if ($id===false) { throw new CbUserVisibleException('Neplatné sdělení.'); }
+        $obsah=null;
+        if ($action==='upravit') {
+            // Editace nesmí měnit příjemce, platnost ani potvrzení přečtení.
+            foreach (['nadpis','obsah','verze'] as $key) {
+                if (!isset($_POST[$key]) || !is_string($_POST[$key])) { throw new CbUserVisibleException('Neplatná hodnota formuláře sdělení.'); }
+            }
+            $title=trim($_POST['nadpis']);$body=trim($_POST['obsah']);
+            if ($title==='' || $body==='') { throw new CbUserVisibleException('Vyplňte nadpis a text sdělení.'); }
+            if (mb_strlen($title)>120 || mb_strlen($body)>1000) { throw new CbUserVisibleException('Nadpis může mít nejvýše 120 znaků a text 1 000 znaků.'); }
+            $obsah=['nadpis'=>$title,'obsah'=>$body,'verze'=>$_POST['verze']];
+        }
+        cb_sdeleni_admin_zmenit($db,$firmy,$id,$obsah);
+        return ['id_sdeleni'=>$id];
+    }
     if ($action==='nahled') {
         unset($_SESSION['cb_sdeleni_draft']);
         $draft=cb_admin_sdeleni_draft($_POST,cb_sdeleni_ciselniky($db,$firmy));

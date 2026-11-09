@@ -5,7 +5,9 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
 /*
  * Ucel souboru: Zobrazit uzivatele po profilech zarizeni za provozni den od 06:00,
- * jejich prvni prihlaseni, posledni skutecnou akci a stav online/odhlasen.
+ * jejich první přihlášení, poslední akci včetně opakovaného loginu a stav s důvodem a tooltipem.
+ * Online jsou první; každá skupina se řadí podle poslední akce od nejnovější.
+ * Platnost se odvozuje od poslední skutečné akce konkrétního loginu, kontakt pouze rozlišuje Online/Offline.
  * Technicky heartbeat zarizeni neni uzivatelska aktivita.
  * Jen v tomto bloku barvi jmena podle skutecne HR role zobrazovane osoby.
  * Opakovana prihlaseni ze stejneho profilu sdileji radek i po odhlaseni.
@@ -27,55 +29,63 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
         $loginDayEnd = $dayStart->modify('+1 day')->format('Y-m-d H:i:s');
         require_once __DIR__ . '/../../common/lib/pc_session.php';
         require_once __DIR__ . '/../../common/lib/pobockove_pc.php';
-        $onlineSince = $now->modify('-' . cb_pc_session_timeout_sec() . ' seconds')->format('Y-m-d H:i:s');
+        // Bez ruční migrace se důvod dočasně čte z aktuální relace, nikdy se neodhaduje podle osoby.
+        $historySelect = cb_db_login_ukonceni_schema($conn)
+            ? 'ul.platnost_do, ul.ukonceno, ul.duvod_ukonceni'
+            : 'NULL AS platnost_do, NULL AS ukonceno, NULL AS duvod_ukonceni';
+        $activitySelect = cb_db_login_aktivita_schema($conn) ? 'ul.posledni_aktivita' : 'NULL';
         // Zdroj polohy je potvrzeny profil PC daneho prihlaseni; bez pripravene tabulky zustane udaj prazdny.
         $pcBranchSelect = 'NULL AS pc_pobocka';
         $pcBranchJoin = '';
         if (cb_pobockove_pc_schema($conn)) {
-            $pcBranchSelect = 'MAX(pc_branch.nazev) AS pc_pobocka';
+            $pcBranchSelect = 'pc_branch.nazev AS pc_pobocka';
             $pcBranchJoin = 'LEFT JOIN pobockove_pc branch_pc ON branch_pc.pc_hash=COALESCE(ul.pc_hash, ps.pc_hash) AND branch_pc.stav=1
                 LEFT JOIN pobocka pc_branch ON pc_branch.id_pob=branch_pc.id_pob';
         }
-        // Historie je zdrojem radku. Session doplnuje jen stav a jeste zachovanou starsi vazbu.
+        // Každý login načteme zvlášť, aby stav posledního nemohl přepsat starší důvod ve stejné skupině.
         $sql = "
             SELECT
                 p.id_person AS id_user,
                 " . cb_osoba_jmeno_sql('ou.id_person') . " AS cele_jmeno,
                 (SELECT MIN(r.id_role) FROM hr_pristupovy_profil r WHERE r.id_person = p.id_person) AS id_role,
-                MIN(ul.id_login) AS id_login,
-                MIN(ul.kdy) AS login_time,
-                MAX(spy.user_agent) AS user_agent,
+                ul.id_login, ul.id_login AS latest_id, ul.kdy AS latest_login, ul.duvod,
+                COALESCE(HEX(ul.pc_hash), HEX(ps.pc_hash), CONCAT('login:', ul.id_login)) AS profile_key,
+                spy.user_agent,
                 $pcBranchSelect,
-                MAX(ua.cas) AS last_action,
-                MAX(CASE WHEN ul.duvod = 2 AND ps.zruseno IS NULL
-                    AND ps.last_seen >= ? THEN 1 ELSE 0 END) AS is_online
+                $historySelect,
+                $activitySelect AS session_activity,
+                ps.id_login AS device_login, ps.last_seen, ps.zruseno, ps.duvod_zruseni,
+                (SELECT MAX(ua.cas) FROM user_akce_new ua
+                 WHERE ua.id_login=ul.id_login AND ua.id_user=ul.id_user
+                   AND ua.cas>=? AND ua.cas<?) AS last_action
             FROM user_login ul
             INNER JOIN hr_person p ON p.id_person = ul.id_user AND p.aktivni = 1
             INNER JOIN " . cb_osoby_zdroj_sql() . " ou ON ou.id_person = p.id_person AND ou.platny = 1
             LEFT JOIN user_pc_session ps ON ps.id_login = ul.id_login AND ps.id_user = ul.id_user
             $pcBranchJoin
             LEFT JOIN user_spy spy ON spy.id_login = ul.id_login AND spy.id_user = ul.id_user
-            LEFT JOIN user_akce_new ua ON ua.id_login = ul.id_login AND ua.id_user = ul.id_user
-                AND ua.cas >= ? AND ua.cas < ?
             WHERE ul.akce = 1 AND ul.kdy >= ? AND ul.kdy < ?
-            GROUP BY p.id_person, ou.jmeno, ou.prijmeni,
-                COALESCE(HEX(ul.pc_hash), HEX(ps.pc_hash), CONCAT('login:', ul.id_login))
-            ORDER BY COALESCE(MAX(ua.cas), MIN(ul.kdy)) DESC, cele_jmeno ASC, MIN(ul.id_login) DESC
+            ORDER BY ul.id_login ASC
         ";
         $stmt = $conn->prepare($sql);
         if (!($stmt instanceof mysqli_stmt)) {
             throw new RuntimeException('Nepodařilo se připravit přehled dnešních uživatelů.');
         }
-        $stmt->bind_param('sssss', $onlineSince, $loginDayStart, $loginDayEnd, $loginDayStart, $loginDayEnd);
+        $stmt->bind_param('ssss', $loginDayStart, $loginDayEnd, $loginDayStart, $loginDayEnd);
         $stmt->execute();
         $result = $stmt->get_result();
         while ($result instanceof mysqli_result && ($row = $result->fetch_assoc())) {
+            // Obnovení limitu z uživatelského ovládání je také skutečná poslední akce, heartbeat nikoli.
+            $row['session_activity'] = max($row['latest_login'], (string)($row['session_activity'] ?? ''), (string)($row['last_action'] ?? ''));
+            $row['last_action'] = $row['session_activity'];
             $rows[] = $row;
         }
         if ($result instanceof mysqli_result) {
             $result->free();
         }
         $stmt->close();
+        $rows = cb_login_prehled_seskupit($rows);
+        $rows = cb_login_prehled_seradit($rows, $now, cb_pc_session_timeout_sec());
     } catch (Throwable $e) {
         echo '<section class="blok"><h2 class="blok_title">Dnes aktivní uživatelé</h2><p class="txt_cervena">Data se nepodařilo načíst.</p></section>';
         return;
@@ -125,6 +135,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
                     };
                     $loginTime = trim((string)$row['login_time']);
                     $lastAction = trim((string)$row['last_action']);
+                    $loginState = $row['login_state'];
                     // Rozpoznavame system konkretniho prihlaseni, nikoli zarizeni divaka panelu.
                     $userAgent = (string)($row['user_agent'] ?? '');
                     $mobileSystem = stripos($userAgent, 'Android') !== false ? 'Android'
@@ -134,7 +145,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
                         <td class="provoz_prehled_data_cell provoz_prehled_data_cell_left"><span class="<?= h($nameClass) ?>"><?= h($displayName) ?></span><?php if ($mobileSystem !== ''): ?> <span title="<?= h($mobileSystem) ?>" role="img" aria-label="<?= h('Mobil: ' . $mobileSystem) ?>">📱</span><?php elseif (isset($pcLabels[(int)$row['id_login']])): ?> <small title="Rozlišení přihlášení z počítače"><?= h($pcLabels[(int)$row['id_login']]) ?></small><?php endif; ?></td>
                         <td class="provoz_prehled_data_cell"><?= h($loginTime !== '' ? date('G:i:s', strtotime($loginTime)) : '-') ?></td>
                         <td class="provoz_prehled_data_cell"><?= h($lastAction !== '' ? date('G:i:s', strtotime($lastAction)) : '-') ?></td>
-                        <td class="provoz_prehled_data_cell"><?= (int)$row['is_online'] === 1 ? 'online' : 'odhlášen' ?></td>
+                        <td class="provoz_prehled_data_cell"><span class="provoz_login_stav<?= $loginState['online'] ? ' provoz_login_stav--online' : '' ?>" title="<?= h($loginState['tooltip']) ?>"><?= h($loginState['text']) ?></span></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

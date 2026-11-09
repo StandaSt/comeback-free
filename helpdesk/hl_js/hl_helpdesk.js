@@ -1,4 +1,4 @@
-// Ovládání HelpDesku a významové události nové společné historie; obsah zpráv a formulářových textů se do ní nekopíruje.
+// Ovládání seznamu, detailu a založení tiketu HelpDesku i události společné historie; obsah zpráv a formulářových textů se do ní nekopíruje.
 (function () {
   'use strict';
   var viewedPage='';
@@ -457,13 +457,14 @@
     }, 120);
   }
 
+  // Prázdný detail odkazuje na stejné založení tiketu jako položka menu.
   function renderEmptyDetailPanel() {
     var box = getDetailPanelBox();
     if (!(box instanceof HTMLElement)) { return; }
     setDetailHeading('Vyber tiket ze seznamu vlevo');
     setDetailBadges(null);
     box.innerHTML = '<div class="helpdesk_detail_notice ram_normal zaobleni_10">'
-      + '<div class="helpdesk_detail_notice_text">Není co zobrazit,<br>ale vlevo je seznam všech problémů které admin řeší dnem i nocí.<br>Tak si vyber které neštěstí tě zajímá a hned ti to ukážu :-)<br><br>Pokud máš sám nějaký problém s tímto skromným informačním systémem, v menu je tlačítko &quot;Nový tiket&quot;.<br>Říkám to nerad, ale klidně ho použij, snad to přežiju.</div>'
+      + '<div class="helpdesk_detail_notice_text">Není co zobrazit,<br>ale vlevo je seznam všech problémů které admin řeší dnem i nocí.<br>Tak si vyber které neštěstí tě zajímá a hned ti to ukážu :-)<br><br>Pokud máš sám nějaký problém s tímto skromným informačním systémem, v menu je tlačítko &quot;Založit nový tiket&quot;.<br>Říkám to nerad, ale klidně ho použij, snad to přežiju.</div>'
       + '</div>';
   }
 

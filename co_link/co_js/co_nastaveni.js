@@ -1,4 +1,4 @@
-/* Co-Link: nastaveni Co-Linku, QR pripojeni, zarizeni a nabidky instalace a oznameni. */
+/* Co-Link: vlastní nastavení, QR a zařízení; administraci příloh a využití předává samostatné části. */
 (window.CoLinkParts ||= Object.create(null)).nastaveni=function(ctx){
   'use strict';
   const {boot,$,state}=ctx;
@@ -18,7 +18,7 @@
     const p=panel('Nastavení Co-Linku');p.append(node('p',state.me.jmeno,'hint'));
     const actions=node('div',undefined,'panel-actions');actions.append(button('Přidat do mobilu',pair),button('Moje připojená zařízení',devices),button('Povolit upozornění na tomto zařízení',enablePush),button('Přidat Co-Link na plochu',install));
     if(state.rights[701]||state.rights[702])actions.append(button('Správa kanálů',manageChannels));
-    if(state.rights[703])actions.append(button('Administrace Co-Linku',admin));
+    if(state.rights[703]||state.rights[704])actions.append(button('Administrace Co-Linku',admin));
     actions.append(button('Odhlásit toto zařízení',logout));p.append(actions);
   }
   // Vykresli QR lokalne a odstrani jej po vyprseni platnosti.
@@ -46,8 +46,8 @@
   }
   // Umoznuje odvolat vlastni pripojena zarizeni.
   async function devices(){const p=panel('Moje zařízení'),d=await api('zarizeni');for(const device of d.zarizeni){const row=node('div',undefined,'list-row'),details=node('div');details.append(node('strong',device.nazev+(Number(device.id)===Number(d.aktualni)?' · toto zařízení':'')),node('p',device.platnost_do?'Platí do '+date(device.platnost_do):'Připojeno do odhlášení zařízení'));row.append(details,button('Odhlásit',async()=>{await api('odvolat',{id:Number(device.id)});if(Number(device.id)===Number(d.aktualni))location.reload();else await devices();}));p.append(row);}}
-  // Spravce linku meni pouze limit priloh; telefony nemaji pravidelne vyprseni prihlaseni.
-  async function admin(){const p=panel('Administrace Co-Linku'),d=await api('nastaveni');const limit=field(p,'Maximální velikost jedné přílohy (MB)',d.nastaveni.priloha_mb,'number');limit.min=1;limit.max=2048;p.append(button('Uložit nastavení',async()=>{await api('nastaveni_ulozit',{priloha_mb:Number(limit.value)});notice('Nastavení bylo uloženo.');$('panel').close();},'primary'));}
+  // Rozdělení administrace a kontrolu obou záložek sdílí klient IS i samostatný Co-Link.
+  async function admin(){await ctx.coAdministrace();}
   // Odvola toto zarizeni a odstrani jeho lokalni koncepty a frontu.
   async function logout(){await api('odhlasit',{});try{localStorage.removeItem(storageKey());for(const key of Object.keys(localStorage))if(key.startsWith(storageKey()+':'))localStorage.removeItem(key);}catch(_){}location.reload();}
   // Po QR i z nastaveni otevirame jen nabidku; systemovou instalaci potvrzuje uzivatel tlacitkem.

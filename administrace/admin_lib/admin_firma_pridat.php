@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /* Řídí dva kroky přidání firmy: načtení z ARES a potvrzené uložení do DB. */
@@ -84,7 +85,7 @@ function cb_admin_firma_pridat_handle(): void
 
         unset($_SESSION['cb_admin_firma_ares']);
         cb_admin_firma_flash('ok', 'Firma byla přidána do IS s ID ' . $idFirma . '.');
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 14,
             'modul' => 'administrace',
             'objekt' => 'firma',

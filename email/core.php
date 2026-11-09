@@ -1,5 +1,5 @@
 <?php
-/* E-mail: MAIN vedoucich a volba treninku ve sdilenych schrankach; konfigurace, sifrovani, prava a jednotne rozhodnuti o schrankach vcetne duvodu pristupu pro spravu. */
+/* E-mail: konfigurace, šifrování, přístup ke schránkám včetně MAIN a tréninku; audit potvrzených operací také v nové evidenci činnosti. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/lib/hr_pracoviste_main.php';
 require_once __DIR__.'/../common/lib/pobockove_pc.php';
@@ -186,6 +186,14 @@ function em_audit(mysqli $db, int $account, string $action, string $object=''): 
     $user=(int)($_SESSION['cb_user']['id_user']??0);
     $s=$db->prepare('INSERT INTO email_audit(ucet,autor,akce,objekt) VALUES(?,?,?,?)');
     $object=mb_substr($object,0,500); $s->bind_param('iiss',$account,$user,$action,$object); $s->execute();
+    $s->close();
+    // Objekt starého auditu může obsahovat identifikaci e-mailu či složky; nová evidence přebírá pouze ID účtu.
+    require_once __DIR__.'/../common/lib/cinnost_napojeni.php';
+    $id=match($action){'odeslani'=>58001,'koncept'=>58002,'read'=>58003,'flag'=>58004,'move'=>58005,'delete'=>58006,
+        'folder_create'=>58007,'folder_rename'=>58008,'folder_delete'=>58009,'claim'=>58010,'done'=>58011,'release'=>58012,
+        'pripojeni','osobni_pripojeni_spravcem','sdilena_pripojeni'=>58013,'osobni_odpojeni'=>58014,
+        'sdilena_zapnuti','sdilena_vypnuti','sdilena_uprava','shared_access'=>58015,default=>58016};
+    cb_cinnost_napojeni_operace('email',$id,15,$account);
 }
 
 /** Hlavička pouze čte poslední známé počty a nikdy nečeká na mailserver. */

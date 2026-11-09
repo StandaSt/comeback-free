@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+/* Mesice rozbaluji porovnani planu s Reportem; vyber historie obsahuje pouze dostupna IS obdobi. */
 /* Účel: Kompaktní osobní přehled hodin z platných reportů IS s rozkliknutím týdne a interním plánem budoucích dnů; vedení bez slotu vidí stav poboček. */
 $smReadPage = 'prehled';
 ?>
@@ -18,27 +19,29 @@ $smReadPage = 'prehled';
   <?php if ($smOverviewPersonal): ?>
     <section class="smeny_dashboard_hours" aria-labelledby="sm-hodiny-title">
       <h2 id="sm-hodiny-title">Přehled odpracovaných směn</h2>
-      <p class="smeny_dashboard_hint">Data z platných denních reportů.</p>
+      <p class="smeny_dashboard_hint">Data z platných denních reportů IS.</p>
       <div class="smeny_dashboard_totals">
         <?php foreach ($smOverviewData['hodiny'] as $smHours): ?>
           <article>
-            <?php if ($smHours['detail']): ?><details class="smeny_dashboard_report_detail"><summary class="smeny_dashboard_total_summary"><?php else: ?><div class="smeny_dashboard_total_summary"><?php endif; ?>
-            <header><strong><?= h($smHours['label']) ?></strong><small><?= h($smHours['from']->format('j. n.').'–'.$smHours['to']->format('j. n. Y')) ?></small></header>
-            <?php if ($smHours['sloty']===[]): ?><span class="smeny_dashboard_empty">0 hod.</span><?php else: ?>
-              <ul><?php foreach ($smHours['sloty'] as $smSlotHours): ?><li><strong><?= h(cb_format('h',$smSlotHours['hodiny'])) ?></strong><span><?= h($smSlotHours['slot']) ?></span></li><?php endforeach; ?></ul>
-            <?php endif; ?>
-            <?php if ($smHours['detail']): ?></summary>
-              <div class="smeny_dashboard_report_records">
-                <?php if ($smHours['evidence']===[]): ?><p>V tomto týdnu zatím nemáte evidované hodiny v platných denních reportech.</p><?php endif; ?>
-                <?php foreach ($smHours['evidence'] as $smRecord): ?>
-                  <article><strong><?= h((new DateTimeImmutable($smRecord['datum']))->format('j. n.')) ?></strong>
-                    <div><b><?= h(cb_format('h',(float)$smRecord['odpracovano'])) ?> · <?= h($smRecord['slot']) ?></b>
-                      <small><?= h($smRecord['pobocka']) ?><?php if ($smRecord['smena_od']!==null && $smRecord['smena_do']!==null): ?> · <?= h(substr($smRecord['smena_od'],0,5).'–'.substr($smRecord['smena_do'],0,5)) ?><?php endif; ?></small>
-                    </div>
-                  </article>
-                <?php endforeach; ?>
-              </div>
-            </details><?php else: ?></div><?php endif; ?>
+            <div class="smeny_dashboard_period_heading"><strong><?= h($smHours['label']) ?></strong>
+              <?php if ($smHours['history']!==[]): ?>
+                <form method="get" action="<?= h(cb_root_url('index.php')) ?>" class="smeny_dashboard_month_picker">
+                  <input type="hidden" name="m" value="smeny"><input type="hidden" name="page" value="prehled">
+                  <select name="sm_mesic" aria-label="Historie měsíců" onchange="this.form.requestSubmit()">
+                    <?php foreach ($smHours['history'] as $smMonth): ?><option value="<?= h($smMonth) ?>"<?= $smHours['selected']===$smMonth?' selected':'' ?>><?= h(cb_smeny_prehled_mesic_nazev($smMonth).' '.substr($smMonth,0,4)) ?></option><?php endforeach; ?>
+                  </select><noscript><button type="submit">Zobrazit</button></noscript>
+                </form>
+              <?php endif; ?>
+            </div>
+            <details class="smeny_dashboard_period_detail"><summary class="smeny_dashboard_total_summary">
+              <small><?= h($smHours['month_label']??($smHours['from']->format('j. n.').'–'.$smHours['to']->format('j. n. Y'))) ?></small>
+              <?php if ($smHours['sloty']===[]): ?><span class="smeny_dashboard_empty">0 hod.</span><?php else: ?>
+                <ul><?php foreach ($smHours['sloty'] as $smSlotHours): ?><li><strong><?= h(cb_format('h',$smSlotHours['hodiny'])) ?></strong><span><?= h($smSlotHours['slot']) ?></span></li><?php endforeach; ?></ul>
+              <?php endif; ?>
+              <span class="smeny_dashboard_detail_link">Detail</span>
+            </summary>
+              <?php require __DIR__.'/../sm_includes/sm_prehled_porovnani.php'; ?>
+            </details>
           </article>
         <?php endforeach; ?>
       </div>
@@ -55,7 +58,7 @@ $smReadPage = 'prehled';
                 <?php foreach ($smOwnDay['smeny'] as $smOwnShift): ?>
                   <div class="smeny_dashboard_shift"><strong><?= $smOwnShift['cas_od']!=='' && $smOwnShift['cas_do']!==''?h($smOwnShift['cas_od'].'–'.$smOwnShift['cas_do']):'Čas neuveden' ?></strong>
                     <span><?= h($smOwnShift['slot']) ?></span>
-                    <small><?= $smOwnDay['report']?'Report · '.h(cb_format('h',$smOwnShift['hodiny'])):'Plán' ?> · <?= h($smOwnShift['pobocka']) ?><?= $smOwnShift['cas_od']!=='' && $smOwnShift['cas_do']!=='' && $smOwnShift['cas_do']<$smOwnShift['cas_od']?' · přes půlnoc':'' ?></small>
+                    <small><?= $smOwnDay['report']?'Report · '.h(cb_format('h',$smOwnShift['hodiny'])):'Plán' ?> · <?= h($smOwnShift['pobocka']) ?></small>
                   </div>
                 <?php endforeach; ?>
               <?php endif; ?></div>

@@ -1,7 +1,9 @@
 /* Účel: Zobrazuje celá sdělení v kompaktní třísloupcové liště všech modulů a obsluhuje jejich správu s přesným náhledem příjemců a id_person ve výběru.
  * Zobrazení se zapisuje až po skutečné viditelnosti karty; přečtení pouze výslovným tlačítkem.
  * Po zveřejnění se samostatně obnoví archiv bez navigace a bez zásahu do formuláře nebo horní lišty.
- * Potvrzovaci tlacitko ma text rozdeleny do ctyr pevnych radku.
+ * Potvrzovací tlačítko má stručný text na dvou pevných řádcích.
+ * Archiv dovoluje opravit obsah nebo ukončit platnost; ostatní rozpracované formuláře zachovává.
+ * Jediná karta patří trvalému místu ve společné kostře, nikoli DOM a stylům modulu.
  */
 (function () {
   'use strict';
@@ -16,7 +18,7 @@
   var title=document.createElement('h2');title.className='sd_title';
   var text=document.createElement('p');text.className='sd_text';
   var actions=document.createElement('div');actions.className='sd_banner_actions';
-  var ack=document.createElement('button');ack.type='button';ack.className='sd_button';ack.textContent='Přečteno\nzavřít\ntoto\ninfo';
+  var ack=document.createElement('button');ack.type='button';ack.className='sd_button';ack.textContent='Přečteno,\nzavřít info.';
   var status=document.createElement('p');status.className='sd_status';status.setAttribute('role','status');
   // Oddělené sloupce drží datum vlevo, celý text uprostřed a potvrzení vpravo.
   content.append(title,text,status);actions.append(ack);banner.append(heading,content,actions);
@@ -33,12 +35,13 @@
   }
   function params(values){var p=new URLSearchParams();Object.keys(values).forEach(function(k){p.set(k,String(values[k]));});return p;}
 
-  /** Karta se přenáší do pracovní plochy po každém přepnutí modulu, nikdy nepatří jednomu modulu. */
-  function mount(){var page=document.querySelector('#obal_main .pp');if(page&&banner.parentElement!==page){page.prepend(banner);observer.disconnect();observer.observe(heading);} }
+  /** Karta zůstává ve společné kostře i při výměně modulové PP. */
+  function mount(){var slot=document.querySelector('[data-cb-system-info]');if(slot&&banner.parentElement!==slot){slot.append(banner);observer.disconnect();observer.observe(heading);} }
   function receive(data){messages=data.zpravy||[];serverOffset=Number(data.server_ts)*1000-Date.now();render();}
   function current(){var now=Date.now()+serverOffset;return messages.filter(function(m){return Number(m.platnost_do_ts)*1000>now;});}
   function render(){
     clearTimeout(timer);mount();var list=current();banner.hidden=!list.length;
+    var slot=banner.parentElement;if(slot&&slot.hasAttribute('data-cb-system-info'))slot.hidden=banner.hidden;
     if(!list.length)return;
     var m=list[0];title.textContent=m.nadpis;text.textContent=m.obsah;
     counter.textContent=list.length>1?'Zbývá '+list.length+' sdělení':'';
@@ -73,15 +76,24 @@
   function refresh(){if(busy||ackPending)return;busy=true;var ticket=revision;request('seznam').then(function(data){if(ticket===revision)receive(data);}).catch(function(error){if(!banner.hidden)status.textContent=error.message;}).finally(function(){busy=false;});}
 
   /** Nacte prvni stranu archivu stejnym HTML vystupem; jinou otevrenou stranku nikdy neprepise. */
-  function refreshAdminArchive(root){
+  function refreshAdminArchive(root,id){
     var url=new URL('index.php?m=administrace&page=sdeleni',new URL(window.CB_ENDPOINT,window.location.href));
+    if(id)url.searchParams.set('sd_id',id);
     return fetch(url.toString(),{credentials:'same-origin',headers:{'X-Comeback-PP-Only':'1'}})
       .then(function(response){return window.CB_CHYBY.readHtml(response,'Archiv sdělení se nepodařilo obnovit.');})
       .then(function(html){
         if(!root.isConnected)return;
-        var next=new DOMParser().parseFromString(html,'text/html').querySelector('[data-sdeleni-admin-archive]');
-        var current=root.querySelector('[data-sdeleni-admin-archive]');
+        var selector=id?'[data-sdeleni-item="'+id+'"]':'[data-sdeleni-admin-archive]';
+        var next=new DOMParser().parseFromString(html,'text/html').querySelector(selector);
+        var current=root.querySelector(selector);
         if(!next||!current)throw new Error('Archiv sdělení se nepodařilo obnovit.');
+        if(id){
+          next.open=current.open;
+          // Řádek načtený přes detail nesmí měnit navigaci původní stránky archivu.
+          var oldNav=current.querySelector('[data-sdeleni-nav]'),newNav=next.querySelector('[data-sdeleni-nav]');
+          if(oldNav&&newNav)newNav.replaceWith(oldNav.cloneNode(true));
+          if(!current.querySelector('.sd_table_scroll')){var table=next.querySelector('.sd_table_scroll');if(table)table.remove();}
+        }
         current.replaceWith(next);
       });
   }
@@ -93,6 +105,44 @@
     var userList=form.querySelector('[data-sdeleni-users]'),userSummary=form.querySelector('[data-sdeleni-users-summary]');
     var preview=root.querySelector('[data-sdeleni-preview]'),previewBtn=root.querySelector('[data-sdeleni-preview-btn]'),publish=root.querySelector('[data-sdeleni-publish]');
     var token='',pending=false,sequence=0;
+    /** Delegace funguje i po výměně jediného řádku archivu; jiný rozepsaný obsah se neztrácí. */
+    function changeItem(item,action,data){
+      if(item.dataset.pending)return;
+      item.dataset.pending='1';revision++;
+      var message=item.querySelector('[data-sdeleni-item-status]');message.textContent='Ukládám…';
+      var controls=Array.from(item.querySelectorAll('button,input,textarea')).filter(function(el){return !el.disabled;});
+      controls.forEach(function(el){el.disabled=true;});
+      request(action,data).then(function(result){
+        // Úspěšný zápis se nezamění za chybu případného následného čtení lišty.
+        revision++;
+        messages=messages.filter(function(m){return action!=='ukoncit'||String(m.id_sdeleni)!==String(result.id_sdeleni);});
+        if(action==='upravit')messages.forEach(function(m){if(String(m.id_sdeleni)===String(result.id_sdeleni)){m.nadpis=data.get('nadpis').trim();m.obsah=data.get('obsah').trim();}});
+        render();refresh();
+        message.textContent=action==='ukoncit'?'Zobrazování bylo ukončeno.':'Změny byly uloženy.';
+        return refreshAdminArchive(root,item.dataset.sdeleniItem).catch(function(){
+          // Uložení již uspělo; chyba obnovy nesmí vybízet k opakovanému zápisu.
+          message.append(document.createTextNode(' Obnovte stránku pro načtení aktuálního detailu.'));
+        });
+      }).catch(function(error){message.textContent=error.message;controls.forEach(function(el){el.disabled=false;});})
+        .finally(function(){delete item.dataset.pending;});
+    }
+    root.addEventListener('click',function(event){
+      var button=event.target.closest('[data-sdeleni-edit],[data-sdeleni-edit-cancel],[data-sdeleni-stop]');
+      if(!button||!root.contains(button))return;
+      var item=button.closest('[data-sdeleni-item]');if(!item||item.dataset.pending)return;
+      var edit=item.querySelector('[data-sdeleni-edit-form]'),actions=item.querySelector('[data-sdeleni-actions]');
+      if(button.hasAttribute('data-sdeleni-stop')){
+        if(window.confirm('Ukončit zobrazování tohoto sdělení všem příjemcům? Sdělení zůstane v archivu.'))changeItem(item,'ukoncit',params({id_sdeleni:item.dataset.sdeleniItem}));
+      }else{
+        var opening=button.hasAttribute('data-sdeleni-edit');edit.hidden=!opening;actions.hidden=opening;
+        item.querySelector('[data-sdeleni-item-status]').textContent='';
+        if(opening)edit.elements.nadpis.focus();else edit.reset();
+      }
+    });
+    root.addEventListener('submit',function(event){
+      var edit=event.target;if(!edit.matches('[data-sdeleni-edit-form]'))return;
+      event.preventDefault();if(edit.reportValidity())changeItem(edit.closest('[data-sdeleni-item]'),'upravit',new URLSearchParams(new FormData(edit)));
+    });
     function invalidate(){sequence++;token='';preview.hidden=true;}
     function mode(){var m=form.elements.rezim.value;
       var group=form.querySelector('[data-sdeleni-skupina]'),person=form.querySelector('[data-sdeleni-jednotlivec]');

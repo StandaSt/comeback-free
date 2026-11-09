@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: vyhodnoti opravneni a jejich zavislosti s puvodni cache pro kazdou osobu. */
+/* Co-Link: vyhodnotí práva 700–704 včetně samostatného přístupu ke statistice a závislosti na vstupu. */
 declare(strict_types=1);
 require_once __DIR__ . '/../co_db/co_roli_overit.php';
 require_once __DIR__ . '/../co_db/co_prava_nacist.php';
@@ -15,7 +15,7 @@ function co_prava(int $id, bool $obnovit = false): array
     $rows = co_prava_nacist($id);
     $rights = [];
     foreach ($rows as $r) $rights[(int)$r['id_pravo']] = (int)$r['aktivni'] === 0 || ($roles !== [] && (int)($r['vyjimka'] ?? $r['globalni']) === 1);
-    foreach ([701,702,703] as $r) $rights[$r] = !empty($rights[700]) && !empty($rights[$r]);
+    foreach ([701,702,703,704] as $r) $rights[$r] = !empty($rights[700]) && !empty($rights[$r]);
     return $cache[$id] = $rights;
 }
 

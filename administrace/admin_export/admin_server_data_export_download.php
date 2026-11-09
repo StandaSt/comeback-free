@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /*
@@ -90,7 +91,7 @@ try {
     ignore_user_abort(true);
 
     $export = cb_admin_server_data_export_create(db(), $tempPath, 'server');
-    cb_user_akce_zapis([
+    cb_user_akce_zapis(['cinnost_server'=>true,
         'id_user_akce_typ' => 14,
         'modul' => 'administrace',
         'objekt' => 'server_data_export',
@@ -118,7 +119,7 @@ try {
     }
 } catch (Throwable $e) {
     try {
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 14,
             'modul' => 'administrace',
             'objekt' => 'server_data_export',

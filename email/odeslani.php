@@ -1,8 +1,27 @@
 <?php
-/* E-mail: jednorazove SMTP a samostatne doplneni Odeslanych z chranene docasne kopie; koncepty i overene prilohy zachovavaji HR limity. */
+/* E-mail: povinny predmet, potvrzeni prazdneho tela, presne faze SMTP a samostatne doplneni Odeslanych; koncepty a prilohy zachovavaji HR limity. */
 declare(strict_types=1);
 require_once __DIR__.'/data.php';
 require_once __DIR__.'/fronta_odeslani.php';
+
+/** Prazdne odstavce, NBSP a neviditelne mezery nejsou telo; vlozeny obrazek je skutecny obsah. */
+function em_telo_je_prazdne(string $body, bool $html=true): bool
+{
+    if($html && preg_match('/<img\b[^>]*\bsrc\s*=/i',$body))return false;
+    $text=$html?html_entity_decode(strip_tags(em_html($body)),ENT_QUOTES|ENT_HTML5,'UTF-8'):$body;
+    return preg_replace('/[\s\p{Z}\x{200B}\x{FEFF}]+/u','',$text)==='';
+}
+
+/** Pred otevrenim IMAP zachytime beznou validaci; konecne telo s overenou citaci kontrolujeme znovu pri sestaveni. */
+function em_odeslani_over_formular(array $d, bool $draft=false): void
+{
+    if($draft)return;
+    if(em_telo_je_prazdne((string)($d['subject']??''),false))throw new EmailValidace('Vyplňte předmět zprávy. Bez předmětu nelze zprávu odeslat.','empty_subject');
+    if(($d['confirm_empty_body']??false)===true)return;
+    if(!empty($d['include_quote']) && is_array($d['source']??null))return;
+    $html=array_key_exists('body_html',$d);
+    if(em_telo_je_prazdne((string)($d[$html?'body_html':'body']??''),$html))throw new EmailValidace('Tělo zprávy je prázdné. Potvrďte, zda ji chcete odeslat bez textu.','empty_body');
+}
 
 /** Přílohy z formuláře neopouštějí požadavek; celkový limit zahrnuje i původní přeposílané přílohy. */
 function em_uploady(int $limit): array
@@ -106,8 +125,9 @@ function em_oprav_odeslane(mysqli $db, array $a, array $d): array
 }
 
 /** Uspesny SMTP prenos se neopakuje kvuli ukladani kopie; jeho diagnostika nesmi zmenit vysledek odeslani. */
-function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $client, bool $draft=false): array
+function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $client, bool $draft=false, ?string &$phase=null): array
 {
+    $phase='send_validation';em_odeslani_over_formular($d,$draft);
     if((int)($d['compose_format']??0)!==4)throw new EmailChyba('Před odesláním obnovte IS, aby se načetla aktuální verze editoru.');
     $token=(string)($d['token']??''); $user=(int)$_SESSION['cb_user']['id_user'];
     em_fronta_cesta($a,$token);
@@ -130,10 +150,10 @@ function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $clie
             if($started<time()-3600 || $started>time()+300)throw new EmailChyba('Pokus o odeslání vypršel. Ověřte stav zprávy.');
             em_fronta_zapis($a,$token,['owner'=>em_identita(),'account'=>(int)$a['id'],'created'=>time(),'state'=>'preparing']);
         }
-        $limit=em_limit_priloh(em_osoba($db)['manager']);
+        $phase='send_attachments';$limit=em_limit_priloh(em_osoba($db)['manager']);
         if (!is_array($d['retained_parts']??null)) throw new EmailChyba('Chybí výběr příloh. Otevřete editor znovu.');
         $files=em_editor_obrazky(em_uploady($limit),$d['inline_images']??[],(string)($d['body_html']??''));
-        $source=null; $ref=$d['source']??null; $draftMessage=null;$quote='';$includeQuote=!empty($d['include_quote']);
+        $phase='send_source';$source=null; $ref=$d['source']??null; $draftMessage=null;$quote='';$includeQuote=!empty($d['include_quote']);
         if (is_array($d['draft_ref']??null)) {
             $draftRef=$d['draft_ref'];
             if ((int)($draftRef['account']??0)!==(int)$a['id'] || ($draftRef['folder']??'')!==(em_config()['folders']['drafts']??'')) throw new EmailChyba('Neplatny puvodni koncept.');
@@ -179,7 +199,13 @@ function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $clie
         // Interni obsah sestavuje pouze tento handler; stejnojmenna klientova pole se ignoruji.
         $mailInput['_quote_html']=$quote;$mailInput['_draft_format']=$draft;
         if ($draftWithoutRecipient) $mailInput['to']=$a['email'];
-        $mail=em_mailer($a,$mailInput,$files);
+        $phase='send_message';$mail=em_mailer($a,$mailInput,$files);
+        // Rozhoduje konecne vycistene telo vcetne serverove citace, nikoli jen klientuv odhad.
+        $phase='send_validation';
+        $empty=em_telo_je_prazdne($mail->Body,$mail->ContentType!=='text/plain');
+        if(!$draft && $empty && ($d['confirm_empty_body']??false)!==true)throw new EmailValidace('Tělo zprávy je prázdné. Potvrďte, zda ji chcete odeslat bez textu.','empty_body');
+        // PHPMailer jinak odmita i potvrzenou zpravu jen s prilohou; prazdne koncepty jsou dovolene vzdy.
+        $mail->AllowEmpty=$draft || ($empty && ($d['confirm_empty_body']??false)===true) || $mail->Body==='0';
         // Stejne rozpracovane zprave patri stabilni Message-ID i pri opakovanem ulozeni konceptu.
         $mail->MessageID='<'.$token.'@pizzacomeback.cz>';
         if ($draft) {
@@ -198,8 +224,8 @@ function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $clie
             if ($replyId!=='' && !preg_match('/[\r\n]/',$replyId)) $mail->addCustomHeader('In-Reply-To','<'.$replyId.'>');
         }
         $folders=em_config()['folders']??[]; $target=(string)($folders[$draft?'drafts':'sent']??'');
-        em_slozka($client,$target); // Neúplné přiřazení složek zastaví akci ještě před SMTP.
-        $mail->preSend(); $mime=$mail->getSentMIMEMessage();
+        $phase='sent_folder';em_slozka($client,$target); // Neúplné přiřazení složek zastaví akci ještě před SMTP.
+        $phase='mime_build';$mail->preSend(); $mime=$mail->getSentMIMEMessage();
         // Skryti prijemci patri do soukrome kopie v Odeslanych, nikdy do MIME hlavicky odesilane prijemcum.
         $bcc=$mail->getBccAddresses();
         if ($bcc) $mime='Bcc: '.implode(', ',array_column($bcc,0))."\r\n".$mime;
@@ -210,6 +236,7 @@ function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $clie
             $mime=rtrim($head,"\r\n")."\r\n\r\n".$body;
         }
         if ($draft) {
+            $phase='draft_save';
             $draftFolder=em_slozka($client,$target);
             $previous=$draftFolder->query()->whereMessageId($mail->getLastMessageID())->fetchBody(false)->get();
             $draftFolder->appendMessage($mime,['\\Draft','\\Seen']);
@@ -227,12 +254,12 @@ function em_odeslat(mysqli $db, array $a, array $d, Webklex\PHPIMAP\Client $clie
         $row=['owner'=>em_identita(),'account'=>(int)$a['id'],'created'=>time(),'state'=>'prepared',
             'message_id'=>$mail->getLastMessageID(),'slozka_odeslane'=>$target,'source'=>$ref,
             'draft_ref'=>$d['draft_ref']??null,'kind'=>$d['kind']??'new'];
-        em_fronta_uloz_mime($a,$token,$mime);em_fronta_zapis($a,$token,$row);
+        $phase='send_prepare';em_fronta_uloz_mime($a,$token,$mime);em_fronta_zapis($a,$token,$row);
         // Limit SMTP zahrnuje prenosove kodovani i hlavicky cele zpravy.
-        if(!$mail->smtpConnect())throw new EmailChyba('Spojení s poštovním serverem se nepodařilo navázat.');
+        $phase='smtp_connect';if(!$mail->smtpConnect())throw new EmailChyba('Spojení s poštovním serverem se nepodařilo navázat.');
         $smtpSize=$mail->getSMTPInstance()->getServerExt('SIZE');
         if(is_numeric($smtpSize) && (int)$smtpSize>0 && strlen($mime)>(int)$smtpSize)throw new EmailChyba('Poštovní server nepřijme zprávu této velikosti včetně přenosového kódování. Odeberte část příloh.');
-        $diagStart=cb_diag_clock();
+        $phase='smtp_send';$diagStart=cb_diag_clock();
         try{return em_fronta_predat($a,$token,$row,static fn()=>$mail->postSend());}
         finally{cb_diag_span('smtp_send',$diagStart);}
     }catch(Throwable $e){

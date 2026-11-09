@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-/* Účel: Pod společným zámkem publikace uloží vlastní souhlas, výhrady nebo přečtení odebrání; audituje vyjádření a dokončí definitivní schválení. */
+/* Účel: Pod zámkem publikace uloží vlastní vyjádření a dokončí souhlasy; po commitu oznámí výhrady autorovi verze bez duplicit. */
+require_once __DIR__.'/sm_vyhrady_notifikace.php';
 
 /** Obsah oznámení se nemění; starý odkaz nesmí potvrdit nahrazenou podobu směn. */
 function cb_smeny_verejne_potvrdit(mysqli $db,int $person): void
@@ -39,10 +40,29 @@ function cb_smeny_verejne_potvrdit(mysqli $db,int $person): void
         } else {
             cb_smeny_planovani_sql($db,'UPDATE smeny_oznameni SET potvrzeno=NOW(),vyhrady_dny=NULL,vyjadreno=NOW(),precteno=COALESCE(precteno,NOW()) WHERE id_smeny_oznameni=?','i',[$id])->close();
         }
-        cb_smeny_audit_zapis($db,$person,$answer==='vyhrady'?'oznameni_vyhrady':($own['potvrzeno']===null?'oznameni_potvrzeno':'potvrzeni_opakovano'),'oznameni',$id,$own,['verze'=>(int)$own['verze'],'vyjadreni'=>$answer,'vyhrady_dny'=>$days]);
+        // Dvojklik ani opakovani po chybe transportu nevytvori druhou skutecnou zmenu vyhrad.
+        $previousDays=json_decode($own['vyhrady_dny']??'[]',true,512,JSON_THROW_ON_ERROR);
+        sort($previousDays);
+        $repeatedObjections=$answer==='vyhrady' && $previousDays===$days;
+        $auditAction=$answer==='vyhrady'
+            ? ($repeatedObjections?'vyhrady_opakovano':'oznameni_vyhrady')
+            : ($own['potvrzeno']===null?'oznameni_potvrzeno':'potvrzeni_opakovano');
+        cb_smeny_audit_zapis($db,$person,$auditAction,'oznameni',$id,$own,['verze'=>(int)$own['verze'],'vyjadreni'=>$answer,'vyhrady_dny'=>$days]);
+        $objectionEvent=$answer==='vyhrady'?cb_smeny_vyhrady_udalost($db,$id):0;
         cb_smeny_souhlasy_definitivni($db,(int)$own['id_smeny_rozpis'],$person);
         $db->commit(); $transaction=false;
-        cb_smeny_sablony_flash_ulozit('success',$answer==='vyhrady'?'Výhrady k označeným směnám byly uloženy.':($weekly?'Souhlas bez výhrad byl uložen.':'Potvrzení tohoto oznámení bylo uloženo.'));
+        $message=$answer==='vyhrady'?'Výhrady k označeným směnám byly uloženy.':($weekly?'Souhlas bez výhrad byl uložen.':'Potvrzení tohoto oznámení bylo uloženo.');
+        if($objectionEvent>0) {
+            // Spolecny odesilac ma vlastni transakci a sitovy transport; selhani nesmi vratit ulozene vyhrady.
+            try {
+                $result=cb_smeny_vyhrady_odeslat($db,$own,$days,$objectionEvent);
+                if((int)($result['selhalo']??0)>0) $message.=' Upozornění pro plánovače je uložené, push se nepodařilo doručit.';
+            } catch(Throwable $notificationError) {
+                error_log('Směny: upozornění na výhrady #'.$id.': '.$notificationError->getMessage());
+                $message.=' Upozornění pro plánovače se nepodařilo dokončit. Výhrady zůstaly uložené.';
+            }
+        }
+        cb_smeny_sablony_flash_ulozit('success',$message);
     } catch(Throwable $e) {
         if($transaction)$db->rollback();
         cb_smeny_aktivita_chyba($e);

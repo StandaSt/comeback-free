@@ -1,6 +1,7 @@
 <?php
 // helpdesk/hl_ajax/hl_detail.php * Verze: V1 * Aktualizace: 20.06.2026
 declare(strict_types=1);
+// Načítá přístupný detail tiketu, zprávy a přílohy; starší cesty příloh převádí pouze ve výstupu.
 // Udaje a zobrazovane jmeno osoby vcetne titulu sdili centralni cteci zdroj.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
@@ -10,6 +11,7 @@ if (!defined('CB_HELPDESK_DISPATCH_INTERNAL')) {
 }
 require_once __DIR__ . '/../hl_lib/hl_prava.php';
 require_once __DIR__ . '/../hl_lib/hl_chyby.php';
+require_once __DIR__ . '/../hl_lib/hl_upload.php';
 
 if (!headers_sent()) {
     header('Content-Type: application/json; charset=utf-8');
@@ -130,6 +132,8 @@ try {
         $resP = $stmtP->get_result();
         if ($resP instanceof mysqli_result) {
             while ($row = $resP->fetch_assoc()) {
+                // I původní záznamy musí odkazovat na skutečnou složku uvnitř modulu HelpDesk.
+                $row['cesta'] = cb_helpdesk_upload_normalize_web_path((string)($row['cesta'] ?? ''));
                 $prilohy[] = $row;
             }
             $resP->free();

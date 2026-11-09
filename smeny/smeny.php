@@ -86,11 +86,12 @@ if (in_array($smPage, ['prehled','zadane_pozadavky'], true)) {
     $smReadBranches = cb_smeny_planovani_vidi() ? cb_smeny_sablony_pobocky($smDb) : [];
 }
 
+// Osobni historie preda jen volbu mesice; jeji dostupnost i osobu overuje server.
 // Přehled připraví osobní souhrn podle HR slotu, jinak ponechá oprávněný rozsah vedení.
 if ($smPage === 'prehled') {
     $smOverviewPerson = cb_smeny_planovani_rozsah_osoba($smDb);
     $smOverviewPersonal = cb_smeny_prehled_ma_slot($smDb, $smOverviewPerson);
-    $smOverviewData = $smOverviewPersonal ? cb_smeny_prehled_osobni($smDb, $smOverviewPerson) : null;
+    $smOverviewData = $smOverviewPersonal ? cb_smeny_prehled_osobni($smDb, $smOverviewPerson, null, is_string($_GET['sm_mesic']??null)?$_GET['sm_mesic']:null) : null;
 }
 
 if ($smPage === 'pozadavky') {

@@ -2,6 +2,7 @@
  * Franta rozlisuje bloky promptu globalnim cislem a zarovnava odeslani k poli zadani.
  * Filtr objednávek nabízí dvousloupcový seznam jednotlivých poboček a oblastí.
  * Prehled zobrazuje objednavky pres celou sirku a oba reporty pod sebou v jedne bunce.
+ * Stav Online je tučně výraznou zelenou, ostatní stavy přihlášení jsou černé a mají vysvětlující tooltip.
  * Denni report ukazuje soucasne bubliny u vsech chybejicich povinnych poli. */
 /* Historie Franty ma vlastni jednoúčelovy styl. */
 @import url("ai_analytik_historie.css");
@@ -592,6 +593,8 @@
 .provoz_aktivni_uzivatele .provoz_aktivni_jmeno--cervena{color:var(--clr_cervena);}
 .provoz_aktivni_uzivatele .provoz_aktivni_jmeno--zelena{color:var(--clr_zelena);}
 .provoz_aktivni_uzivatele .provoz_aktivni_jmeno--modra{color:#1d4ed8;}
+.provoz_aktivni_uzivatele .provoz_login_stav{color:#000;}
+.provoz_aktivni_uzivatele .provoz_login_stav--online{color:#008a24;font-weight:700;}
 
 .blok{
   background:var(--cb-bg-panel);

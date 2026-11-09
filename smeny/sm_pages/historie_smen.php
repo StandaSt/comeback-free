@@ -1,10 +1,11 @@
 <?php
 declare(strict_types=1);
+/* Historie cte vyhradne zverejnene verze IS, bez nahrady externim planem. */
 /* Účel: Zobrazí historii pobočky po dnech s HR sloty a rozliší týden bez zveřejněných směn. */
 $smHistoryBranches=$smHistoryContext['pobocky'];
 $smHistoryBranchId=(int)$smHistoryContext['id_pob'];
 $smHistoryBranch=$smHistoryBranches[$smHistoryBranchId]??[];
-$smHistoryRows=$smHistoryBranchId>0?cb_smeny_verejne_pobocky($smDb,$smHistoryWeek['start_day'],[$smHistoryBranchId=>$smHistoryBranch]):[];
+$smHistoryRows=$smHistoryBranchId>0?cb_smeny_verejne_pobocky($smDb,$smHistoryWeek['start_day'],[$smHistoryBranchId=>$smHistoryBranch],true):[];
 $smHistoryPositions=cb_smeny_sloty_zobrazene($smHistoryBranch+['sloty_nazvy'=>cb_smeny_sloty_ciselnik($smDb)],array_column($smHistoryRows,'id_slot'));
 // Ikona nahrazuje opakovaný nadpis pozice a šetří místo hlavně na telefonu.
 $smHistoryPositionIcons=[1=>'🍕',2=>'🚗',3=>'🥣',4=>'🧀',5=>'🏭',6=>'🛎️',8=>'🚗'];

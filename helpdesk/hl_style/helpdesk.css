@@ -1,5 +1,6 @@
 /*
  * Ucel souboru: Definuje vzhled modulu Helpdesk.
+ * Předmět tiketu využívá celou šířku karty pod řádkem čísla, autora a statistik.
  * Velikosti pisma vychazeji z pevne typograficke skaly aplikace.
  */
 .helpdesk_form{
@@ -280,6 +281,7 @@
   align-items:flex-start;
   justify-content:space-between;
   gap:12px;
+  flex-wrap:wrap;
 }
 
 .helpdesk_ticket_title_group{
@@ -298,14 +300,18 @@
   color:var(--cb-text-main);
   font-size:var(--cb-font-16);
   line-height:1.25;
+  /* Dlouhý předmět ani slovo bez mezer nesmí rozšířit seznam mimo dostupný panel. */
+  min-width:0;
+  overflow-wrap:anywhere;
 }
 
 .helpdesk_ticket_meta{
-  flex:0 0 auto;
+  flex:0 1 auto;
   display:flex;
   align-items:flex-start;
   justify-content:flex-end;
   gap:8px;
+  flex-wrap:wrap;
   min-width:0;
 }
 

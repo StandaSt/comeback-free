@@ -4,15 +4,19 @@
  * Vyvojove prebrani prav oznacuje pevnym upozornenim bez zmeny bezneho layoutu.
  * Prepinace hlavicky sdili navigacni obal s display:contents pro zachovani desktopove mrizky.
  * Hlavička má zarovnané názvy a nejvýše dva osobní štítky; širší tabulka směn pojme jména zaměstnanců.
+ * HelpDesk zobrazuje počet nových tiketů samostatným červeným kolečkem vpravo dole.
  * Vlastní profil odděluje údaje pro čtení od formulářů přihlašovacího účtu IS.
  * Info od admina má vlastní jednotnou typografii a kompaktní třísloupcovou lištu nezávislou na modulu.
- * Potvrzení sdělení má velký text na čtyřech řádcích, vyplní výšku lišty a upozorňuje červeným pulzem.
+ * Ovládání archivu sdělení sdílí řádek s odkazem na příjemce a je zarovnané doprava.
+ * Trvalý obal PP drží systémové info nad obsahem všech modulů, mimo jejich styly a posouvání.
+ * Potvrzení sdělení má text na dvou řádcích a zaoblené tlačítko vystředěné ve výšce lišty.
  * Povoleny Co-Link pridava kompaktni ikonu Co s cervenym poctem neprectenych zprav, bez prazdneho sloupce ostatnim uzivatelum.
  * Co-Link ma v PP vlastni ramec; jeho mobilni PWA zustava stejna i pri pouziti uvnitr IS.
  * Co-Link vyuziva stejne menu, zapati a PP jako ostatni moduly; jeho nastaveni je nad Administraci.
  * Radky konverzaci Co-Linku jsou nizsi nez ovladaci tlacitka menu, aby setrily mistem.
  * Informační kolečko sdílí řádek s odhlášením; menší symbol je vystředěný ve větší klikací ploše.
- * Ručně zadané změny zobrazují verzi, typ a původní prostý text.
+ * Ručně zadané změny seskupuje datum; každý řádek obsahuje typ, modul a původní prostý text.
+ * Verze a novinky překrývají přesně PP; hlavička stojí a posouvá se pouze obsah pod ní.
  */
 
 :root {
@@ -39,6 +43,7 @@
   --cb-font-14:14px;
   --cb-font-16:16px;
   --cb-font-18:18px;
+  --cb-font-20:20px;
   --cb-font-22:22px;
   --cb-font-28:28px;
   --cb-bg-page:#eef3f7;
@@ -774,6 +779,10 @@ main{
   background:var(--cb-bg-control);
 }
 
+/* Nové tikety mají vlastní počítadlo mimo řádek štítků pod názvem modulu. */
+.head_helpdesk_new{position:absolute;right:1px;bottom:1px;display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#dc2626;color:#fff;border:1px solid #fff;font-family:Arial,Helvetica,sans-serif;font-size:var(--cb-font-11);font-weight:bold;line-height:1;white-space:nowrap;pointer-events:none;}
+.head_helpdesk_new[hidden]{display:none;}
+
 .head_task_btn:disabled{
   cursor:default;
   opacity:.75;
@@ -1457,10 +1466,13 @@ align-items:center;
   background:var(--clr_ruzova_1);
 }
 
-/* Nativní dialog drží fokus uvnitř a zobrazí přehled nad mobilním menu. */
+/* Rozměry dialogu přebírá skript ze skutečné PP; modal zachová její původní obsah pod sebou. */
 .cb_verze_dialog{
-  width:min(620px,calc(100vw - 24px));
-  max-height:calc(100dvh - 24px);
+  position:fixed;
+  inset:auto;
+  margin:0;
+  max-width:none;
+  max-height:none;
   box-sizing:border-box;
   padding:0;
   border:1px solid var(--cb-border-soft);
@@ -1468,13 +1480,15 @@ align-items:center;
   background:var(--cb-bg-control);
   color:var(--cb-text-main);
   font-size:var(--cb-font-14);
-  overflow:auto;
+  overflow:hidden;
 }
+.cb_verze_dialog[open]{display:flex;flex-direction:column;}
 .cb_verze_dialog::backdrop{background:rgba(0,0,0,.45);}
-.cb_verze_head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--cb-border-soft);}
+.cb_verze_head{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--cb-border-soft);}
 .cb_verze_head h2{margin:0;font-size:var(--cb-font-18);}
-.cb_verze_close{width:36px;height:36px;border:1px solid var(--cb-border-soft);border-radius:6px;background:var(--cb-bg-control);color:var(--cb-text-main);font-size:24px;cursor:pointer;}
+.cb_verze_close{flex:0 0 auto;width:36px;height:36px;border:1px solid var(--cb-border-soft);border-radius:6px;background:var(--cb-bg-control);color:var(--cb-text-main);font-size:24px;cursor:pointer;}
 .cb_verze_close:hover{background:var(--cb-bg-control-hover);}
+.cb_verze_body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
 .cb_verze_content{padding:16px 18px;overflow-wrap:anywhere;}
 .cb_verze_content p{margin:0;line-height:1.5;color:var(--cb-text-muted);}
 .cb_verze_release{padding:12px 0;border-bottom:1px solid var(--cb-border-soft);}
@@ -1487,9 +1501,25 @@ align-items:center;
 .cb_verze_meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:7px;}
 .cb_verze_meta span{color:var(--cb-text-muted);font-size:var(--cb-font-12);}
 .cb_verze_text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;}
+/* Denní mezera odděluje změny bez opakování data u jednotlivých řádků. */
+.cb_verze_den + .cb_verze_den{margin-top:20px;}
+.cb_verze_datum{margin:0 0 8px;font-size:var(--cb-font-14);line-height:1.5;}
+.cb_verze_radky{display:grid;gap:6px;}
+.cb_verze_radek{display:grid;grid-template-columns:85px 100px minmax(0,1fr);gap:8px;align-items:baseline;line-height:1.5;}
+.cb_verze_typ{color:var(--cb-text-muted);}
+.cb_verze_modul{overflow-wrap:anywhere;}
+@media(max-width:480px){
+  .cb_verze_radek{grid-template-columns:75px minmax(0,1fr);gap:2px 8px;}
+  .cb_verze_radek .cb_verze_text{grid-column:1 / -1;}
+}
 .cb_verze_more{padding:0 18px 14px;}
 .cb_verze_more button[hidden]{display:none;}
 
+/* Vnější plocha vlastní systémové info; vnitřní PP si ponechá rozložení a posouvání modulu. */
+.cb_workspace{grid-area:pp;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;}
+.cb_workspace[hidden],.cb_system_info[hidden]{display:none!important;}
+.cb_system_info{flex:0 0 auto;min-width:0;padding:10px 10px 0;}
+.cb_workspace>.pp{grid-area:auto;flex:1 1 0;min-height:0;height:auto;}
 .pp{
   grid-area:pp;
   display:flex;
@@ -1920,7 +1950,7 @@ align-items:center;
 .sd_banner_heading>strong{font-size:var(--cb-font-12);font-weight:600;}
 .sd_banner_heading>.sd_meta:empty{display:none;}
 .sd_banner_content{min-width:0;}
-.sd_banner_actions{justify-self:end;align-self:stretch;display:flex;}
+.sd_banner_actions{justify-self:end;align-self:center;display:flex;}
 .sd_title{font-size:var(--cb-font-16);font-weight:600;color:var(--cb-text-main);margin:0 0 8px;}
 .sd_banner .sd_title{font-size:var(--cb-font-14);font-weight:600;color:var(--cb-text-main);margin:0 0 2px;}
 .sd_text,.sd_note p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:var(--cb-font-14);font-weight:400;color:var(--cb-text-main);}
@@ -1928,8 +1958,8 @@ align-items:center;
 .sd_meta{font-size:var(--cb-font-12);font-weight:400;color:var(--cb-text-muted);}
 .sd_button{font-family:Arial,Helvetica,sans-serif;font-size:var(--cb-font-14);font-weight:600;color:var(--cb-text-main);background:var(--cb-bg-control-hover);border:1px solid var(--cb-border);border-radius:5px;padding:5px 9px;cursor:pointer;}
 .sd_button:disabled{cursor:default;opacity:.6;}
-/* Pouze potvrzeni sdeleni je vyrazne a vysoke; pulzuje barva, aby se obsah ani tlacitko nepohybovaly. */
-.sd_banner_actions>.sd_button{flex:1;min-height:44px;min-width:128px;padding:12px 14px;font-size:var(--cb-font-22);line-height:1.15;white-space:pre;color:#fff;background:#dc2626;border-color:#b91c1c;animation:sd_ack_pulse 2.4s ease-in-out infinite;}
+/* Nízké dvouřádkové potvrzení nezvětšuje zbytečně celou lištu; pulzuje jen barva. */
+.sd_banner_actions>.sd_button{box-sizing:border-box;width:160px;height:60px;min-height:0;padding:6px 14px;border-radius:12px;font-size:var(--cb-font-20);line-height:1.15;white-space:pre;color:#fff;background:#dc2626;border-color:#b91c1c;animation:sd_ack_pulse 2.4s ease-in-out infinite;}
 .sd_banner_actions>.sd_button:hover,.sd_banner_actions>.sd_button:focus-visible{animation:none;background:#b91c1c;}
 .sd_banner_actions>.sd_button:focus-visible{outline:2px solid #fff;outline-offset:-5px;}
 .sd_banner_actions>.sd_button:disabled{animation:none;}
@@ -1976,6 +2006,9 @@ align-items:center;
 .sd_archive_toggle{text-decoration:underline;}
 .sd_archive_detail{border-top:1px solid var(--cb-border);padding:4px 12px 12px;}
 .sd_archive_detail>p{margin:8px 0;}
+/* Odkaz vlevo a akce zcela vpravo nezabírají dva samostatné řádky. */
+.sd_archive_footer{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;}
+.sd_archive_footer>[data-sdeleni-actions]{margin-left:auto;}
 .sd_archive_head>span{font-size:var(--cb-font-12);color:var(--cb-text-muted);}
 .sd_table_scroll{overflow:auto;}
 .sd_table{border-collapse:collapse;width:100%;font-size:var(--cb-font-14);color:var(--cb-text-main);}

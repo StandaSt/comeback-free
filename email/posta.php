@@ -1,5 +1,5 @@
 <?php
-/* E-mail: IMAP/SMTP a MIME sestaveni; overene CID obrazky a citace s oddelovacem pod podpisem se zachovaji v UTF-8. */
+/* E-mail: IMAP/SMTP, presuny bez nacitani tel a MIME sestaveni s overenymi CID obrazky a citacemi v UTF-8. */
 declare(strict_types=1);
 require_once __DIR__.'/core.php';
 require_once __DIR__.'/../common/lib/diagnostika_vykonu.php';
@@ -238,6 +238,15 @@ function em_kontext_konceptu(array $a, Webklex\PHPIMAP\Message $message): ?array
         if (!is_array($ctx) || !in_array($ctx['kind']??'',['new','reply','reply_all','forward'],true) || (isset($ctx['source']) && $ctx['source']!==null && (int)($ctx['source']['account']??0)!==(int)$a['id'])) return null;
         return $ctx;
     } catch (Throwable) { return null; }
+}
+
+/** Samotny presun zachova IMAP fallback knihovny, ale nestahuje novou kopii tela ani priloh. */
+function em_presun_bez_tela(Webklex\PHPIMAP\Client $client, array $ref, string $target): void
+{
+    $client->openFolder((string)$ref['folder'],true);
+    if (!$client->getConnection()->moveMessage($target,(int)$ref['uid'],null,Webklex\PHPIMAP\IMAP::ST_UID)->validatedData()) {
+        throw new EmailChyba('Poštovní server nepotvrdil přesun zprávy. Obnovte složku a ověřte její umístění.');
+    }
 }
 
 /** Potvrzeni COPYUID vaze cilovou zpravu presne na presouvane UID i bez hlavicky Message-ID. */

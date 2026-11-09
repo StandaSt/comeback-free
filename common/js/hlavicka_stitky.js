@@ -1,4 +1,4 @@
-/* E-mail doplnuje autorizovany pocet neprectenych zprav. Osobní štítky a počet nepřečtených zpráv Co-Linku: bezpečný text, tooltipy a čas od importů podle serverových hodin. */
+/* Obnovuje osobní štítky, samostatný počet nových nepřečtených tiketů HelpDesku a nepřečtené zprávy E-mailu a Co-Linku; čas od importů počítá podle serverových hodin. */
 (function () {
   'use strict';
   var endpoint = window.CB_ENDPOINT || 'index.php';
@@ -19,11 +19,24 @@
   }
   window.CB_COLINK_HEADER={setUnread:setCoLinkUnread};
 
+  // Server posílá jen nové tikety, které aktuální uživatel dosud neotevřel.
+  function setHelpdeskNew(value) {
+    var count=Math.max(0,Number(value)||0);
+    document.querySelectorAll('[data-cb-helpdesk-new]').forEach(function(dot){
+      dot.hidden=count===0;
+      dot.textContent=count>0?String(count):'';
+      dot.setAttribute('aria-label','Nové nepřečtené tikety: '+count);
+      dot.title='Dosud neotevřené tikety ve stavu nový: '+count;
+    });
+  }
+
   // Při obnově nevkládáme HTML ze serveru; i tabulka tooltipu používá pouze textové buňky.
   function render(data) {
     serverTime = Number(data.server_ts);
     receivedAt = performance.now();
     setCoLinkUnread(data.co_link_unread);
+    var helpdeskTags=data.modules && data.modules.helpdesk || [];
+    setHelpdeskNew(helpdeskTags.length ? helpdeskTags[0].new_count : 0);
     // Pocet patri pouze schrankam dostupnym aktualnimu prihlaseni.
     document.querySelectorAll('[data-cb-email-unread]').forEach(function(dot){
       var count=Math.max(0,Number(data.email_unread)||0);
@@ -70,6 +83,7 @@
       .then(function (response) { if (!response.ok) throw new Error('Štítky nejsou dostupné.'); return response.json(); })
       .then(function (data) { if (!data.ok) throw new Error('Štítky nejsou dostupné.'); render(data); })
       .catch(function () {
+        setHelpdeskNew(0);
         document.querySelectorAll('[data-cb-header-tags]').forEach(function (row) { row.replaceChildren(); });
       })
       .finally(function () { pending = null; });

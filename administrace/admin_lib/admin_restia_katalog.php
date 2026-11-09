@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /* Ruční spuštění stejné verzované synchronizace, kterou používá noční CRON. */
@@ -52,7 +53,7 @@ function cb_admin_restia_katalog_handle(): void
                 $idLogin > 0 ? $idLogin : null
             );
             $counts = cb_restia_katalog_counts([$result]);
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14,
                 'modul' => 'administrace',
                 'objekt' => 'restia_katalog',
@@ -79,7 +80,7 @@ function cb_admin_restia_katalog_handle(): void
             'success' => $success,
             'message' => $message,
         ];
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 14,
             'modul' => 'administrace',
             'objekt' => 'restia_katalog',
@@ -92,7 +93,7 @@ function cb_admin_restia_katalog_handle(): void
         $publicMessage = cb_admin_chyba_text($error, 'Synchronizace katalogu Restia');
         if ($isAjax) {
             cb_admin_chyba_audit(static function () use ($error): void {
-                cb_user_akce_zapis([
+                cb_user_akce_zapis(['cinnost_server'=>true,
                     'id_user_akce_typ' => 14,
                     'modul' => 'administrace',
                     'objekt' => 'restia_katalog',
@@ -111,7 +112,7 @@ function cb_admin_restia_katalog_handle(): void
             'message' => $publicMessage,
         ];
         cb_admin_chyba_audit(static function () use ($error): void {
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14,
                 'modul' => 'administrace',
                 'objekt' => 'restia_katalog',

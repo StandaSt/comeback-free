@@ -7,6 +7,7 @@ require_once __DIR__ . '/../lib/hr_pracoviste_main.php';
 
 /* Účel: Datové operace výhradně nad administrátorskými sděleními a jejich příjemci.
  * Seznam příjemců je neměnný od zveřejnění; výběr vrací také id_person pro rozlišení osob.
+ * Umožňuje opravu obsahu a ukončení platnosti bez změny příjemců a potvrzení přečtení.
  * Jiné druhy oznámení se sem neukládají.
  */
 
@@ -125,4 +126,29 @@ function cb_sdeleni_admin_prijemci(mysqli $db, int $id): array
 {
     return cb_sdeleni_rows($db,'SELECT r.id_user,r.zobrazeno,r.precteno,' . cb_osoba_jmeno_sql('ou.id_person',true) . ' jmeno
         FROM admin_sdeleni_prijemce r '.cb_sdeleni_jmeno_sql('r.id_user').' WHERE r.id_sdeleni=? ORDER BY ou.prijmeni,ou.jmeno,r.id_user','i',[$id]);
+}
+
+/** Zamkne sdělení v rozsahu správce; souběžná editace nesmí přepsat cizí novější obsah. */
+function cb_sdeleni_admin_zmenit(mysqli $db, array $firmy, int $id, ?array $obsah): void
+{
+    $scope=implode(',',array_map('intval',$firmy)) ?: '0';
+    $db->begin_transaction();
+    try {
+        $rows=cb_sdeleni_rows($db,'SELECT s.* FROM admin_sdeleni s WHERE s.id_sdeleni=?
+            AND NOT EXISTS(SELECT 1 FROM admin_sdeleni_prijemce r LEFT JOIN hr_person p ON p.id_user=r.id_user
+                WHERE r.id_sdeleni=s.id_sdeleni AND (p.id_firma IS NULL OR p.id_firma NOT IN ('.$scope.')))
+            FOR UPDATE','i',[$id]);
+        if ($firmy===[] || $rows===[]) { throw new CbUserVisibleException('Sdělení není dostupné nebo k němu nemáte přístup.',403); }
+        $row=$rows[0];
+        if ($obsah===null) {
+            // Opakované ukončení zachová původní konec již neplatného sdělení.
+            cb_sdeleni_sql($db,'UPDATE admin_sdeleni SET platnost_do=NOW() WHERE id_sdeleni=? AND platnost_do>NOW()','i',[$id])->close();
+        } else {
+            if (!hash_equals(hash('sha256',$row['nadpis']."\0".$row['obsah']),$obsah['verze'])) {
+                throw new CbUserVisibleException('Sdělení mezitím někdo upravil. Obnovte stránku a zkontrolujte aktuální text.');
+            }
+            cb_sdeleni_sql($db,'UPDATE admin_sdeleni SET nadpis=?,obsah=? WHERE id_sdeleni=?','ssi',[$obsah['nadpis'],$obsah['obsah'],$id])->close();
+        }
+        $db->commit();
+    } catch (Throwable $error) { $db->rollback(); throw $error; }
 }

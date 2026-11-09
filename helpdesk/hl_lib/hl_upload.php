@@ -1,15 +1,28 @@
 <?php
 // helpdesk/hl_lib/hl_upload.php * Verze: V1 * Aktualizace: 20.06.2026
 declare(strict_types=1);
+// Ukládání a evidence příloh HelpDesku včetně jednotných webových cest a převodu starších odkazů.
 
+// Přílohy zůstávají ve složce modulu; webová cesta musí odpovídat tomuto umístění.
 function cb_helpdesk_upload_dir(): string
 {
     return dirname(__DIR__) . '/uploads/helpdesk';
 }
 
+// Odkaz se vyhodnocuje vůči společnému index.php v kořeni IS.
 function cb_helpdesk_upload_web_path(string $fileName): string
 {
-    return 'uploads/helpdesk/' . $fileName;
+    return 'helpdesk/uploads/helpdesk/' . $fileName;
+}
+
+// Staré záznamy opravujeme jen ve výstupu, aby nebyla potřeba migrace DB ani přesun souborů.
+function cb_helpdesk_upload_normalize_web_path(string $path): string
+{
+    $legacyPrefix = 'uploads/helpdesk/';
+    if (str_starts_with($path, $legacyPrefix)) {
+        return cb_helpdesk_upload_web_path(substr($path, strlen($legacyPrefix)));
+    }
+    return $path;
 }
 
 function cb_helpdesk_upload_priloha(mysqli $conn, int $idHelpdesk, ?int $idZprava, int $idUser, array $file): array

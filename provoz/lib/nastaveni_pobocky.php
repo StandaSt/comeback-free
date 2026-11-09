@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 /*
@@ -206,7 +207,7 @@ function cb_provoz_nastaveni_uloz_kontakty(mysqli $db, int $idPob, int $idUser, 
 // Zapise auditni stopu zmeny pobocek do spolecneho protokolu akci.
 function cb_provoz_nastaveni_log(int $idPob, string $action): void
 {
-    if (!cb_user_akce_zapis([
+    if (!cb_user_akce_zapis(['cinnost_server'=>true,
         'id_user_akce_typ' => 14,
         'modul' => 'provoz',
         'zdroj' => 'nastaveni_pobocky',

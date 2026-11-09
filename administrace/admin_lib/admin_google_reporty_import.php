@@ -1,4 +1,5 @@
 <?php
+// Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 declare(strict_types=1);
 
 /*
@@ -48,7 +49,7 @@ function cb_admin_google_reporty_import_handle(): void
                 ? $prepared['message'] . ' ' . $summary['message']
                 : $prepared['message'] . ' Import skončil s chybami. ' . $summary['message'],
         ];
-        cb_user_akce_zapis([
+        cb_user_akce_zapis(['cinnost_server'=>true,
             'id_user_akce_typ' => 14,
             'modul' => 'administrace',
             'objekt' => 'google_reporty_import',
@@ -65,7 +66,7 @@ function cb_admin_google_reporty_import_handle(): void
             'message' => $publicMessage,
         ];
         cb_admin_chyba_audit(static function () use ($e): void {
-            cb_user_akce_zapis([
+            cb_user_akce_zapis(['cinnost_server'=>true,
                 'id_user_akce_typ' => 14,
                 'modul' => 'administrace',
                 'objekt' => 'google_reporty_import',

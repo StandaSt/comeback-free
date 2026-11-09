@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-/* Účel: Plánovač zveřejňuje verzovaný rozpis a jeho schválení; šablonu nabízí v záhlaví a odděluje volbu půlhodin od zapisovacích nastavení. Popisky osob přebírá z datové vrstvy. */
+/* Účel: Plánovač zveřejňuje verzovaný rozpis a jeho schválení; šablonu nabízí v záhlaví a odděluje volbu půlhodin od zapisovacích nastavení. Čtecí náhled týdne používá tutéž načtenou verzi a oprávnění. Popisky osob přebírá z datové vrstvy. */
+require_once __DIR__.'/../sm_lib/sm_nahled_tydne.php';
 $smPlanBranchId = (int)($_GET['id_pob'] ?? array_key_first($smPlanBranches) ?? 0);
 $smPlanWeekIndex = max(0,min(count($smPlanWeeks)-1,(int)($_GET['week'] ?? 1)));
 $smPlanWeek = $smPlanWeeks[$smPlanWeekIndex];
@@ -174,6 +175,8 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
       <?php else: ?>
         <div class="smeny_planning_days"><?php foreach($smPlanWeek['days'] as $day): ?><article><strong><?= h($day['name'].' '.$day['date_label']) ?></strong><?php $found=false; foreach($smPlan['blocks'] as $block){if($block['datum']!==$day['date'])continue;$found=true; ?><div class="smeny_planning_block"><span><?= h($block['cas_od'].'–'.$block['cas_do']) ?></span><span><?= h(cb_smeny_sablony_nazev_pozice($smPlanBranch,(int)$block['id_slot'])) ?></span><strong><?= h($block['pracovnik']) ?></strong></div><?php } if(!$found): ?><small>Bez naplánovaných směn</small><?php endif; ?></article><?php endforeach; ?></div>
       <?php endif; ?>
+      <div class="smeny_planning_actions">
+      <button type="button" class="smeny_secondary_button" data-smeny-preview-open aria-haspopup="dialog" aria-controls="smeny-nahled-<?= (int)$smPlan['id_smeny_rozpis'] ?>">Náhled týdne</button>
       <?php if($smPlanCanEdit || $smPlanCanPublish): ?><form method="post" action="<?= h($smPlanUrl) ?>" class="smeny_planning_actions"><?php $smPlanFields(); ?>
         <?php if($smPlanCanEdit): ?>
           <?php if($smPlan['stav']==='rozpracovany'): ?><button name="action" value="smeny_plan_pripraven" class="smeny_primary_button"<?= !$smPlanCanPublish?' disabled':'' ?>><?= $smPlan['zverejnena_verze']===null?'Týden je připravený ke zveřejnění':'Zveřejnit změny' ?></button>
@@ -181,6 +184,12 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
         <?php endif; ?>
         <?php if($smPlan['stav']==='pripraveny' && $smPlanCanPublish): ?><button name="action" value="smeny_plan_zverejnit" class="smeny_primary_button"><?= $smPlan['zverejnena_verze']===null?'Zveřejnit směny':'Zveřejnit změny' ?></button><?php endif; ?>
       </form><?php endif; ?>
+      </div>
+      <?php
+      // Bez dalšího načítání a bez editačního zámku: přístup i verzi už ověřila tato stránka.
+      $smPreview=cb_smeny_nahled_pripravit($smPlan,$smPlanWeek,$smPlanBranch);
+      require __DIR__.'/../sm_includes/sm_nahled_tydne.php';
+      ?>
     <?php endif; ?>
   <?php endif; ?>
 </section>

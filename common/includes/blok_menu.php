@@ -4,7 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib/osoba_jmeno.php';
 /* Samostatny E-mail se zapojuje s vlastnim pravem 800 a udalostmi navigace.
  Účel: Jediný renderer menu a uživatelského zápatí vcetne Co-Linku; přijímá výslovný kontext modulu.
- Přehled verzí otevírá informační kolečko vlevo vedle odhlášení. */
+ Přehled verzí otevírá informační kolečko vlevo vedle odhlášení.
+ Časovač používá šest hodin od poslední skutečné akce společně se serverovou kontrolou. */
 
 if (!function_exists('cb_blok_menu_h')) {
     function cb_blok_menu_h(string $value): string
@@ -19,6 +20,7 @@ if (!function_exists('cb_blok_menu_h')) {
 
 if (!function_exists('cb_render_blok_menu_user')) {
     /** Zápatí dostává kontext výslovně, aby skryté šablony nepřebíraly modul právě vykreslované stránky. */
+    // Uživatelské zápatí předá časovači aktuální konec posuvné platnosti, nikoli čas prvního loginu.
     function cb_render_blok_menu_user(string $module = ''): void
     {
         $user = $_SESSION['cb_user'] ?? [];
@@ -52,22 +54,7 @@ if (!function_exists('cb_render_blok_menu_user')) {
             }
         }
 
-        $nowTs = time();
-        $startTs = (int)($_SESSION['cb_session_start_ts'] ?? $nowTs);
-        if ($startTs <= 0 || $startTs > $nowTs) {
-            $startTs = $nowTs;
-        }
-
-        $sessionEndTs = $startTs + (12 * 60 * 60);
-        $startDayEightTs = strtotime(date('Y-m-d 08:00:00', $startTs));
-        if ($startDayEightTs !== false) {
-            $dailyEndTs = $startTs < $startDayEightTs
-                ? $startDayEightTs
-                : strtotime('+1 day', $startDayEightTs);
-            if ($dailyEndTs !== false) {
-                $sessionEndTs = min($sessionEndTs, $dailyEndTs);
-            }
-        }
+        $sessionEndTs = cb_session_aktivita_konec();
 
         $postUrl = function_exists('cb_root_url') ? cb_root_url('index.php') : 'index.php';
         $themeLevel = function_exists('cb_user_setting') ? max(0, min(6, (int)cb_user_setting('dark', 0))) : 0;

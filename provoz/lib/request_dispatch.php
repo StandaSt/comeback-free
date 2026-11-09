@@ -1,4 +1,5 @@
 <?php
+// Veřejný starý logger nesmí potvrdit operaci do nové evidence.
 // lib/request_dispatch.php * Verze: V2 * Aktualizace: 06.05.2026
 declare(strict_types=1);
 
@@ -87,6 +88,8 @@ if ($cbIsUserAkce && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         exit;
     }
 
+    // Starý HTTP logger nikdy nesmí označit klientský vstup jako potvrzenou serverovou operaci nové evidence.
+    unset($data['cinnost_server']);
     $saved = false;
     if (function_exists('cb_user_akce_zapis')) {
         $saved = cb_user_akce_zapis($data);
