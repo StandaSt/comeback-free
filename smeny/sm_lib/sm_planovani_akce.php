@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Atomicky mění rozpis pod zámkem pobočky; dokončení plánování jej rovnou zveřejní a po potvrzení transakce odešle existující oznámení. */
+/* Účel: Atomicky zahájí úpravy se zámkem osoby a mění rozpis; zveřejní jej potvrzením v náhledu. Oznámení zaměstnancům a novou definitivnost autorovi posílá až po transakci. */
 
 /** Dispatcher je jedinou transakční hranicí pro změny rozpisu a zámku. */
 function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): void
@@ -12,8 +12,11 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
     $weekIndex = (int)($_POST['week'] ?? -1);
     $redirect = cb_root_url('index.php?m=smeny&page=planovani_smen&id_pob='.$idBranch.'&week='.max(0,$weekIndex));
     $inTransaction = false;
+    $newDefinitive = false;
     try {
         $action = (string)$_POST['action'];
+        // Stara otevrena stranka nesmi puvodnim tlacitkem obejit nove potvrzeni publikace v nahledu.
+        if (in_array($action,['smeny_plan_pripraven','smeny_plan_zverejnit'],true) && ($_POST['potvrzeni_nahledu']??'')!=='1') throw new CbUserVisibleException('Zveřejnění potvrďte zeleným tlačítkem v náhledu týdne.');
         if (!cb_smeny_planovani_edituje() || !cb_crf_platny()) throw new CbUserVisibleException('Nemáte právo provést tuto akci nebo vypršela platnost stránky.');
         if (!in_array($action,['smeny_plan_nastaveni','smeny_plan_slot_pridat','smeny_plan_slot_odebrat','smeny_plan_zamek','smeny_plan_uvolnit','smeny_plan_obnovit_zamek','smeny_plan_zalozit','smeny_plan_sablona_obnovit','smeny_plan_priradit','smeny_plan_odebrat','smeny_plan_pripraven','smeny_plan_upravit','smeny_plan_zverejnit','smeny_plan_zmenit'],true)) throw new CbUserVisibleException('Neznámá akce plánování.');
         if (!isset($branches[$idBranch],$weeks[$weekIndex]) || (string)($_POST['tyden_od'] ?? '') !== (string)$weeks[$weekIndex]['start_day']) throw new CbUserVisibleException('Pobočka nebo týden už nejsou aktuální. Obnovte stránku.');
@@ -36,7 +39,6 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
         if ($activeBranch === null) throw new CbUserVisibleException('Pobočka již není aktivní.');
         $plan = cb_smeny_planovani_nacist($db,$idBranch,(string)$week['start_day']);
         if (!in_array($action,['smeny_plan_nastaveni','smeny_plan_uvolnit'],true) && empty($plan['planovat_kdykoliv']) && new DateTimeImmutable('now',new DateTimeZone('Europe/Prague')) < $week['deadline']) throw new CbUserVisibleException('Před uzávěrkou zapněte volbu Plánovat kdykoliv.');
-        $newToken = null;
         if ($action === 'smeny_plan_nastaveni') {
             // Nastavení lze zapnout i před prvním převzetím; aktivní cizí zámek ale chrání také nastavení.
             $lock=cb_smeny_planovani_zamek_nacist($db,$idBranch);
@@ -50,7 +52,9 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
             cb_smeny_planovani_sql($db,'UPDATE smeny_rozpis SET planovat_kdykoliv=?,bez_ohledu_na_pobocku=? WHERE id_smeny_rozpis=?','iii',[$values['planovat_kdykoliv'],$values['bez_ohledu_na_pobocku'],(int)$plan['id_smeny_rozpis']])->close();
             cb_smeny_audit_zapis($db,$idPerson,'nastaveni_planovani','rozpis',(int)$plan['id_smeny_rozpis'],array_intersect_key($plan,$values),$values);
         } elseif ($action === 'smeny_plan_zamek') {
-            $newToken = cb_smeny_planovani_zamek_ziskat($db,$idBranch,$idPerson);
+            cb_smeny_planovani_zamek_ziskat($db,$idBranch,$idPerson);
+            // Zahajeni ma rovnou zpristupnit planovani, nikoli vyzadovat druhy technicky krok.
+            if ($plan!==null && $plan['stav']!=='rozpracovany') cb_smeny_planovani_upravit($db,$plan,$idPerson);
             cb_smeny_audit_zapis($db,$idPerson,'zamek_ziskan','pobocka',$idBranch,null,['tyden_od'=>$week['start_day']]);
         } else {
             cb_smeny_planovani_zamek_overit($db,$idBranch,$idPerson,(string)($_POST['zamek_token'] ?? ''));
@@ -71,7 +75,7 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
                             cb_smeny_planovani_slot_zmenit($db,$plan,$branches[$idBranch],$week,$_POST,$idPerson); break;
                         case 'smeny_plan_zverejnit':
                         case 'smeny_plan_pripraven':
-                            cb_smeny_publikace_zverejnit($db,$plan,$idPerson); break;
+                            $newDefinitive=cb_smeny_publikace_zverejnit($db,$plan,$idPerson); break;
                         case 'smeny_plan_sablona_obnovit':
                             cb_smeny_planovani_sablonu_obnovit($db,(int)$plan['id_smeny_rozpis'],$branches[$idBranch],$week,(int)($_POST['id_smeny_sablona'] ?? 0),$idPerson); break;
                         case 'smeny_plan_zmenit':
@@ -86,8 +90,6 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
             }
         }
         $db->commit(); $inTransaction = false;
-        if ($newToken !== null) $_SESSION['smeny_zamky'][$idBranch] = $newToken;
-        if ($action === 'smeny_plan_uvolnit') unset($_SESSION['smeny_zamky'][$idBranch]);
         $message = match ($action) {
             'smeny_plan_zverejnit' => 'Rozpis byl zveřejněn. Zaměstnanci mají oznámení v Mé směny.',
             'smeny_plan_zamek' => 'Pobočka je zamčená pro vaše plánování na 20 minut.',
@@ -97,6 +99,17 @@ function cb_smeny_planovani_akce(mysqli $db, array $branches, array $weeks): voi
             'smeny_plan_sablona_obnovit' => 'Barevný podklad byl změněn. Naplánované směny zůstaly zachovány.',
             default => null,
         };
+        // Definitivnost mohla vzniknout i publikací se zachovanými souhlasy; transport už nesmí vrátit rozpis zpět.
+        if ($newDefinitive) {
+            try {
+                require_once __DIR__.'/sm_definitivni_notifikace.php';
+                $result=cb_smeny_definitivni_odeslat($db,(int)$plan['id_smeny_rozpis']);
+                if ((int)($result['selhalo']??0)>0) $message.=' Push o potvrzeném týdnu se nepodařilo doručit.';
+            } catch (Throwable $notificationError) {
+                error_log('Směny: upozornění na definitivní týden: '.$notificationError->getMessage());
+                $message.=' Upozornění autorovi na potvrzený týden se nepodařilo dokončit.';
+            }
+        }
         // Publikace už je potvrzená v DB. Selhání sítě nesmí vypadat jako neuložený rozpis.
         if (in_array($action,['smeny_plan_zverejnit','smeny_plan_pripraven'],true)) {
             try {

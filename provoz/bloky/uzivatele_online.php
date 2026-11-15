@@ -5,6 +5,8 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
 /*
  * Ucel souboru: Zobrazit uzivatele po profilech zarizeni za provozni den od 06:00,
+ * včetně starších přihlášení, která stále platí; ranní hranice nesmí skrýt přihlášeného člověka.
+ * Před časem staršího přihlášení uvádí včera nebo datum podle kalendářního dne v Praze.
  * jejich první přihlášení, poslední akci včetně opakovaného loginu a stav s důvodem a tooltipem.
  * Online jsou první; každá skupina se řadí podle poslední akce od nejnovější.
  * Platnost se odvozuje od poslední skutečné akce konkrétního loginu, kontakt pouze rozlišuje Online/Offline.
@@ -21,7 +23,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
     try {
         $conn = db();
-        // Stejna hranice 06:00 jako u provozniho dne; pred sestou patri prihlaseni ke vcerejsku.
+        // Dnešní historii vymezuje 06:00; stále platné starší přihlášení přidáváme nezávisle na této hranici.
         $now = new DateTimeImmutable('now', new DateTimeZone('Europe/Prague'));
         $todayStart = $now->setTime(6, 0, 0);
         $dayStart = $now < $todayStart ? $todayStart->modify('-1 day') : $todayStart;
@@ -29,6 +31,12 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
         $loginDayEnd = $dayStart->modify('+1 day')->format('Y-m-d H:i:s');
         require_once __DIR__ . '/../../common/lib/pc_session.php';
         require_once __DIR__ . '/../../common/lib/pobockove_pc.php';
+        // Délku platnosti přebíráme ze stejného pravidla jako kontrola přihlášení, nikoli z heartbeatů.
+        $nowTs = $now->getTimestamp();
+        $validitySeconds = cb_login_platnost_do($nowTs)->getTimestamp() - $nowTs;
+        $activityCutoff = $nowTs - $validitySeconds;
+        $activityStart = $now->setTimestamp($activityCutoff)->format('Y-m-d H:i:s');
+        $actionStart = min($loginDayStart, $activityStart);
         // Bez ruční migrace se důvod dočasně čte z aktuální relace, nikdy se neodhaduje podle osoby.
         $historySelect = cb_db_login_ukonceni_schema($conn)
             ? 'ul.platnost_do, ul.ukonceno, ul.duvod_ukonceni'
@@ -64,20 +72,34 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
             LEFT JOIN user_pc_session ps ON ps.id_login = ul.id_login AND ps.id_user = ul.id_user
             $pcBranchJoin
             LEFT JOIN user_spy spy ON spy.id_login = ul.id_login AND spy.id_user = ul.id_user
-            WHERE ul.akce = 1 AND ul.kdy >= ? AND ul.kdy < ?
+            WHERE ul.akce = 1 AND ul.kdy < ?
+              AND (ul.kdy >= ? OR (
+                  ul.duvod = 2 AND ps.id_login IS NOT NULL AND ps.zruseno IS NULL
+                  AND (ul.kdy > ? OR $activitySelect > ? OR EXISTS (
+                      SELECT 1 FROM user_akce_new recent
+                      WHERE recent.id_login=ul.id_login AND recent.id_user=ul.id_user
+                        AND recent.cas > ? AND recent.cas < ?
+                  ))
+              ))
             ORDER BY ul.id_login ASC
         ";
         $stmt = $conn->prepare($sql);
         if (!($stmt instanceof mysqli_stmt)) {
             throw new RuntimeException('Nepodařilo se připravit přehled dnešních uživatelů.');
         }
-        $stmt->bind_param('ssss', $loginDayStart, $loginDayEnd, $loginDayStart, $loginDayEnd);
+        $stmt->bind_param('ssssssss', $actionStart, $loginDayEnd, $loginDayEnd, $loginDayStart,
+            $activityStart, $activityStart, $activityStart, $loginDayEnd);
         $stmt->execute();
         $result = $stmt->get_result();
         while ($result instanceof mysqli_result && ($row = $result->fetch_assoc())) {
             // Obnovení limitu z uživatelského ovládání je také skutečná poslední akce, heartbeat nikoli.
             $row['session_activity'] = max($row['latest_login'], (string)($row['session_activity'] ?? ''), (string)($row['last_action'] ?? ''));
             $row['last_action'] = $row['session_activity'];
+            // Starší řádek musí opravdu stále platit; ukončené ani prošlé přihlášení nepřidá pouhý kontakt zařízení.
+            if ($row['latest_login'] < $loginDayStart
+                && !in_array(cb_login_stav($row, $now, cb_pc_session_timeout_sec())['text'], ['Online', 'Offline'], true)) {
+                continue;
+            }
             $rows[] = $row;
         }
         if ($result instanceof mysqli_result) {
@@ -134,6 +156,13 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
                         default => '',
                     };
                     $loginTime = trim((string)$row['login_time']);
+                    // Kalendářní den přihlášení je nezávislý na provozní hranici 06:00.
+                    $loginDate = $loginTime !== '' ? new DateTimeImmutable($loginTime, new DateTimeZone('Europe/Prague')) : null;
+                    $loginDayLabel = '';
+                    if ($loginDate !== null && $loginDate->format('Y-m-d') < $now->format('Y-m-d')) {
+                        $loginDayLabel = $loginDate->format('Y-m-d') === $now->modify('-1 day')->format('Y-m-d')
+                            ? 'včera' : $loginDate->format($loginDate->format('Y') === $now->format('Y') ? 'j. n.' : 'j. n. Y');
+                    }
                     $lastAction = trim((string)$row['last_action']);
                     $loginState = $row['login_state'];
                     // Rozpoznavame system konkretniho prihlaseni, nikoli zarizeni divaka panelu.
@@ -143,7 +172,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
                     ?>
                     <tr>
                         <td class="provoz_prehled_data_cell provoz_prehled_data_cell_left"><span class="<?= h($nameClass) ?>"><?= h($displayName) ?></span><?php if ($mobileSystem !== ''): ?> <span title="<?= h($mobileSystem) ?>" role="img" aria-label="<?= h('Mobil: ' . $mobileSystem) ?>">📱</span><?php elseif (isset($pcLabels[(int)$row['id_login']])): ?> <small title="Rozlišení přihlášení z počítače"><?= h($pcLabels[(int)$row['id_login']]) ?></small><?php endif; ?></td>
-                        <td class="provoz_prehled_data_cell"><?= h($loginTime !== '' ? date('G:i:s', strtotime($loginTime)) : '-') ?></td>
+                        <td class="provoz_prehled_data_cell"><?php if ($loginDayLabel !== ''): ?><small><?= h($loginDayLabel) ?></small> <?php endif; ?><?= h($loginDate !== null ? $loginDate->format('G:i:s') : '-') ?></td>
                         <td class="provoz_prehled_data_cell"><?= h($lastAction !== '' ? date('G:i:s', strtotime($lastAction)) : '-') ?></td>
                         <td class="provoz_prehled_data_cell"><span class="provoz_login_stav<?= $loginState['online'] ? ' provoz_login_stav--online' : '' ?>" title="<?= h($loginState['tooltip']) ?>"><?= h($loginState['text']) ?></span></td>
                     </tr>

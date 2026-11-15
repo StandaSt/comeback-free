@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 
 /* Účel: Spojuje dochovanou historii zaměstnance s auditem změn HR i automatických časových přepočtů.
  * Datum zápisu neodvozuje z účinnosti. Neznámý historický autor a začátek zůstanou neuvedené.
+ * Údaje řidičského průkazu pojmenovává česky stejně jako osobní karta.
  */
 
 /** Přeloží názvy měněných údajů; neznámý sloupec zůstane čitelný i po rozšíření evidence. */
@@ -13,6 +14,8 @@ function hr_historie_pole(string $field): string
     $names = ['jmeno'=>'Jméno','prijmeni'=>'Příjmení','druhe_jmeno'=>'Druhé jméno','rodne_prijmeni'=>'Rodné příjmení',
         'titul_pred'=>'Titul před jménem','titul_za'=>'Titul za jménem','datum_narozeni'=>'Datum narození','rodne_cislo'=>'Rodné číslo',
         'cislo_obcanskeho_prukazu'=>'Číslo dokladu','pohlavi'=>'Pohlaví','zdr_poj'=>'Zdravotní pojišťovna',
+        'ridicsky_prukaz_cislo'=>'Číslo řidičského průkazu','ridicsky_prukaz_skupiny'=>'Skupiny řidičského průkazu',
+        'ridicsky_prukaz_platnost_do'=>'Platnost řidičského průkazu do',
         'statni_obcanstvi'=>'Státní občanství','misto_narozeni'=>'Místo narození','osobni_cislo'=>'Osobní číslo',
         'telefon'=>'Telefon','email'=>'E-mail','ulice'=>'Ulice','cp'=>'Číslo domu','mesto'=>'Město','psc'=>'PSČ','stat'=>'Stát',
         'cislo_uctu'=>'Číslo účtu','kod_banky'=>'Kód banky','iban'=>'IBAN','id_slot'=>'Slot','id_funkce'=>'Funkce / pozice',

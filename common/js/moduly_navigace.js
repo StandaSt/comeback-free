@@ -12,6 +12,8 @@
  * Nepovoleny modul se neotevira ani pres stary odkaz; dosavadni pracovni plocha zustava zobrazena.
  * Co-Link se nacita stejnou cestou do PP; odstraneni jeho ramce zaroven ukonci klienta pri zmene modulu.
  * Společný obal PP a místo pro info správce přetrvávají; navigace vyměňuje pouze obsah modulu.
+ * Načítání pojmenovává modul i stránku ze serverového menu; fáze popisuje skutečný požadavek a čas znamená pouze uplynulé čekání.
+ * Modul ukoly pouziva verejne oznaceni Co-Tym bez zmeny navigacniho klice.
  */
 (function(){
   'use strict';
@@ -217,20 +219,28 @@
   }
 
   function loaderText(moduleName, params) {
-    var page = params instanceof URLSearchParams ? String(params.get('page') || '') : '';
-    if (moduleName === 'provoz') {
-      if (page === 'objednavky') return 'Načítám objednávky ...';
-      if (page === 'denni_report') return 'Načítám denní report ...';
-      if (page === 'ai_analytik') return 'Načítám AI analytika ...';
-      if (page === 'prehled' || page === '' || page === 'dashboard') return 'Načítám přehled ...';
-      return 'Načítám Provoz ...';
+    var names = {provoz:'Provoz', hr:'HR', smeny:'Směny', ukoly:'Co-Tým', helpdesk:'HelpDesk', administrace:'Administrace', co_link:'Co-Link', email:'E-mail'};
+    var template = document.querySelector('template[data-cb-module-menu="'+moduleName+'"]');
+    var menu = template ? template.content.querySelector('.blok_menu') : null;
+    var pageLabel = '';
+    if (menu) {
+      // Stejné klíče a výchozí stránka jako při vykreslení menu; popisek se neodvozuje ze surového URL.
+      var key = menu.dataset.menuKey || 'page';
+      var page = params instanceof URLSearchParams ? params.get(key) || params.get('page') : '';
+      page = page || menu.dataset.menuDefault;
+      var links = Array.from(menu.querySelectorAll('a[href]'));
+      var exactLink = links.find(function(link){
+        var url = new URL(link.href, window.location.href);
+        return url.searchParams.get('m') === moduleName && url.searchParams.get(key) === page;
+      });
+      // Detail bez vlastní položky použije název své sekce podle serverových metadat.
+      var section = Array.from(menu.querySelectorAll('[data-menu-pages]')).find(function(item){
+        return JSON.parse(item.dataset.menuPages).indexOf(page) !== -1;
+      });
+      var label = exactLink || (section ? section.querySelector('.blok_menu_btn') : null);
+      if (label) pageLabel = (label.querySelector('span') || label).textContent.trim();
     }
-    if (moduleName === 'hr') return 'Načítám HR ...';
-    if (moduleName === 'smeny') return 'Načítám Směny ...';
-    if (moduleName === 'ukoly') return 'Načítám Úkoly ...';
-    if (moduleName === 'helpdesk') return 'Načítám Helpdesk ...';
-    if (moduleName === 'administrace') return 'Načítám Administraci ...';
-    return 'Načítám ...';
+    return 'Otevírám ' + (names[moduleName] || 'stránku IS') + (pageLabel ? ' · ' + pageLabel : '') + '…';
   }
 
   function showPageLoader(moduleName, params) {
@@ -241,8 +251,8 @@
     var html = ''
       + '<div class="cb_page_loader" role="status" aria-live="polite" aria-atomic="true">'
       + '<span class="cb_page_loader_text"></span>'
-      + '<span class="cb_page_loader_detail"></span>'
-      + '<span class="cb_page_loader_time" data-cb-page-loader-time>0,0 s</span>'
+      + '<span class="cb_page_loader_detail">Čekám na odpověď IS.</span>'
+      + '<span class="cb_page_loader_time" data-cb-page-loader-time>Čekáte 0,0 s</span>'
       + '</div>';
 
     if (pp instanceof HTMLElement) {
@@ -272,7 +282,7 @@
         stopPageLoaderTimer();
         return;
       }
-      timeNode.textContent = formatElapsed(performance.now() - startedAt);
+      timeNode.textContent = 'Čekáte ' + formatElapsed(performance.now() - startedAt);
     }, 100);
   }
 
@@ -492,6 +502,8 @@
       window.CB_HELPDESK_SOURCE_MODULE = sourceMainModule;
     }
     function fetchModule(showSmenyLoader){
+      // Prohlížeč zná čekání na HTTP odpověď, nikoli právě probíhající SQL uvnitř serveru.
+      setPageLoaderDetail('Čekám na odpověď IS.');
       var headers = {
         'X-Comeback-Shell-Module': '1',
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
@@ -506,6 +518,7 @@
         credentials: 'same-origin'
       })
         .then(function(response){
+          setPageLoaderDetail('Přijímám obsah stránky…');
           // Stejný převod jako při přepnutí reportu zachová JSON i HTML popis chyby.
           return window.CB_CHYBY.readHtml(response, 'Modul se nepodařilo načíst.');
         })
@@ -531,15 +544,15 @@
     }
 
     if (moduleName === 'provoz' && params instanceof URLSearchParams && params.get('page') === 'denni_report' && !isProductionDailyReport(params)) {
-      setPageLoaderDetail('Aktualizuji objednávky ...');
+      setPageLoaderDetail('Ověřuji stav plánovaných směn…');
       fetchSmenyPlanState()
         .catch(function(){
           return false;
         })
         .then(function(showSmenyLoader){
+          setPageLoaderDetail('Ověřuji aktuálnost objednávek v Restii…');
           return ensureRestiaBeforeProvoz(moduleName, params)
             .then(function(){
-              setPageLoaderDetail(showSmenyLoader ? 'Načítám směny ...' : 'Připravuji denní report ...');
               return fetchModule(showSmenyLoader);
             });
         })
@@ -552,7 +565,7 @@
     }
 
     if (moduleName === 'provoz' && provozPageNeedsRestia(params)) {
-      setPageLoaderDetail('Aktualizuji objednávky ...');
+      setPageLoaderDetail('Ověřuji aktuálnost objednávek v Restii…');
       ensureRestiaBeforeProvoz(moduleName, params)
         .then(function(){
           return fetchModule(false);

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Po potvrzeném zveřejnění jednorázově odešle dosud aktuální oznámení této verze přes stávající Web Push. Cron nepoužívá. */
+/* Po potvrzeném zveřejnění odešle a audituje oznámení; síťová ani auditní chyba neruší zveřejnění či telefonní registraci. */
 
 /** Síťové chyby nevracejí publikaci zpět; výsledek doručení je oddělený od souhlasu zaměstnance. */
 function cb_smeny_push_publikace(mysqli $db, int $plan, int $version): int
@@ -25,6 +25,8 @@ function cb_smeny_push_publikace(mysqli $db, int $plan, int $version): int
             $state = cb_smeny_push_odeslat($notice);
         } catch (Throwable $e) {
             $state = 'ceka';
+            try{cb_push_audit_try_insert((int)$notice['id_user'],null,'smeny','fail',null,get_class($e).': '.$e->getMessage());}
+            catch(Throwable $auditError){error_log('Směny push: selhalo uložení auditu #'.$id);}
             error_log('Směny push #'.$id.': '.$e->getMessage());
         }
         if ($state === 'ceka') $failed++;

@@ -1,16 +1,25 @@
 <?php
-/* Co-Link: opravneny prehled clenu a precteni zpravy a ztiseni otevrene konverzace. */
+/* Co-Link: opravneny prehled clenu vcetne zakladatele a neaktivnich clenstvi skupiny, precteni a ztiseni. */
 declare(strict_types=1);
 require_once __DIR__ . '/co_konverzace.php';
 require_once __DIR__ . '/co_audit_kontext.php';
 require_once __DIR__ . '/co_transakce.php';
 require_once __DIR__ . '/co_lide.php';
 require_once __DIR__ . '/../co_db/co_podrobnosti_konverzace_db.php';
+require_once __DIR__ . '/../co_db/co_skupina_cleny_nacist.php';
 
-/** Nejprve overi volajiciho a pote zachova puvodni vyber aktivnich osob s pristupem. */
+/** Po overeni volajiciho rozlisi ulozene clenstvi skupiny a aktualni pristup osob ke kanalum. */
 function co_konverzace_clenove(int $user, int $id): array
 {
-    co_konverzace($user, $id);
+    $group = co_konverzace($user, $id);
+    // Skupina ukazuje i ulozena clenstvi uctu, ktere dnes nemohou pouzivat Co-Link.
+    if ($group['typ'] === 'skupina') {
+        $active = array_fill_keys(array_column(co_lide(), 'id'), true);
+        $members = co_skupina_cleny_nacist($id);
+        foreach ($members as &$person) $person['pristup'] = isset($active[(int)$person['id']]);
+        unset($person);
+        return ['lide'=>$members, 'sprava'=>(int)$group['autor'] === $user, 'zakladatel'=>(int)$group['autor']];
+    }
     $members = [];
     foreach (co_lide() as $person) {
         if (co_podrobnosti_clen_pristup($id, (int)$person['id'])) $members[] = $person;

@@ -1,5 +1,5 @@
 <?php
-/* E-mail: ucty, spravcem prirazene osobni pripojeni a seznamy posty; cizi osobni posta se spravci neodemyka. */
+/* E-mail: ucty, seznamy a pracovni stavy; uzky adapter Co-Tymu zachovava pristup ke schrance i zamky posty. */
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../common/lib/osoba_jmeno.php';
@@ -7,6 +7,8 @@ require_once __DIR__.'/posta.php';
 require_once __DIR__.'/struktura.php';
 require_once __DIR__.'/nastaveni.php';
 require_once __DIR__.'/sprava.php';
+require_once __DIR__.'/em_lib/em_ukoly.php';
+require_once __DIR__.'/em_lib/em_ukoly_tym.php';
 
 /** Klient dostane bezpecne vlastnosti a posledni zname pocty INBOX; jejich cteni neotevira dalsi IMAP spojeni. */
 function em_stav(mysqli $db): array
@@ -50,26 +52,49 @@ function em_pracovni_stav(mysqli $db, array $a, array $d): array
         LEFT JOIN ' . cb_osoby_zdroj_sql() . ' o ON o.id_person=e.resitel
         WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?');
     $s->bind_param('isii',$id,$hash,$v,$uid); $s->execute();
-    return $s->get_result()->fetch_assoc()?:['stav'=>'nove','verze'=>0,'resitel'=>null,'jmeno'=>'','zamceno'=>0];
+    $state=$s->get_result()->fetch_assoc()?:['stav'=>'nove','verze'=>0,'resitel'=>null,'jmeno'=>'','zamceno'=>0];
+    $state['ukol']=em_ukoly_stav($db,$a,$d);
+    $state['ukoly_dostupne']=em_ukoly_dostupne($db,$a,(int)($_SESSION['cb_user']['id_user']??0));
+    return $state;
 }
 
 /** Zámek se obnovuje pouze vlastníkem; cizí rozpracovanou odpověď nelze převzít tichým zápisem. */
 function em_prevzit(mysqli $db, array $a, array $d, string $action, bool $answered=false): array
 {
     [$id,$hash,$v,$uid]=em_ref($a,$d); $user=(int)$_SESSION['cb_user']['id_user'];
+    // Propojene zadani ma vlastni prijeti a kontrolu vysledku; kratky zamek odpovedi zustava e-mailu.
+    $linked=em_ukoly_stav($db,$a,$d);
+    if($linked&&in_array($action,['done','claim','release'],true)){
+        if($action==='release')throw new EmailValidace('Pro předání nebo vrácení použijte detail úkolu.','task_workflow');
+        if(uk_tym_schema($db)){
+            em_ukoly_tym_akce($db,$user,(int)$linked['id'],$action);
+            if($action==='done')return em_pracovni_stav($db,$a,$d);
+        }else{
+        $task=uk_ukol_nacist($db,(int)$linked['id']);
+        if($action==='done'){
+            require_once __DIR__.'/../ukoly/uk_lib/uk_hotovo.php';
+            uk_hotovo($db,$user,['id'=>(int)$task['id'],'verze'=>(int)$task['verze'],'duvod'=>'Vyřešeno přímo v E-mailu.']);
+            return em_pracovni_stav($db,$a,$d);
+        }
+        if((int)$task['resitel']!==$user){
+            require_once __DIR__.'/../ukoly/uk_lib/uk_prijeti.php';
+            uk_prijeti($db,$user,['id'=>(int)$task['id'],'verze'=>(int)$task['verze']]);
+        }
+        }
+    }
     $db->begin_transaction();
     try {
         $path=(string)$d['folder'];
         $s=$db->prepare('INSERT IGNORE INTO email_stav(ucet,slozka_hash,slozka,uidvalidity,uid) VALUES(?,?,?,?,?)'); $s->bind_param('issii',$id,$hash,$path,$v,$uid); $s->execute();
         $s=$db->prepare('SELECT *,zamek_do>NOW() zamceno FROM email_stav WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=? FOR UPDATE');
         $s->bind_param('isii',$id,$hash,$v,$uid); $s->execute(); $state=$s->get_result()->fetch_assoc();
-        if ($state['stav']==='resi' && (int)$state['resitel']!==$user && (int)$state['zamceno']===1) throw new EmailChyba('Zprávu právě vyřizuje jiný uživatel.');
+        if ($state['stav']==='resi' && (int)$state['resitel']!==$user && (int)$state['zamceno']===1) throw new EmailValidace('Zprávu právě vyřizuje jiný uživatel.','message_locked');
         if ($action==='renew') {
-            if ($state['stav']!=='resi' || (int)$state['resitel']!==$user) throw new EmailChyba('Zprávu již nemáte převzatou.');
+            if ($state['stav']!=='resi' || (int)$state['resitel']!==$user) throw new EmailValidace('Zprávu již nemáte převzatou.','message_not_owned');
             $sql='UPDATE email_stav SET zamek_do=DATE_ADD(NOW(),INTERVAL 5 MINUTE) WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?';
             $s=$db->prepare($sql); $s->bind_param('isii',$id,$hash,$v,$uid);
         } else {
-            if ($action==='claim' && in_array($state['stav'],['odpovezeno','vyrizeno'],true)) throw new EmailChyba('Zpráva je již vyřízená. Nejdříve ji výslovně vraťte k řešení.');
+            if ($action==='claim' && in_array($state['stav'],['odpovezeno','vyrizeno'],true)) throw new EmailValidace('Zpráva je již vyřízená. Nejdříve ji výslovně vraťte k řešení.','message_already_done');
             $next=match($action) {'claim'=>'resi','done'=>'vyrizeno','release'=>'nove',default=>throw new EmailChyba('Neplatný pracovní stav.')};
             $s=$db->prepare('UPDATE email_stav SET stav=?,resitel=?,zamek_do=IF(?="resi",DATE_ADD(NOW(),INTERVAL 5 MINUTE),NULL),verze=verze+1,zmeneno=NOW() WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?');
             $s->bind_param('sisisii',$next,$user,$next,$id,$hash,$v,$uid);
@@ -137,19 +162,20 @@ function em_vybrane_uid(string $value): array
     if(count($uids)>50 || max($uids)>4294967295)throw new EmailChyba('Neplatný počet zpráv.');return $uids;
 }
 
-/** Obnovi jen priznaky a vyrizovani viditelnych zprav; zadne hlavicky ani prilohy znovu nestahuje. */
-function em_stavy_viditelnych(mysqli $db, Webklex\PHPIMAP\Client $client, array $a, array $d): array
+/** Obnovi jen priznaky a vyrizovani; zmizele UID vrati oddelene bez chyby a bez stahovani hlavicek nebo priloh. */
+function em_stavy_viditelnych(mysqli $db, Webklex\PHPIMAP\Client $client, array $a, array $d, ?string &$phase=null): array
 {
+    $phase='row_status_folder';
     $uids=em_vybrane_uid((string)($d['uids']??''));$path=(string)($d['folder']??'INBOX');$folder=em_slozka($client,$path);$status=$folder->examine();
     $validity=(int)($status['uidvalidity']??0);if($validity<1 || $validity!==(int)($d['validity']??0))throw new EmailChyba('Složka se změnila. Obnovte přehled.');
-    $flags=$client->getConnection()->flags($uids,Webklex\PHPIMAP\IMAP::ST_UID)->validatedData();$rows=[];
-    $readMap=$a['typ']!=='osobni'?em_precteni_mapa($db,$a,$folder,$validity):null;
+    $phase='row_status_flags';$flags=em_priznaky_uid($client,$uids);$rows=[];$missing=[];
+    $phase='row_status_work';$readMap=$flags && $a['typ']!=='osobni'?em_precteni_mapa($db,$a,$folder,$validity):null;
     foreach($uids as $uid) {
-        if(!isset($flags[$uid]))continue;$values=array_map(static fn($flag)=>strtolower(ltrim((string)$flag,'\\')),(array)$flags[$uid]);
+        if(!array_key_exists($uid,$flags)){$missing[]=$uid;continue;}$values=array_map(static fn($flag)=>strtolower(ltrim((string)$flag,'\\')),(array)$flags[$uid]);
         $ref=['account'=>(int)$a['id'],'folder'=>$path,'validity'=>$validity,'uid'=>$uid];
-        $rows[]=$ref+['seen'=>$readMap!==null?!empty($readMap[$uid]):in_array('seen',$values,true),'answered'=>in_array('answered',$values,true),'flagged'=>in_array('flagged',$values,true),'work'=>em_pracovni_stav($db,$a,$ref)];
+        $rows[]=$ref+['seen'=>$readMap!==null?!empty($readMap[$uid]):in_array('seen',$values,true),'answered'=>in_array('answered',$values,true),'forwarded'=>in_array('$forwarded',$values,true),'flagged'=>in_array('flagged',$values,true),'work'=>em_pracovni_stav($db,$a,$ref)];
     }
-    return ['rows'=>$rows,'uidnext'=>(int)($status['uidnext']??0)];
+    return ['rows'=>$rows,'missing'=>$missing,'uidnext'=>(int)($status['uidnext']??0)];
 }
 
 /** Prehled cte jen jednu stranku nebo presne vybrane radky; datumovy index nesmi spustit drahe nacitani ostatnich udaju. */

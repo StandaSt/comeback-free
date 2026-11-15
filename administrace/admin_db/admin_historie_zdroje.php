@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 /* Účel: Popisuje existující zdroje historie a jejich význam; neukládá ani nekopíruje události.
- * Mzdové změny HR chrání stejně v doménové historii i ve společném auditu. */
+ * Veřejné info patří Provozu a jeho historii chrání právo 221.
+ * Mzdové změny HR chrání stejně v doménové historii i ve společném auditu.
+ * Historie zařízení zobrazuje i registrace, metody vstupu, e-maily a oddělené odběry aplikací. */
 
 /** Pevná definice sjednotí sloupce různých evidencí pro společné filtrování a řazení. */
 function cb_historie_zdroj(string $label, string $from, string $pk, string $time, string $actor, int $module, string $action, string $person = 'NULL', string $branch = 'NULL', string $day = 'NULL', string $where = '1=1'): array
@@ -79,13 +81,13 @@ function cb_historie_zdroje(mysqli $db, array $scope): array
         $sources['chyby']['result'] = '0';
         $sources['chyby']['module'] = "CASE LOWER(t.modul) WHEN 'hr' THEN 3 WHEN 'provoz' THEN 2 WHEN 'smeny' THEN 4 WHEN 'administrace' THEN 1 WHEN 'helpdesk' THEN 6 WHEN 'ukoly' THEN 5 ELSE 0 END";
     }
-    if (cb_historie_pravo(110)) {
+    if (cb_historie_pravo(221)) {
         $firms = implode(',', array_map('intval',$scope['firmy'])) ?: '0';
         // Stejně jako archiv sdělení nepovolí zprávu s příjemcem z cizí firmy.
         $allowed = "s.odeslano<=NOW() AND NOT EXISTS (SELECT 1 FROM admin_sdeleni_prijemce pr LEFT JOIN hr_person hp ON hp.id_user=pr.id_user WHERE pr.id_sdeleni=s.id_sdeleni AND (hp.id_firma IS NULL OR hp.id_firma NOT IN ({$firms})))";
-        $sources['sdeleni'] = cb_historie_zdroj('Sdělení správce', 'admin_sdeleni s', 's.id_sdeleni', 's.odeslano', 's.id_user_vytvoril', 1, 'Odesláno sdělení', 'NULL','NULL','NULL',$allowed);
+        $sources['sdeleni'] = cb_historie_zdroj('Veřejné info', 'admin_sdeleni s', 's.id_sdeleni', 's.odeslano', 's.id_user_vytvoril', 2, 'Odesláno sdělení', 'NULL','NULL','NULL',$allowed);
         foreach (['zobrazeno'=>'Zobrazeno sdělení','precteno'=>'Potvrzeno přečtení sdělení'] as $time=>$action) {
-            $sources['sdeleni_'.$time] = cb_historie_zdroj('Sdělení · '.$action,'admin_sdeleni_prijemce t JOIN admin_sdeleni s ON s.id_sdeleni=t.id_sdeleni','t.id_sdeleni_prijemce','t.'.$time,'t.id_user',1,$action,'NULL','NULL','NULL',$allowed);
+            $sources['sdeleni_'.$time] = cb_historie_zdroj('Sdělení · '.$action,'admin_sdeleni_prijemce t JOIN admin_sdeleni s ON s.id_sdeleni=t.id_sdeleni','t.id_sdeleni_prijemce','t.'.$time,'t.id_user',2,$action,'NULL','NULL','NULL',$allowed);
         }
     }
     if (cb_historie_pravo(600)) {
@@ -102,6 +104,14 @@ function cb_historie_zdroje(mysqli $db, array $scope): array
         $sources['helpdesk']['object']="'helpdesk'"; $sources['helpdesk']['object_id']='t.id_helpdesk';
     }
     if (cb_historie_pravo(106)) {
+        $sources['zarizeni']=cb_historie_zdroj('Registrace, přihlášení a oznámení','zarizeni_historie t','t.id','t.kdy',
+            'CASE WHEN t.puvodce_typ=1 THEN t.id_puvodce ELSE NULL END',0,'Událost zařízení',
+            'CASE WHEN t.user_typ=1 THEN (SELECT p.id_person FROM hr_person p WHERE p.id_user=t.id_user) ELSE NULL END');
+        $sources['zarizeni']['action']="CONCAT(t.udalost,': ',t.duvod)";
+        $sources['zarizeni']['object']="CONCAT(t.aplikace,':zarizeni')";
+        $sources['zarizeni']['object_id']='t.id_zarizeni';
+        $sources['zarizeni']['context']="JSON_OBJECT('aplikace',t.aplikace,'ucet',t.id_user,'typ_uctu',t.user_typ,'udalost',t.udalost,'duvod',t.duvod,'puvodni_stav',t.puvodni_stav,'novy_stav',t.novy_stav,'vazba',t.id_vazba)";
+        $sources['zarizeni']['result']="CASE WHEN t.udalost LIKE '%selhal%' OR t.udalost LIKE '%odmitnut%' THEN 0 ELSE 1 END";
         // Zadaný účet je pouze cílem pokusu. Nepřihlášeného původce nepřipisujeme majiteli účtu a heslo nikdy nečteme.
         $sources['bad_login']=cb_historie_zdroj('Neúspěšná přihlášení','user_bad_login t','t.id_bad_login','t.kdy','NULL',0,'Neúspěšný pokus o přihlášení',
             '(SELECT p.id_person FROM hr_person p JOIN user u ON u.id_user=p.id_user WHERE u.email=t.email LIMIT 1)');

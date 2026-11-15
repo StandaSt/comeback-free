@@ -1,5 +1,5 @@
 <?php
-// Souhrn tržeb podle kanálů za všechny povolené pobočky; chyby mají společný uživatelský výstup.
+// Souhrn tržeb podle kanálů; dvě malá tlačítka otevírají období a panel checkboxů poboček, výběr obnovuje jen tento blok.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/db/db_user_pobocka.php';
@@ -27,9 +27,29 @@ require_once __DIR__ . '/../../common/lib/obdobi_stranky.php';
         $conn = db();
         // Souhrn smí zahrnout jen povolené pobočky, i když uživatel nemá žádnou.
         $idUser = (int)($_SESSION['cb_user']['id_user'] ?? 0);
-        $allowedBranchIds = array_values(array_filter(array_map('intval', array_column(cb_db_user_pobocky($conn, $idUser), 'id_pob')), static fn(int $id): bool => $id > 0));
-        $branchFilterSql = $allowedBranchIds !== []
-            ? ' AND o.id_pob IN (' . implode(',', $allowedBranchIds) . ')'
+        $allowedBranches = array_column(cb_db_user_pobocky($conn, $idUser), null, 'id_pob');
+        $allowedBranchIds = array_map('intval', array_keys($allowedBranches));
+        // Přebraná práva používají MAIN zdrojové osoby; nabídka nikdy nerozšiřuje povolený rozsah.
+        $profile = cb_prebrani_prav_profil($idUser);
+        $mainIds = $profile !== null ? array_map('intval', array_column($profile['main_pobocky'] ?? [], 'id_pob'))
+            : cb_hr_main_ids($conn, $idUser);
+        $mainBranches = array_intersect_key($allowedBranches, array_flip($mainIds));
+        $branchMode = count($mainBranches) === 1 ? 'single' : 'multiple';
+        $choices = $mainBranches !== [] ? $mainBranches : $allowedBranches;
+        // Filtr žije jen v session a zvlášť pro zdroj práv. Změna období ani obnova ostatních bloků jej nemaže.
+        $filterKey = $idUser . ':' . (int)($profile['id_user_zdroj'] ?? $idUser);
+        if (isset($_POST['top_pobocky_present']) && isset($_SERVER['HTTP_X_COMEBACK_GN_BLOCK'])) {
+            cb_crf_vyzaduj();
+            $postedIds = is_array($_POST['top_pobocky'] ?? null) ? $_POST['top_pobocky'] : [];
+            $selected = array_values(array_intersect(array_map('intval', $postedIds), array_map('intval', array_keys($choices))));
+            $all = $branchMode === 'single' ? $postedIds === [] : !empty($_POST['top_pobocky_all']);
+            $_SESSION['provoz_top_pobocky'][$filterKey] = $all ? null : $selected;
+        }
+        $saved = $_SESSION['provoz_top_pobocky'][$filterKey] ?? null;
+        $selectedBranchIds = $saved === null ? null : array_values(array_intersect((array)$saved, array_keys($choices)));
+        $filteredBranchIds = $selectedBranchIds === null ? $allowedBranchIds : $selectedBranchIds;
+        $branchFilterSql = $filteredBranchIds !== []
+            ? ' AND o.id_pob IN (' . implode(',', array_map('intval', $filteredBranchIds)) . ')'
             : ' AND 1 = 0';
 
         $sql = "
@@ -88,6 +108,23 @@ require_once __DIR__ . '/../../common/lib/obdobi_stranky.php';
         <!-- Období patří vpravo k titulku tohoto souhrnu. -->
         <div class="provoz_top_report_head">
             <h2 class="blok_title">Top report</h2>
+            <?php // Ovládání patří jen tomuto souhrnu, nikoli celé pracovní ploše. ?>
+            <form class="provoz_top_branches" data-top-branches data-mode="<?= h($branchMode) ?>">
+                <input type="hidden" name="top_pobocky_present" value="1">
+                <?php // Všechny varianty mají stejný kompaktní panel; bez MAIN lze vybrat více povolených poboček. ?>
+                <details<?= !empty($_POST['top_panel_open']) ? ' open' : '' ?>><summary class="head_period_btn">Pobočky</summary>
+                    <div class="provoz_top_branches_panel">
+                        <?php if ($branchMode === 'single'): $mainBranch = reset($mainBranches); ?>
+                            <label><input type="checkbox" name="top_pobocky[]" value="<?= (int)$mainBranch['id_pob'] ?>"<?= $selectedBranchIds !== null && in_array((int)$mainBranch['id_pob'], $selectedBranchIds, true) ? ' checked' : '' ?>> Pouze <?= h($mainBranch['nazev']) ?></label>
+                        <?php else: ?>
+                            <label><input type="checkbox" name="top_pobocky_all" value="1"<?= $selectedBranchIds === null ? ' checked' : '' ?>> Vše</label>
+                            <?php foreach ($choices as $branch): ?>
+                                <label><input type="checkbox" name="top_pobocky[]" value="<?= (int)$branch['id_pob'] ?>"<?= $selectedBranchIds !== null && in_array((int)$branch['id_pob'], $selectedBranchIds, true) ? ' checked' : '' ?>> <?= h($branch['nazev']) ?></label>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                </details>
+            </form>
             <?php $cbPeriodScope = 'provoz.top_report'; require __DIR__ . '/../../common/includes/vyber_obdobi.php'; ?>
         </div>
         <p class="provoz_top_report_heading">Souhrn tržeb podle kanálů</p>

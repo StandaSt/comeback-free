@@ -12,8 +12,9 @@
   // Počet se zapisuje při spuštění nebo návratu po půlhodině bez obsluhy, nikoli při obnově seznamu zpráv.
   let instance='',lastInteraction=0,lastSaved=0,usagePending=false,usageBound=false;
   const makeInstance=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-  // Rozhoduje zařízení, nikoli šířka okna nebo samostatné spuštění; iPad může hlásit desktopový systém.
+  // Společné rozpoznání respektuje Fold s desktopovým UA i ruční volbu; malé okno PC samo není mobil.
   function usagePlatform(){
+    if(window.CB_ZARIZENI)return window.CB_ZARIZENI.info().typ;
     if(navigator.userAgentData?.mobile||/Android|iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))return 'mobil';
     return navigator.userAgent?'pc':'nezname';
   }

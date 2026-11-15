@@ -1,5 +1,5 @@
 <?php
-/* E-mail: autorizovane pozadavky, presuny bez tel a jedine konkretni hlaseni vcetne fatalni chyby a prubehu davky. */
+/* E-mail: autorizovane pozadavky a nepovinne predani spolecne zpravy do Ukolu; presuny zachovavaji vazbu zdroje. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('email');
@@ -159,6 +159,8 @@ try {
             if (in_array($action,['send_status','repair_sent'],true)) {
                 if($method!=='POST')throw new EmailChyba('Tato akce vyžaduje potvrzený požadavek.');
                 $out=$action==='send_status'?em_fronta_stav($a,(string)($d['token']??''),!empty($d['cancel_safe'])):em_oprav_odeslane($db,$a,$d);
+            } elseif ($action==='task_recipients') {
+                $out=['people'=>em_ukoly_prijemci($db,$a)];
             } elseif ($action==='recipients') {
                 if($contactSync) em_kontakty_obnov($db,$a,$password);
                 $out=['ready'=>$contactReady,'contacts'=>$contactReady?em_kontakty_hledej($db,(int)$a['id'],(string)($d['query']??'')):[]];
@@ -173,7 +175,7 @@ try {
                 if($action==='send' || $action==='draft'){$emailPhase='send_validation';em_odeslani_over_formular($d,$action==='draft');}
                 if($action==='move')$moveProgress['requested']=min(50,count(is_array($d['messages']??null)?$d['messages']:[$d]));
                 $emailPhase='imap_connect';$client=em_imap($a,$password);
-                $writes=['read','move','delete','flag','folder_create','folder_rename','folder_delete','claim','release','done','renew','send','draft','repair_sent'];
+                $writes=['task_assign','read','move','delete','flag','folder_create','folder_rename','folder_delete','claim','release','done','renew','send','draft','repair_sent'];
                 if (in_array($action,$writes,true) && $method!=='POST') throw new EmailChyba('Tato akce vyžaduje potvrzený požadavek.');
                 if (in_array($action,$writes,true) && !in_array($action,['send','draft'],true)) {
                     // Zmenu stavu nebo presun nelze provest mezi posledni kontrolou odpovedi a SMTP prenosem.
@@ -181,8 +183,11 @@ try {
                     if ((int)$s->get_result()->fetch_assoc()['n']!==1) throw new EmailChyba('Ve schránce právě probíhá odesílání. Vyčkejte a akci opakujte.');
                     $mutationLock=$key;
                 }
-                if ($action==='row_status') {
-                    $out=em_stavy_viditelnych($db,$client,$a,$d);
+                if ($action==='task_assign') {
+                    if($method!=='POST')throw new EmailChyba('Předání vyžaduje POST.');
+                    $id=em_ukoly_predat($db,$a,$d,$client);$out=['id'=>$id,'work'=>em_pracovni_stav($db,$a,$d)];
+                } elseif ($action==='row_status') {
+                    $out=em_stavy_viditelnych($db,$client,$a,$d,$emailPhase);
                 } elseif ($action==='folders') {
                     $emailPhase='folders_list';$folders=[];
                     foreach ($client->getFolders(false) as $f) {
@@ -271,12 +276,15 @@ try {
                             if ($target->path===$ref['folder']) {$moveProgress['completed']++;continue;}
                             $emailPhase='move_prepare';
                             $work=em_pracovni_stav($db,$a,$ref);
-                            if ($work['stav']==='resi' && !empty($work['zamceno']) && (int)$work['resitel']!==(int)$_SESSION['cb_user']['id_user']) throw new EmailChyba('Zprávu právě vyřizuje jiný uživatel. Přesun nyní není možný.');
+                            if ($work['stav']==='resi' && !empty($work['zamceno']) && (int)$work['resitel']!==(int)$_SESSION['cb_user']['id_user']) throw new EmailValidace('Zprávu právě vyřizuje jiný uživatel. Přesun nyní není možný.','message_locked');
                             $messageId=trim((string)$m->message_id);
                             $transfer=(int)$work['verze']>0 || $a['typ']!=='osobni';
                             $caps=$a['typ']!=='osobni'?array_map('strtoupper',(array)$client->getConnection()->getCapabilities()->validatedData()):[];
                             $uidMove=(in_array('MOVE',$caps,true) && in_array('UIDPLUS',$caps,true)) || in_array('IMAP4REV2',$caps,true);
-                            if ($transfer && !$uidMove && ($messageId==='' || $target->query()->whereMessageId($messageId)->whereUndeleted()->count()>0)) throw new EmailChyba('Nelze bezpečně přenést stav zprávy. Zprávu ponechte v původní složce.');
+                            if ($transfer && !$uidMove) {
+                                $emailPhase='move_identity_before';
+                                if(em_message_id_uid($client,$target->path,$messageId))throw new EmailValidace('V cílové složce již existuje zpráva se stejným identifikátorem. Pracovní stav nelze bezpečně přiřadit; zpráva zůstala v původní složce.','message_identity_duplicate');
+                            }
                             if ($a['typ']!=='osobni') {
                                 $baseline=em_precteni_zaklad($db,$a,em_slozka($client,(string)$ref['folder']),(int)$ref['validity']);
                                 em_precteni_zaklad($db,$a,$target,(int)$target->examine()['uidvalidity']);
@@ -288,15 +296,18 @@ try {
                             $emailPhase='move_state';
                             if ($transfer) {
                                 if (!$uidMove) {
-                                    $found=$target->query()->whereMessageId($messageId)->whereUndeleted()->fetchBody(false)->get();
-                                    if ($found->count()!==1) throw new EmailChyba('Zpráva byla přesunuta, ale stav vyřízení se nepodařilo jednoznačně přenést. Obnovte složku.');
-                                    $moved=['validity'=>(int)$target->examine()['uidvalidity'],'uid'=>(int)$found->first()->uid];
+                                    $emailPhase='move_identity_after';
+                                    $found=em_message_id_uid($client,$target->path,$messageId);
+                                    if (count($found)!==1) throw new EmailChyba('Zpráva byla přesunuta, ale stav vyřízení se nepodařilo jednoznačně přenést. Obnovte složku.');
+                                    $moved=['validity'=>(int)$target->examine()['uidvalidity'],'uid'=>$found[0]];
                                 }
+                                $emailPhase='move_state';
                                 $newHash=hash('sha256',$target->path); $newValidity=$moved['validity']; $newUid=$moved['uid'];
                                 [$oldId,$oldHash,$oldValidity,$oldUid]=em_ref($a,$ref);
                                 if ($a['typ']!=='osobni') em_precteni_presun($db,$a,$ref,['folder'=>$target->path,'validity'=>$newValidity,'uid'=>$newUid],!empty($baseline[$oldUid]));
                                 $q=$db->prepare('UPDATE email_stav SET slozka_hash=?,slozka=?,uidvalidity=?,uid=? WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?');
                                 $q->bind_param('ssiiisii',$newHash,$target->path,$newValidity,$newUid,$oldId,$oldHash,$oldValidity,$oldUid); $q->execute();
+                                em_ukoly_presun($db,$a,$ref,['folder'=>$target->path,'validity'=>$newValidity,'uid'=>$newUid]);
                             }
                             $moveProgress['completed']++;$moveProgress['uncertain']=false;
                             // Dalsi zprava nema drzet objekt predchozi zpravy ani jeji odpovedi v pameti.
@@ -322,6 +333,7 @@ try {
                         $oldFolder=em_slozka($client,$path); $delimiter=$oldFolder->delimiter;
                         $oldFolder->rename($name,false);
                         em_precteni_prejmenovat($db,(int)$a['id'],$path,$name,$delimiter);
+                        em_ukoly_prejmenovat($db,$a,$path,$name,$delimiter);
                         // Prejmenovani slozky nebo jejiho predka zachovava vazbu pracovnich stavu na presnou novou cestu.
                         $s=$db->prepare('SELECT * FROM email_stav WHERE ucet=?'); $s->bind_param('i',$a['id']); $s->execute();
                         foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $work) {
@@ -356,6 +368,13 @@ try {
     $response=json_encode(['ok'=>true]+$out,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR);
     cb_diag_response(strlen($response)); echo $response;
 } catch (Throwable $e) {
+    // Zprava muze zmizet take behem nacitani tela; bezne zmizeni nehlasime jako poruchu MIME.
+    if($action==='message' && $emailPhase==='message_body' && $client && !($e instanceof EmailValidace)){
+        try {if(!array_key_exists((int)($d['uid']??0),em_priznaky_uid($client,[(int)($d['uid']??0)])))$e=em_zprava_nedostupna();}
+        catch(Throwable){/* Pri poruse spojeni zachovame puvodni technickou pricinu. */}
+    }
+    // Bezna namitka pracovnich pravidel neni technicka chyba e-mailu.
+    if($e instanceof DomainException)$e=new EmailValidace($e->getMessage(),'task_validation');
     if (!headers_sent() && http_response_code()<400) http_response_code($e instanceof EmailValidace?422:($e instanceof EmailChyba?400:502));
     cb_diag_response();
     // Logujeme bezpecna metadata i pri stahovani; protokolovy text a argumenty mohou obsahovat heslo nebo MIME.

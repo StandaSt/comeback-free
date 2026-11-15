@@ -1,4 +1,7 @@
-/* Co-Link: kompaktni editor s odeslanim a osobni pripominkou; vlastni tridy oddeluji ramecek najeti mysi od vyplne zapnuteho formatovani. */
+/* Co-Link: responzivní editor s horním úchytem výšky, vloženými obrázky a rozlišením aktivního formátování. */
+/* Náhled zachovává přirozenou velikost do 600 × 400 px; větší obrázky úměrně zmenší a na úzké obrazovce nepřeteče mimo zprávu. */
+.co-inline-image{display:inline-block;max-width:min(100%,600px);max-height:400px;width:auto;height:auto;object-fit:contain;vertical-align:middle;background:#fff;}
+.rich-input [data-co-uploading]{opacity:.65;}
 .rich-editor{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--is-control,#f6f8f7);color:var(--ink);min-width:0;}
 .editor-toolbar,.editor-footer{display:flex;align-items:center;gap:3px;padding:2px 4px;flex-wrap:wrap;}
 .editor-toolbar{border-bottom:1px solid var(--line);}
@@ -8,8 +11,13 @@
 .editor-tool[data-command="bold"]{font-weight:bold;}.editor-tool[data-command="italic"]{font-style:italic;}.editor-tool[data-command="underline"]{text-decoration:underline;}
 .editor-color{width:auto;max-width:150px;min-height:28px;padding:2px 6px;font-size:12px;background:transparent;color:var(--ink);border:0;}
 .rich-input{min-height:36px;max-height:170px;overflow-y:auto;padding:6px 8px;font-size:14px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;}
-/* Hlavni rozepsana zprava ma misto pro dva radky; uzivatel muze vysku zvetsit uchopenim praveho dolniho rohu. */
-#message-text.rich-input{min-height:60px;max-height:min(520px,55dvh);resize:vertical;}
+/* Hlavní pole se zvětšuje horním úchytem; spodní nativní táhlo už nepřekáží vedle odesílání. */
+#message-text.rich-input{min-height:60px;max-height:min(520px,55dvh);resize:none;}
+.editor-resizable>.editor-toolbar{padding-right:46px;min-height:32px;}
+.editor-resize{position:absolute;top:2px;right:4px;width:38px;min-width:38px;height:28px;min-height:28px;padding:0;border:1px solid var(--line);border-radius:5px;background:var(--is-soft,#e5eee8);color:var(--ink);font-size:23px;line-height:1;cursor:ns-resize;touch-action:none;user-select:none;}
+.editor-resize:focus-visible{outline:2px solid var(--ink);outline-offset:1px;}
+.editor-resizing,.editor-resizing *{cursor:ns-resize!important;user-select:none;}
+@media(pointer:coarse){.editor-resizable>.editor-toolbar{min-height:44px;padding-right:52px;}.editor-resize{width:44px;min-width:44px;height:40px;min-height:40px;}}
 .rich-input:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none;}
 .rich-input:focus-visible{outline:2px solid #8dbca0;outline-offset:-2px;border-radius:5px;}
 .editor-footer .send{margin-left:auto;width:30px;height:30px;min-width:30px;min-height:30px;font-size:20px;}
@@ -26,18 +34,11 @@
 #panel-content>.rich-editor{margin-bottom:12px;}
 /* V dialogu je prehled soucasti toku, aby jej neorizl horni okraj modalniho okna. */
 #panel-content .emoji-picker{position:static;width:auto;max-width:none;max-height:min(360px,45dvh);margin:4px;}
-@media(max-width:700px) and (pointer:coarse){.editor-tool,.editor-footer #attach,.editor-footer .send{width:44px;height:44px;min-height:44px;}.editor-color{min-height:44px;max-width:100px;}.rich-input{font-size:16px;}.emoji-grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr));}.emoji-grid button{height:44px;min-height:44px;}.emoji-picker{bottom:52px;}}
+@media(pointer:coarse) {:where(html.co-mobile) .editor-tool,:where(html.co-mobile) .editor-footer #attach,:where(html.co-mobile) .editor-footer .send {width:44px;height:44px;min-height:44px;}:where(html.co-mobile) .editor-color {min-height:44px;max-width:100px;}:where(html.co-mobile) .rich-input {font-size:16px;}:where(html.co-mobile) .emoji-grid {grid-template-columns:repeat(auto-fill,minmax(44px,1fr));}:where(html.co-mobile) .emoji-grid button {height:44px;min-height:44px;}:where(html.co-mobile) .emoji-picker {bottom:52px;}}
 
-/* Dvojice odesílacích tlačítek drží vpravo; na telefonu text nahradí přístupně popsané symboly. */
+/* Odesílací tlačítka drží vpravo; na telefonu text nahradí přístupně popsané symboly. */
 .editor-footer .send-actions{margin-left:auto;display:flex;gap:5px;flex-shrink:0;}
 .editor-footer .send-actions .send{margin-left:0;width:auto;min-width:90px;padding:0 12px;font-size:14px;}
 .editor-footer .send-actions .send-reminder{min-width:0;background:#fff1c2;border-color:#c7a64c;color:#624700;}
 .send-symbol{display:none;}
-@media(max-width:700px){
- .editor-footer{flex-wrap:nowrap;gap:2px;padding:2px;}
- .editor-footer .editor-tool,.editor-footer #attach{width:36px;min-width:36px;flex-shrink:0;}
- .editor-footer .send-actions{gap:4px;}
- .editor-footer .send-actions #send-message{width:48px;min-width:48px;height:44px;padding:0;}
- .editor-footer .send-actions #send-reminder{width:44px;min-width:44px;height:44px;padding:0;}
- .send-label{display:none;}.send-symbol{display:inline;font-size:22px;}.send-symbol sup{font-size:13px;}
-}
+:where(html.co-mobile) .editor-footer {flex-wrap:nowrap;gap:2px;padding:2px;}:where(html.co-mobile) .editor-footer .editor-tool,:where(html.co-mobile) .editor-footer #attach {width:36px;min-width:36px;flex-shrink:0;}:where(html.co-mobile) .editor-footer .send-actions {gap:4px;}:where(html.co-mobile) .editor-footer .send-actions #send-message {width:48px;min-width:48px;height:44px;padding:0;}:where(html.co-mobile) .editor-footer .send-actions #send-reminder,:where(html.co-mobile) .editor-footer .send-actions #send-task {width:44px;min-width:44px;height:44px;padding:0;}:where(html.co-mobile) .send-label {display:none;}:where(html.co-mobile) .send-symbol {display:inline;font-size:22px;}:where(html.co-mobile) .send-symbol sup {font-size:13px;}

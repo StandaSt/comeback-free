@@ -1,5 +1,5 @@
 <?php
-/* E-mail: povinny predmet, potvrzeni prazdneho tela, presne faze SMTP a samostatne doplneni Odeslanych; koncepty a prilohy zachovavaji HR limity. */
+/* E-mail: validace odesilani, samostatne doplneni Odeslanych a trvale priznaky odpovedi nebo preposlani po potvrzenem odeslani. */
 declare(strict_types=1);
 require_once __DIR__.'/data.php';
 require_once __DIR__.'/fronta_odeslani.php';
@@ -75,7 +75,7 @@ function em_vybrane_prilohy(array $parts, array $selected, bool $quote, bool $al
     return array_values(array_filter($parts,static fn($p)=>$p['cid']!==''?$quote:($all && in_array($p['part'],$selected,true))));
 }
 
-/** Samostatny pokus smi opakovat pouze IMAP APPEND; stabilni Message-ID zabrani druhe kopii po ztrate odpovedi. */
+/** Opakuje jen ulozeni kopie a potvrzene priznaky zdroje; stabilni Message-ID zabrani druhe kopii a SMTP se neopakuje. */
 function em_oprav_odeslane(mysqli $db, array $a, array $d): array
 {
     $token=(string)($d['token']??'');em_fronta_cesta($a,$token);
@@ -107,10 +107,17 @@ function em_oprav_odeslane(mysqli $db, array $a, array $d): array
                 $source=em_zprava($client,$ref,false);
                 if(($row['kind']??'')==='draft_edit' && $source->getFolderPath()===(em_config()['folders']['drafts']??''))$source->delete(false);
                 if(in_array($row['kind']??'',['reply','reply_all'],true))$source->setFlag('Answered');
+                // Preposlani je IMAP keyword, nikoli systemovy priznak s lomitkem jako Answered.
+                if(($row['kind']??'')==='forward'){
+                    $client->openFolder((string)$ref['folder']);
+                    $client->getConnection()->store(['$Forwarded'],(int)$ref['uid'],null,'+',true,Webklex\PHPIMAP\IMAP::ST_UID)->validate();
+                }
                 if($a['typ']!=='osobni'){
                     [$id,$hash,$v,$uid]=em_ref($a,$ref);
-                    $s=$db->prepare('UPDATE email_stav SET stav="odpovezeno",zamek_do=NULL,verze=verze+1,zmeneno=NOW() WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?');
-                    $s->bind_param('isii',$id,$hash,$v,$uid);$s->execute();
+                    // Preposlani neni odpoved ani vyslovne vyrizeni; po odeslani uvolni jen vlastni prevzeti.
+                    $next=($row['kind']??'')==='forward'?'nove':'odpovezeno';
+                    $s=$db->prepare('UPDATE email_stav SET stav=?,resitel=IF(?="nove",NULL,resitel),zamek_do=NULL,verze=verze+1,zmeneno=NOW() WHERE ucet=? AND slozka_hash=? AND uidvalidity=? AND uid=?');
+                    $s->bind_param('ssisii',$next,$next,$id,$hash,$v,$uid);$s->execute();
                 }
             }
             em_audit($db,(int)$a['id'],'odeslani',$row['message_id']);

@@ -1,4 +1,4 @@
-/* Sdilene barvy, typografie, ovladaci prvky, avatary a pomocne tridy Co-Linku. */
+/* Sdilene barvy, typografie, ovladaci prvky, bezna i chybova upozorneni, avatary a pomocne tridy Co-Linku. */
 
 /* Obecny hover tlacitek nezahrnuje editor-tool; editor ridi sve stavy vlastnimi tridami v editor.css. */
 /* Stejne rozmery avataru zachovaji hustotu zprav i pri pouziti fotografie. */
@@ -166,6 +166,9 @@ h1,h2,p {
   box-shadow:0 6px 30px #123d4533;
   font-size:14px
 }
+
+/* Chyba pouziva stejnou bublinu jako ostatni zpravy, pouze s vyraznou cervenou barvou. */
+.notice.is-error { background:#b42318; }
 
 .avatar {
   width:34px;

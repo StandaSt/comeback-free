@@ -14,9 +14,10 @@ require_once __DIR__ . '/../../common/db/db_cis_slot.php';
 
 /*
  * Read-only souhrn uzavrenych dennich reportu pro jednu pobocku.
- * Pobocku prebera z otevreneho Denniho reportu, obdobi je pri prvnim vstupu
+ * Pobocku prebera pouze z aktualniho vyberu Denniho reportu, nikoli ze session; obdobi je pri prvnim vstupu
  * posledni uzavreny tyden; mistni panel vybira cele uzavrene provozni dny.
  * Neotevřené pobočky nezobrazuje a souhrn začíná nejdříve první objednávkou.
+ * Chybějící výběr pobočky vrací jako běžnou informaci uživateli bez hlášení chyby.
  */
 
 const CB_KONTROLA_REPORTU_PRAVO = 212;
@@ -994,15 +995,14 @@ function cb_kontrola_reportu_data(
     }
 
     $userId = cb_kontrola_reportu_user_id();
+    // Bez vybrané pobočky není co kontrolovat; nejde o technickou chybu IS.
     if ($requestedBranchId <= 0) {
-        $requestedBranchId = (int)($_SESSION['cb_kontrola_reportu_id_pob'] ?? 0);
+        throw new CbUserVisibleException('Nemáte vybranou pobočku. Nejprve ji vyberte v Denním reportu, abych věděl, co chcete kontrolovat.');
     }
     $branch = cb_kontrola_reportu_branch($conn, $userId, $requestedBranchId);
     if (!is_array($branch)) {
         throw new RuntimeException('Pobočka pro Kontrolu není dostupná. Vraťte se do Denního reportu a vyberte pobočku.');
     }
-    $_SESSION['cb_kontrola_reportu_id_pob'] = (int)$branch['id'];
-
     $period = cb_kontrola_reportu_period();
     $branchStart=cb_pobocka_provoz_report_starts($conn)[(int)$branch['id']] ?? '';
     if ($branchStart==='' || $period['to']<$branchStart) throw new CbUserVisibleException('Pobočka ve zvoleném období ještě nebyla otevřena.');

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Plánovač zveřejňuje verzovaný rozpis a jeho schválení; šablonu nabízí v záhlaví a odděluje volbu půlhodin od zapisovacích nastavení. Čtecí náhled týdne používá tutéž načtenou verzi a oprávnění. Popisky osob přebírá z datové vrstvy. */
+/* Účel: Plánovač nabízí čtvrthodinové časy, načítá kandidáty hromadně a zveřejňuje rozpis až po potvrzení v náhledu. Zámek vlastní osoba napříč prohlížeči a uvolňuje jej výslovným ukončením. Popisky a rozsah MAIN přebírá z datové vrstvy. */
 require_once __DIR__.'/../sm_lib/sm_nahled_tydne.php';
 $smPlanBranchId = (int)($_GET['id_pob'] ?? array_key_first($smPlanBranches) ?? 0);
 $smPlanWeekIndex = max(0,min(count($smPlanWeeks)-1,(int)($_GET['week'] ?? 1)));
@@ -12,6 +12,8 @@ $smPlanSchemaReady=cb_smeny_planovani_schema($smDb);
 // Obě nastavení patří pobočce a týdnu, nikoli účtu nebo přihlášené relaci.
 $smPlanAnytime = !empty($smPlan['planovat_kdykoliv']);
 $smPlanAllBranches = !empty($smPlan['bez_ohledu_na_pobocku']);
+// Nazev oblasti odpovida planovane pobocce a tydnu, nikoli dnesnimu zarazeni planovace.
+$smPlanAreaLabel = $smPlanBranch ? cb_smeny_planovani_oblast_popisek($smDb,$smPlanBranchId,$smPlanWeek['start_day']) : null;
 $smPlanCanStart = $smPlanAnytime || $smPlanNow >= $smPlanWeek['deadline'];
 $smPlanTemplates = $smPlanBranch ? cb_smeny_sablony_seznam($smDb,[$smPlanBranchId=>$smPlanBranch]) : [];
 $smPlanPerson = cb_smeny_sablony_id_person($smDb);
@@ -26,15 +28,13 @@ $smPlanCandidates = [];
 $smPlanBusy = [];
 $smPlanHours = $smPlan !== null ? cb_smeny_planovani_tydenni_hodiny($smDb,$smPlan) : [];
 if ($smPlan !== null && $smPlanCanEdit && $smPlan['stav'] === 'rozpracovany') {
-    foreach ($smPlanWeek['days'] as $day) foreach (cb_smeny_sablony_pozice($smPlanBranch) as $idSlot=>$label) {
-        $smPlanCandidates[$day['date'].':'.$idSlot] = cb_smeny_planovani_kandidati($smDb,$smPlan,$day['date'],(int)$idSlot);
-    }
+    $smPlanCandidates=cb_smeny_planovani_kandidati_tyden($smDb,$smPlan,array_column($smPlanWeek['days'],'date'),array_keys(cb_smeny_sablony_pozice($smPlanBranch)));
     // Obsazení pro všechny pozice se načte najednou; prohlížeč je filtruje při změně Od–Do.
     $candidateIds = [];
     foreach ($smPlanCandidates as $candidates) foreach ($candidates as $candidate) $candidateIds[] = $candidate['id_person'];
     $smPlanBusy = cb_smeny_planovani_obsazene_intervaly($smDb,$smPlan,$candidateIds);
 }
-// Každý formulář váže akci na konkrétní týden, relaci a načtenou verzi rozpisu.
+// CSRF chrání relaci; token zámku chrání aktuální získání zámku společné všem relacím vlastníka.
 $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlanWeek,$smPlan,$smPlanOwnLock,$smPlanLock): void {
     $fields = ['cb_crf'=>cb_crf_token(),'id_pob'=>$smPlanBranchId,'week'=>$smPlanWeekIndex,'den_index'=>max(0,min(6,(int)($_GET['den_index'] ?? 0))),'tyden_od'=>$smPlanWeek['start_day'],
         'zamek_token'=>$smPlanOwnLock ? $smPlanLock['token'] : '', 'id_smeny_rozpis'=>$smPlan['id_smeny_rozpis'] ?? 0,
@@ -49,7 +49,11 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
   <?php if($smPlanOwnLock): ?><form method="post" action="<?= h($smPlanUrl) ?>" data-smeny-lock-form hidden><?php $smPlanFields(); ?></form><?php endif; ?>
   <div class="smeny_planning_controls">
   <header class="pp_header"><h1>Plánování směn</h1>
-    <?php if(!$smPlanOwnLock && $smPlanLock===null && $smPlanSchemaReady && $smPlanBranch && $smPlanCanStart && (cb_smeny_planovani_edituje() || cb_smeny_planovani_publikuje())): ?>
+    <?php // Ukončení platí pro člověka ve všech kartách; pouhé zavření jedné karty jej nenahrazuje. ?>
+    <?php if($smPlanOwnLock && cb_smeny_planovani_edituje()): ?>
+      <form method="post" action="<?= h($smPlanUrl) ?>"><?php $smPlanFields(); ?><button name="action" value="smeny_plan_uvolnit" class="smeny_secondary_button">Ukončit plánování</button></form>
+    <?php endif; ?>
+    <?php if(($smPlanLock===null || ($smPlanOwnLock && $smPlan!==null && $smPlan['stav']!=='rozpracovany')) && $smPlanSchemaReady && $smPlanBranch && $smPlanCanStart && (cb_smeny_planovani_edituje() || cb_smeny_planovani_publikuje())): ?>
       <form method="post" action="<?= h($smPlanUrl) ?>"><?php $smPlanFields(); ?><button name="action" value="smeny_plan_zamek" class="smeny_primary_button">Plánovat zvolený týden</button></form>
     <?php endif; ?>
     <?php if ($smPlan!==null): ?>
@@ -80,13 +84,13 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
     <input type="hidden" name="action" value="smeny_plan_nastaveni">
     <fieldset<?= !$smPlanSchemaReady || !cb_smeny_planovani_edituje() || ($smPlanLock!==null && !$smPlanOwnLock) ? ' disabled':'' ?>>
       <label><input type="checkbox" name="planovat_kdykoliv" value="1"<?= $smPlanAnytime?' checked':'' ?> onchange="this.form.requestSubmit()"> Plánovat kdykoliv</label>
-      <label><input type="checkbox" name="bez_ohledu_na_pobocku" value="1"<?= $smPlanAllBranches?' checked':'' ?> onchange="this.form.requestSubmit()"> Bez ohledu na oblast</label>
+      <label><input type="checkbox" name="bez_ohledu_na_pobocku" value="1"<?= $smPlanAllBranches?' checked':'' ?><?= $smPlanAreaLabel===null?' disabled':'' ?> onchange="this.form.requestSubmit()"> <?= h($smPlanAreaLabel ?? 'Pobočka nemá přiřazenou oblast') ?></label>
     </fieldset>
   </form>
   <?php endif; ?>
   <?php // Půlhodiny jsou jen volbou zobrazení a patří vedle nastavení, mimo jejich zapisovací formulář. ?>
   <?php if($smPlan!==null && (($smPlanCanEdit && $smPlan['stav']==='rozpracovany') || $smStyl===1)): ?>
-    <label class="smeny_template_resolution" data-smeny-planning-resolution><input type="checkbox" data-smeny-half-hours> po 30 min.</label>
+    <label class="smeny_template_resolution" data-smeny-planning-resolution><input type="checkbox" data-smeny-half-hours> po 15 min.</label>
   <?php endif; ?>
   <?php if(!$smPlanOwnLock && $smPlanLock!==null): ?><div class="smeny_planning_lock">
     <p>Plánování směn je nyní používáno uživatelem <?= h($smPlanLock['jmeno']) ?>.</p>
@@ -137,7 +141,7 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
                       <form method="post" action="<?= h($smPlanUrl) ?>" class="smeny_shift_edit"><?php $smPlanFields(); ?>
                         <input type="hidden" name="id_smeny_smena" value="<?= (int)$assigned['id_smeny_smena'] ?>"><input type="hidden" name="id_person" value="<?= (int)$assigned['id_person'] ?>"><input type="hidden" name="datum" value="<?= h($day['date']) ?>"><input type="hidden" name="id_slot" value="<?= (int)$idSlot ?>">
                         <input type="hidden" name="klic_slotu" value="<?= h($columnKey) ?>">
-                        <label>Od<input type="time" name="cas_od" step="1800" value="<?= h($assigned['cas_od']) ?>" required></label>
+                        <label>Od<input type="time" name="cas_od" step="900" value="<?= h($assigned['cas_od']) ?>" required></label>
                         <label>Do<input type="time" name="cas_do" step="60" value="<?= h($assigned['cas_do']) ?>" required></label>
                         <button name="action" value="smeny_plan_zmenit" class="smeny_primary_button">Uložit čas</button>
                         <button name="action" value="smeny_plan_odebrat" class="smeny_secondary_button">Odebrat směnu</button>
@@ -159,7 +163,7 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
           <aside class="smeny_planner_people" data-smeny-people hidden>
             <header><strong data-smeny-selection-title>Vyberte zaměstnance</strong><button type="button" data-smeny-cancel aria-label="Zrušit výběr">×</button></header>
             <div class="smeny_classic_assignment" data-smeny-choice hidden>
-              <label>Od<input type="time" step="1800" data-smeny-choice-from required></label>
+              <label>Od<input type="time" step="900" data-smeny-choice-from required></label>
               <label>Do<input type="time" step="60" data-smeny-choice-to required></label>
             </div>
             <div data-smeny-people-list></div>
@@ -177,13 +181,9 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
       <?php endif; ?>
       <div class="smeny_planning_actions">
       <button type="button" class="smeny_secondary_button" data-smeny-preview-open aria-haspopup="dialog" aria-controls="smeny-nahled-<?= (int)$smPlan['id_smeny_rozpis'] ?>">Náhled týdne</button>
-      <?php if($smPlanCanEdit || $smPlanCanPublish): ?><form method="post" action="<?= h($smPlanUrl) ?>" class="smeny_planning_actions"><?php $smPlanFields(); ?>
-        <?php if($smPlanCanEdit): ?>
-          <?php if($smPlan['stav']==='rozpracovany'): ?><button name="action" value="smeny_plan_pripraven" class="smeny_primary_button"<?= !$smPlanCanPublish?' disabled':'' ?>><?= $smPlan['zverejnena_verze']===null?'Týden je připravený ke zveřejnění':'Zveřejnit změny' ?></button>
-          <?php else: ?><button name="action" value="smeny_plan_upravit" class="smeny_secondary_button"><?= $smPlan['zverejnena_verze']!==null?'Upravit pracovní kopii':'Ještě to upravím' ?></button><?php endif; ?>
-        <?php endif; ?>
-        <?php if($smPlan['stav']==='pripraveny' && $smPlanCanPublish): ?><button name="action" value="smeny_plan_zverejnit" class="smeny_primary_button"><?= $smPlan['zverejnena_verze']===null?'Zveřejnit směny':'Zveřejnit změny' ?></button><?php endif; ?>
-      </form><?php endif; ?>
+      <?php if($smPlanCanPublish && $smPlan['pracovni_verze']!==null): ?>
+        <button type="button" class="smeny_primary_button" data-smeny-preview-open data-smeny-preview-publish aria-haspopup="dialog" aria-controls="smeny-nahled-<?= (int)$smPlan['id_smeny_rozpis'] ?>">Zveřejnit směny</button>
+      <?php endif; ?>
       </div>
       <?php
       // Bez dalšího načítání a bez editačního zámku: přístup i verzi už ověřila tato stránka.

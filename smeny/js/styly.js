@@ -1,4 +1,4 @@
-/* Účel: Skládá plánovač s čitelnou mobilní mřížkou a samostatnou navigací dne nezávislou na umístění půlhodin; obnovuje popisky stavů denního přehledu po filtrování. Časový tooltip sleduje kurzor a interval zůstává i v detailu. */
+/* Účel: Skládá plánovač s čitelnou mobilní mřížkou po hodinách nebo čtvrthodinách a samostatnou navigací dne; obnovuje popisky stavů denního přehledu po filtrování. Časový tooltip sleduje kurzor a interval zůstává i v detailu. */
 (function () {
   'use strict';
   var dayViews = [];
@@ -95,7 +95,7 @@
   // Jedna mřížka slouží plánu i náhledu šablony; vodorovný posuv patří jen její vnitřní ploše.
   function grid(columns, end, editable, open, removable, halfHours, adaptHeight) {
     // Šablona dostane výslednou výšku až po vložení do stránky; poměr osy a podbarvení je společný.
-    var step = halfHours ? 30 : 60;
+    var step = halfHours ? 15 : 60;
     var rowHeight = removable ? 22 : 32;
     var geometry=[];
     // Uložená geometrie dovolí přepočet celé osy bez opětovného vytvoření časových vstupů.

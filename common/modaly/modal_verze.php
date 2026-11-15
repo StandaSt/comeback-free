@@ -1,9 +1,9 @@
 <?php
-/* Účel: Překryv změn IS nad PP s pevnou hlavičkou a samostatně posouvaným obsahem. */
+/* Účel: Překryv novinek nad PP; poskytuje společný vstup a CRF pro správu jednotlivých řádků. */
 declare(strict_types=1);
 if (empty($_SESSION['login_ok'])) return;
 ?>
-<dialog id="cb-verze-dialog" class="cb_verze_dialog" aria-labelledby="cb-verze-title" data-verze-url="<?= h(cb_root_url('index.php?cb_verze=seznam')) ?>">
+<dialog id="cb-verze-dialog" class="cb_verze_dialog" aria-labelledby="cb-verze-title" data-verze-url="<?= h(cb_root_url('index.php?cb_verze=seznam')) ?>" data-verze-crf="<?= h(cb_crf_token()) ?>">
     <div class="cb_verze_head">
         <h2 id="cb-verze-title">Verze a novinky</h2>
         <button type="button" class="cb_verze_close" data-cb-verze-close aria-label="Zavřít přehled verzí" autofocus>×</button>

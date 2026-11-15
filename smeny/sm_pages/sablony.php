@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Účel souboru: Zobrazí souhrny a editor šablon s přímou úpravou časů; volitelné HR sloty přidává jen do zvoleného dne. */
+/* Účel souboru: Zobrazí souhrny a editor šablon s čtvrthodinovou úpravou časů; volitelné HR sloty přidává jen do zvoleného dne. */
 
 $smTemplateFlash = cb_smeny_sablony_flash_nacist();
 $smTemplates = cb_smeny_sablony_seznam($smDb, $smTemplateBranches);
@@ -89,7 +89,7 @@ $smDurationText = static function (int $minutes): string {
 
             <div class="smeny_template_toolbar">
                 <label class="smeny_template_name"><span>Název šablony</span><input type="text" name="nazev" maxlength="120" value="<?= h((string)$smTemplate['nazev']) ?>" required></label>
-                <label class="smeny_template_resolution"><input type="checkbox" data-smeny-half-hours> po 30 min.</label>
+                <label class="smeny_template_resolution"><input type="checkbox" data-smeny-half-hours> po 15 min.</label>
             </div>
 
             <div class="smeny_template_week">
@@ -119,7 +119,7 @@ $smDurationText = static function (int $minutes): string {
                                             <div class="smeny_template_slot" data-smeny-template-slot>
                                                 <input type="hidden" name="blocks[<?= $smDay ?>][<?= $smBlockIndex ?>][id]" value="<?= (int)$smBlock['id_smeny_sablona_blok'] ?>" data-smeny-field="id">
                                                 <input type="hidden" name="blocks[<?= $smDay ?>][<?= $smBlockIndex ?>][id_slot]" value="<?= $smPositionId ?>" data-smeny-field="id_slot">
-                                                <input type="time" step="60" required name="blocks[<?= $smDay ?>][<?= $smBlockIndex ?>][cas_od]" value="<?= h((string)$smBlock['cas_od']) ?>" aria-label="Začátek slotu <?= h($smPositionName) ?>" data-smeny-field="cas_od">
+                                                <input type="time" step="900" required name="blocks[<?= $smDay ?>][<?= $smBlockIndex ?>][cas_od]" value="<?= h((string)$smBlock['cas_od']) ?>" aria-label="Začátek slotu <?= h($smPositionName) ?>" data-smeny-field="cas_od">
                                                 <span aria-hidden="true">–</span>
                                                 <input type="time" step="60" required name="blocks[<?= $smDay ?>][<?= $smBlockIndex ?>][cas_do]" value="<?= h((string)$smBlock['cas_do']) ?>" aria-label="Konec slotu <?= h($smPositionName) ?>" data-smeny-field="cas_do">
                                                 <button type="button" class="smeny_template_remove" data-smeny-template-remove aria-label="Odstranit slot <?= h($smPositionName) ?>">×</button>
@@ -131,7 +131,7 @@ $smDurationText = static function (int $minutes): string {
                                         <div class="smeny_template_slot" data-smeny-template-slot>
                                             <input type="hidden" value="0" data-smeny-field="id">
                                             <input type="hidden" value="<?= $smPositionId ?>" data-smeny-field="id_slot">
-                                            <input type="time" step="60" required value="10:00" aria-label="Začátek slotu <?= h($smPositionName) ?>" data-smeny-field="cas_od">
+                                            <input type="time" step="900" required value="10:00" aria-label="Začátek slotu <?= h($smPositionName) ?>" data-smeny-field="cas_od">
                                             <span aria-hidden="true">–</span>
                                             <input type="time" step="60" required value="<?= h($smClosing) ?>" aria-label="Konec slotu <?= h($smPositionName) ?>" data-smeny-field="cas_do">
                                             <button type="button" class="smeny_template_remove" data-smeny-template-remove aria-label="Odstranit slot <?= h($smPositionName) ?>">×</button>

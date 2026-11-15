@@ -1,18 +1,60 @@
 <?php
-/* Účel: Dotazy pro změny IS, číselník modulů a určení zadávající HR osoby; načtení souboru dotazy nespouští. */
+/* Účel: Dotazy pro čtení, viditelnost a editaci změn IS, číselník modulů a HR autora; načtení souboru dotazy nespouští. */
 declare(strict_types=1);
 
 /** Stránka obsahuje jeden řádek navíc pro rozpoznání pokračování. */
-function cb_db_verze_seznam(mysqli $db, int $strana): array
+function cb_db_verze_seznam(mysqli $db, int $strana, bool $spravce, bool $pripravena): array
 {
     $offset = $strana * 50;
-    $stmt = $db->prepare('SELECT v.id, v.datum, v.poradi, v.typ, v.id_modul, v.obsah, m.modul
+    // Před migrací mají dosavadní záznamy původní veřejný význam. Po migraci filtruje už SQL.
+    $viditelnost = $pripravena ? 'v.zobrazit' : '1 AS zobrazit';
+    $filtr = $pripravena && !$spravce ? ' WHERE v.zobrazit=1' : '';
+    $stmt = $db->prepare('SELECT v.id, v.datum, v.poradi, v.typ, v.id_modul, v.obsah, ' . $viditelnost . ', m.modul
         FROM admin_verzovani v LEFT JOIN cis_moduly m ON m.id_modul=v.id_modul
-        ORDER BY v.datum DESC, v.poradi DESC LIMIT 51 OFFSET ?');
+        ' . $filtr . ' ORDER BY v.datum DESC, v.poradi DESC LIMIT 51 OFFSET ?');
     try {
         $stmt->bind_param('i', $offset);
         $stmt->execute();
         return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    } finally { $stmt->close(); }
+}
+
+/** Kontrola schématu dovolí bezpečně nasadit kód před ručním doplněním sloupce. */
+function cb_db_verze_viditelnost_pripravena(mysqli $db): bool
+{
+    return $db->query("SHOW COLUMNS FROM admin_verzovani LIKE 'zobrazit'")->num_rows === 1;
+}
+
+/** Detail pro správu; volající řídí transakci a při zápisu vyžádá zámek řádku. */
+function cb_db_verze_detail(mysqli $db, int $id, bool $zamknout = false): ?array
+{
+    $stmt = $db->prepare('SELECT v.id, v.datum, v.poradi, v.typ, v.id_modul, v.obsah, v.zobrazit,
+        (SELECT m.modul FROM cis_moduly m WHERE m.id_modul=v.id_modul) AS modul
+        FROM admin_verzovani v WHERE v.id=?' . ($zamknout ? ' FOR UPDATE' : ''));
+    try {
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+        return $stmt->get_result()->fetch_assoc();
+    } finally { $stmt->close(); }
+}
+
+/** Změní pouze viditelnost jednoho existujícího záznamu. */
+function cb_db_verze_viditelnost(mysqli $db, int $id, int $zobrazit): void
+{
+    $stmt = $db->prepare('UPDATE admin_verzovani SET zobrazit=? WHERE id=?');
+    try {
+        $stmt->bind_param('ii', $zobrazit, $id);
+        $stmt->execute();
+    } finally { $stmt->close(); }
+}
+
+/** Editace zachová původního autora i čas vytvoření; pořadí určuje aplikační vrstva. */
+function cb_db_verze_upravit(mysqli $db, int $id, array $data, int $poradi): void
+{
+    $stmt = $db->prepare('UPDATE admin_verzovani SET datum=?, poradi=?, typ=?, id_modul=?, obsah=? WHERE id=?');
+    try {
+        $stmt->bind_param('siiisi', $data['datum'], $poradi, $data['typ'], $data['id_modul'], $data['obsah'], $id);
+        $stmt->execute();
     } finally { $stmt->close(); }
 }
 
@@ -48,10 +90,15 @@ function cb_db_verze_vlozit(mysqli $db, string $datum, int $poradi, int $typ, ?i
     } finally { $stmt->close(); }
 }
 
-/** Formulář i validace používají stejný číselník aktivních modulů. */
-function cb_db_verze_moduly(mysqli $db): array
+/** Editace dovolí zachovat i původní modul, který už není aktivní. */
+function cb_db_verze_moduly(mysqli $db, ?int $puvodniModul = null): array
 {
-    return $db->query('SELECT id_modul, modul FROM cis_moduly WHERE aktivni=1 ORDER BY poradi,id_modul')->fetch_all(MYSQLI_ASSOC);
+    $stmt = $db->prepare('SELECT id_modul, modul FROM cis_moduly WHERE aktivni=1 OR id_modul=? ORDER BY poradi,id_modul');
+    try {
+        $stmt->bind_param('i', $puvodniModul);
+        $stmt->execute();
+        return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    } finally { $stmt->close(); }
 }
 
 /** Autorem je skutečná HR osoba účtu, nikoliv ID převzaté z formuláře. */

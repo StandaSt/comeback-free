@@ -1,0 +1,16 @@
+{
+  "name": "Co-Tým",
+  "short_name": "Co-Tým",
+  "id": "./",
+  "lang": "cs",
+  "start_url": "./index.php",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f2",
+  "theme_color": "#263c35",
+  "icons": [
+    {"src": "uk_ikona_192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "uk_ikona_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+    {"src": "uk_ikona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

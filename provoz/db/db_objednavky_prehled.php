@@ -1,5 +1,5 @@
 <?php
-// Přehled objednávek s místním obdobím a filtry; povolené pobočky i jejich oblasti slouží k výběru podle ID.
+// Přehled objednávek s místním obdobím, filtry a kurýrem z Restie; povolené pobočky i jejich oblasti slouží k výběru podle ID.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../common/db/db_user_pobocka.php';
@@ -141,6 +141,9 @@ function cb_db_objednavky_prehled_nacti(): array
         NULLIF(TRIM(o.restia_id_obj), '')
     )";
 
+    // Kurýry sloučíme v poddotazu, aby více záznamů nerozmnožilo objednávky ani stránkování.
+    $courierSql = "(SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(k.jmeno), '') ORDER BY TRIM(k.jmeno) SEPARATOR ', ') FROM obj_kuryr k WHERE k.id_obj = o.id_obj)";
+
     $perOptions = [20, 50, 100, 500];
     $perPage = (int)($queryParams['obj_per'] ?? 20);
     if (!in_array($perPage, $perOptions, true)) {
@@ -157,6 +160,7 @@ function cb_db_objednavky_prehled_nacti(): array
         'platba' => 'platba_nazev',
         'zakaznik' => 'zakaznik_jmeno',
         'cena' => 'cena_celk',
+        'kuryr' => 'kuryr_jmeno',
     ];
     $sort = (string)($queryParams['obj_sort'] ?? 'vytvoreno');
     if (!isset($sortMap[$sort])) {
@@ -173,6 +177,7 @@ function cb_db_objednavky_prehled_nacti(): array
         'platba' => cb_db_objednavky_prehled_filter('platba'),
         'zakaznik' => cb_db_objednavky_prehled_filter('zakaznik'),
         'cena' => cb_db_objednavky_prehled_filter('cena'),
+        'kuryr' => cb_db_objednavky_prehled_filter('kuryr'),
     ];
     if (in_array($filters['stav'], cb_db_objednavky_prehled_cancel_statuses(), true)) {
         $filters['stav'] = '__storno__';
@@ -192,6 +197,7 @@ function cb_db_objednavky_prehled_nacti(): array
         'platba' => "COALESCE(pl.nazev, '')",
         'zakaznik' => "TRIM(CONCAT(COALESCE(z.jmeno, ''), ' ', COALESCE(z.prijmeni, '')))",
         'cena' => "COALESCE((SELECT MAX(cena_filter.cena_celk) FROM obj_ceny cena_filter WHERE cena_filter.id_obj = o.id_obj), '')",
+        'kuryr' => "COALESCE({$courierSql}, '')",
     ];
 
     foreach ($activeFilters as $key => $value) {
@@ -296,6 +302,7 @@ function cb_db_objednavky_prehled_nacti(): array
             pl.nazev AS platba_nazev,
             TRIM(CONCAT(COALESCE(z.jmeno, ''), ' ', COALESCE(z.prijmeni, ''))) AS zakaznik_jmeno,
             (SELECT MAX(cena.cena_celk) FROM obj_ceny cena WHERE cena.id_obj = o.id_obj) AS cena_celk,
+            {$courierSql} AS kuryr_jmeno,
             (SELECT MAX(cena.sleva) FROM obj_ceny cena WHERE cena.id_obj = o.id_obj) AS sleva
         {$fromSql}
         {$whereSql}

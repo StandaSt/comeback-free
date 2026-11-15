@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Co-Link: obsah komunikace patri do PP, navigace a uzivatelske zapati do standardniho menu IS. */
+/* Co-Link: komunikace v PP a navigace IS; odkaz ze zadani otevre pozadovanou konverzaci po kontrole klientem i API. */
 if(!defined('CB_EMBEDDED_MODULE') || CB_EMBEDDED_MODULE!=='co_link' || empty($_SESSION['login_ok'])) {
     http_response_code(404);
     exit;
@@ -19,5 +19,9 @@ if(($_GET['page']??'')==='uprava_profilu') {
 }
 ?>
 <section class="pp co_link_content" data-module="co_link" data-page="prehled" aria-label="Co-Link">
-  <iframe class="co_link_frame" src="<?= h(cb_root_url('co_link/?is=1')) ?>" aria-label="Co-Link"></iframe>
+  <?php // Predame pouze kladne ID; pravo na obsah se overuje standardnim API Co-Linku.
+  $conversation=max(0,(int)($_GET['konverzace']??0));
+  $frameQuery=['is'=>1];if($conversation)$frameQuery['konverzace']=$conversation;
+  ?>
+  <iframe class="co_link_frame" src="<?= h(cb_root_url('co_link/?'.http_build_query($frameQuery))) ?>" aria-label="Co-Link"></iframe>
 </section>

@@ -1,5 +1,5 @@
 <?php
-/* E-mail: IMAP/SMTP, presuny bez nacitani tel a MIME sestaveni s overenymi CID obrazky a citacemi v UTF-8. */
+/* E-mail: IMAP/SMTP, overeni dostupnosti a priznaku zprav bez tel, bezpecne presuny a MIME sestaveni v UTF-8. */
 declare(strict_types=1);
 require_once __DIR__.'/core.php';
 require_once __DIR__.'/../common/lib/diagnostika_vykonu.php';
@@ -31,7 +31,8 @@ function em_imap(array $a, ?string $password=null): Webklex\PHPIMAP\Client
 function em_imap_options(): array
 {
     require_once __DIR__.'/mime_hlavicky.php';
-    return ['options'=>['fetch'=>Webklex\PHPIMAP\IMAP::FT_PEEK,'sequence'=>Webklex\PHPIMAP\IMAP::ST_UID,'soft_fail'=>false],
+    return ['flags'=>['recent','flagged','answered','deleted','seen','draft','$forwarded'],
+        'options'=>['fetch'=>Webklex\PHPIMAP\IMAP::FT_PEEK,'sequence'=>Webklex\PHPIMAP\IMAP::ST_UID,'soft_fail'=>false],
         'decoding'=>['decoder'=>['header'=>EmailMimeHeaderDecoder::class,'message'=>Webklex\PHPIMAP\Decoder\MessageDecoder::class,'attachment'=>Webklex\PHPIMAP\Decoder\AttachmentDecoder::class],
             'options'=>['header'=>'iconv','message'=>'iconv','attachment'=>'iconv']]];
 }
@@ -51,13 +52,47 @@ function em_slozka(Webklex\PHPIMAP\Client $c, string $path): Webklex\PHPIMAP\Fol
     } finally {cb_diag_span('imap_folder',$diagStart);}
 }
 
-/** UID plati jen ve spojeni s uctem/slozkou/UIDVALIDITY; zvlast merime hlavicky a telo vcetne priloh. */
+/** Prazdny uspesny FETCH znamena zmizele UID; odmitnuti prikazu a poruchy spojeni dale zustavaji chybou. */
+function em_priznaky_uid(Webklex\PHPIMAP\Client $client, array $uids): array
+{
+    if (!$uids) return [];
+    $response=null;
+    try {
+        $response=$client->getConnection()->flags($uids,Webklex\PHPIMAP\IMAP::ST_UID);
+        $flags=$response->setCanBeEmpty(true)->validatedData();
+    } catch (Webklex\PHPIMAP\Exceptions\ResponseException|Webklex\PHPIMAP\Exceptions\ImapServerErrorException $e) {
+        // Do hlaseni patri jen kod odmitnuti, nikdy volny protokolovy text s obsahem posty.
+        $code='';
+        foreach($response?->getResponse()??[] as $line)if(is_string($line) && preg_match('/^TAG[0-9]+ (NO|BAD|BYE)\b/i',$line,$match))$code=strtoupper($match[1]);
+        if($code==='' && preg_match('/^(NO|BAD|BYE)\b/i',trim($e->getMessage()),$match))$code=strtoupper($match[1]);
+        throw new EmailChyba($code!==''?'Poštovní server odmítl načtení příznaků zpráv (IMAP '.$code.').':'Poštovní server vrátil neplatnou odpověď při načítání příznaků zpráv.',0,$e);
+    }
+    // Smazana zprava cekajici na EXPUNGE uz take nepatri do bezneho prehledu.
+    return array_filter($flags,static fn($values)=>!in_array('deleted',array_map(static fn($flag)=>strtolower(ltrim((string)$flag,'\\')),(array)$values),true));
+}
+
+/** Zanik UID neprokazuje autora presunu; uzivateli proto neslibujeme neoverenou pricinu. */
+function em_zprava_nedostupna(): EmailValidace
+{
+    return new EmailValidace('Zprávu nelze zobrazit. Již není v této složce; mohla být přesunuta jiným uživatelem nebo odstraněna. Obnovte seznam zpráv.','message_missing');
+}
+
+/** UID plati jen ve spojeni s uctem/slozkou/UIDVALIDITY; zmizela zprava je bezny soubeh, nikoli porucha. */
 function em_zprava(Webklex\PHPIMAP\Client $c, array $ref, bool $body=true): Webklex\PHPIMAP\Message
 {
     $f=em_slozka($c,(string)($ref['folder']??'')); $status=$f->examine();
     if ((int)($ref['validity']??0)<1 || (int)($status['uidvalidity']??0)!==(int)$ref['validity'] || (int)($ref['uid']??0)<1) throw new EmailChyba('Seznam zpráv se změnil. Načtěte jej znovu.');
     $diagStart=cb_diag_clock();
-    try {$message=$f->query()->leaveUnread()->fetchBody(false)->getMessageByUid((int)$ref['uid']);}
+    try {
+        if (!array_key_exists((int)$ref['uid'],em_priznaky_uid($c,[(int)$ref['uid']]))) throw em_zprava_nedostupna();
+        try {$message=$f->query()->leaveUnread()->fetchBody(false)->getMessageByUid((int)$ref['uid']);}
+        catch (Throwable $e) {
+            // Druhy klient muze zpravu presunout i mezi kontrolou priznaku a nactenim hlavicky.
+            try {$missing=!array_key_exists((int)$ref['uid'],em_priznaky_uid($c,[(int)$ref['uid']]));} catch (Throwable) {$missing=false;}
+            if ($missing) throw em_zprava_nedostupna();
+            throw $e;
+        }
+    }
     finally {cb_diag_span('imap_message_headers',$diagStart);}
     if ($body) {
         if ((int)$message->size>32*1024*1024) throw new EmailChyba('Zpráva přesahuje limit náhledu 32 MB. Otevřete ji v původním webmailu.');
@@ -85,7 +120,7 @@ function em_radek(Webklex\PHPIMAP\Message $m, array $a, string $folder, int $val
     return ['account'=>(int)$a['id'],'mailbox'=>$a['email'],'shared'=>$a['typ']!=='osobni','folder'=>$folder,'validity'=>$validity,
         'uid'=>(int)$m->uid,'subject'=>em_mime_hlavicka((string)$m->subject),'from'=>em_adresy($m->from),'to'=>em_adresy($m->to),
         'date'=>$date instanceof DateTimeInterface?$date->format(DATE_ATOM):'',
-        'seen'=>$m->flags->has('seen'),'answered'=>$m->flags->has('answered'),'flagged'=>$m->flags->has('flagged')];
+        'seen'=>$m->flags->has('seen'),'answered'=>$m->flags->has('answered'),'forwarded'=>$m->flags->has('$forwarded'),'flagged'=>$m->flags->has('flagged')];
 }
 
 /** Povoli jen vyjmenovane hodnoty zakladniho formatovani; CSS nesmi obsahovat URL, polohovani ani aktivni obsah. */
@@ -238,6 +273,20 @@ function em_kontext_konceptu(array $a, Webklex\PHPIMAP\Message $message): ?array
         if (!is_array($ctx) || !in_array($ctx['kind']??'',['new','reply','reply_all','forward'],true) || (isset($ctx['source']) && $ctx['source']!==null && (int)($ctx['source']['account']??0)!==(int)$a['id'])) return null;
         return $ctx;
     } catch (Throwable) { return null; }
+}
+
+/** Message-ID je hodnota hlavicky, nikoli cast prikazu; escapovani zachova i mezery, uvozovky a zpetna lomitka. */
+function em_message_id_uid(Webklex\PHPIMAP\Client $client, string $folder, string $messageId): array
+{
+    if($messageId==='' || preg_match('/[\x00-\x1f\x7f]/',$messageId)) {
+        throw new EmailValidace('Zpráva nemá použitelný identifikátor pro bezpečný přenos pracovního stavu. Přesun nebyl proveden.','message_identity');
+    }
+    // Query::whereMessageId v pouzite knihovne vklada hodnotu neescapovanou; zde volime slozku i bezpecne argumenty primo.
+    $client->openFolder($folder,true);$connection=$client->getConnection();
+    $tokens=['HEADER','Message-ID',$connection->escapeString($messageId),'UNDELETED'];
+    if(preg_match('/[\x80-\xff]/',$messageId))$tokens=array_merge(['CHARSET','UTF-8'],$tokens);
+    $uids=$connection->search($tokens,Webklex\PHPIMAP\IMAP::ST_UID)->validatedData();
+    return array_values(array_unique(array_map('intval',(array)$uids)));
 }
 
 /** Samotny presun zachova IMAP fallback knihovny, ale nestahuje novou kopii tela ani priloh. */

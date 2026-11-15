@@ -1,13 +1,13 @@
 <?php
 declare(strict_types=1);
-/* Účel: Vykreslí čtecí dialog náhledu týdne ze společně připravených dat; neobsahuje formulář ani DB přístup. */
+/* Účel: Vykreslí společný náhled týdne a oprávněnému plánovači nabídne konečné potvrzení zveřejnění; data ani oprávnění sám nenačítá. */
 $smPreviewId='smeny-nahled-'.(int)$smPlan['id_smeny_rozpis'];
 $smPreviewShortDays=['Po','Út','St','Čt','Pá','So','Ne'];
 $smPreviewSpan=$smPreview['axis_end']-$smPreview['axis_start'];
 ?>
 <dialog class="smeny_week_preview" id="<?= h($smPreviewId) ?>" data-smeny-week-preview aria-labelledby="<?= h($smPreviewId) ?>-title">
   <header class="smeny_week_preview_header">
-    <div><h2 id="<?= h($smPreviewId) ?>-title">Náhled týdne</h2><p><?= h($smPlanBranch['nazev'].' · '.$smPlanWeek['start']->format('j. n.').'–'.$smPlanWeek['end']->format('j. n. Y')) ?></p></div>
+    <div><h2 id="<?= h($smPreviewId) ?>-title" data-smeny-preview-title>Náhled týdne</h2><p><?= h($smPlanBranch['nazev'].' · '.$smPlanWeek['start']->format('j. n.').'–'.$smPlanWeek['end']->format('j. n. Y')) ?></p></div>
     <button type="button" class="smeny_week_preview_x" data-smeny-preview-close aria-label="Zavřít náhled týdne">×</button>
   </header>
   <div class="smeny_week_preview_tabs" role="tablist" aria-label="Zobrazení týdne">
@@ -42,5 +42,12 @@ $smPreviewSpan=$smPreview['axis_end']-$smPreview['axis_start'];
       </div>
     </section>
   </div>
-  <footer><button type="button" class="smeny_secondary_button" data-smeny-preview-close>Zavřít náhled</button></footer>
+  <footer class="smeny_planning_actions"><button type="button" class="smeny_secondary_button" data-smeny-preview-close>Zavřít náhled</button>
+    <?php if(!empty($smPlanCanPublish) && $smPlan['pracovni_verze']!==null): ?>
+      <form method="post" action="<?= h($smPlanUrl) ?>" data-smeny-preview-publish-form hidden><?php $smPlanFields(); ?>
+        <input type="hidden" name="potvrzeni_nahledu" value="1">
+        <button type="submit" name="action" value="smeny_plan_zverejnit" class="smeny_primary_button">Zveřejnit směny</button>
+      </form>
+    <?php endif; ?>
+  </footer>
 </dialog>

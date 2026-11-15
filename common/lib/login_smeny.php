@@ -11,8 +11,10 @@ require_once __DIR__ . '/osoba_jmeno.php';
  * - overit evidenci e-mailu a heslo vyhradne proti uctu IS
  * - ucet bez hesla navest na jeho nastaveni e-mailem bez pocitani chybnych pokusu
  * - predat push endpoint aktualniho prohlizece lokalnimu login toku
+ * - odděleně přijmout dobrovolnou diagnostiku zobrazení, která nerozhoduje o přístupu ani registraci
  * - presmerovat na prime mobilni schvaleni, cekaci 2FA nebo cilovy modul
- * - na vyzadani odeslat po overeni lokalniho hesla prihlasovaci e-mail
+ * - po ověření hesla odeslat patnáctiminutový odkaz na hlavní platný e-mail HR a zobrazit skutečnou cílovou adresu
+ * - bez aktivního zařízení automaticky odešle registrační e-mail; s registrací pokračuje přihlášením i ze staré nabídky registrace
  * - při chybném hesle sdělit zbývající pokusy a při blokaci skutečný čas jejího konce
  * - po platnem hesle nabidnout PIN podle nastaveni uctu; nouzovy e-mail zustava samostatnou cestou
  *
@@ -28,6 +30,7 @@ require_once __DIR__ . '/../config/secrets.php';
 require_once __DIR__ . '/user_bad_login.php';
 require_once __DIR__ . '/prvni_vstup.php';
 require_once __DIR__ . '/ochrana_crf.php';
+require_once __DIR__ . '/zarizeni_diagnostika.php';
 
 /* Vrati orezanou textovou hodnotu z prihlasovaciho formulare. */
 function post_str(string $k): string
@@ -68,9 +71,16 @@ try {
     $heslo = post_str('heslo');
     $deviceEndpoint = post_str('device_endpoint');
     $emailLogin = post_str('login_metoda') === 'email' || post_str('login_volba') === 'email';
-    if ($emailLogin && !cb_crf_platny()) {
+    $pairLogin = post_str('login_metoda') === 'parovani' || post_str('login_volba') === 'parovani';
+    // I běžné přihlášení nyní může automaticky odeslat registrační e-mail, proto všechny volby chrání stejný CRF.
+    if (!cb_crf_platny()) {
         throw new CbUserVisibleException('Platnost formuláře vypršela. Obnovte stránku a přihlášení zopakujte.');
     }
+    // Omezená telemetrie neobsahuje přihlašovací údaje a není dokladem identity zařízení.
+    $deviceRaw = $_POST['zarizeni_info'] ?? '';
+    $deviceData = cb_zarizeni_diagnostika(is_string($deviceRaw) && strlen($deviceRaw) <= 16384 ? json_decode($deviceRaw, true) : null);
+    $_SESSION['cb_zarizeni_diagnostika'] = ['kdy'=>time(), 'ua'=>$_SERVER['HTTP_USER_AGENT'] ?? '', 'data'=>$deviceData];
+    $_SESSION['wait_spy_info'] = $deviceData;
     unset($_SESSION['cb_password_reset_email_prefill']);
     $_SESSION['cb_login_target_module'] = post_module();
 
@@ -86,6 +96,7 @@ try {
             osobni.jmeno,
             osobni.prijmeni,osobni.druhe_jmeno,osobni.titul_za,
             u.email,
+            (SELECT e.email FROM hr_email e WHERE e.id_person=p.id_person AND e.platny=1 AND e.hlavni=1 ORDER BY e.id_email DESC LIMIT 1) AS hr_email,
             (SELECT t.telefon FROM hr_telefon t WHERE t.id_person = p.id_person AND t.platny = 1 AND t.hlavni = 1 ORDER BY t.id_telefon DESC LIMIT 1) AS telefon,
             p.aktivni,
             p.id_person,
@@ -103,7 +114,7 @@ try {
     $stmtLocal->close();
     if (!is_array($localUser)) {
         cb_user_bad_login_log($email, $heslo);
-        throw new CbUserVisibleException('Tento e-mail není v systému evidován. Zkontrolujte, zda je napsaný správně. Pokud ano, obraťte se na svého nadřízeného kvůli založení účtu.');
+        throw new CbUserVisibleException('Pro adresu ' . $email . ' není v IS veden přihlašovací účet. Přihlašovací odkaz nebyl odeslán. Zkontrolujte adresu nebo se obraťte na správce IS.');
     }
     // Chybejici heslo neni chybny pokus. Ani starsi blokace nesmi skryt cestu k jeho nastaveni.
     if (trim((string)($localUser['heslo_hash'] ?? '')) === '') {
@@ -126,14 +137,8 @@ try {
     if ((int)($localUser['aktivni'] ?? 0) !== 1 || empty($localUser['id_person']) || empty($localUser['id_osobni_udaje'])) {
         throw new CbUserVisibleException(cb_login_neaktivni_zprava($localUser));
     }
-    if ($emailLogin) {
-        require_once __DIR__ . '/login_email.php';
-        cb_login_email_odeslat(db(), $localUser, post_module());
-        cb_session_forget_auth();
-        unset($_SESSION['cb_local_login_user_id'], $_SESSION['cb_prvni_vstup_user_id'], $_SESSION['cb_obnoveni_hesla_user_id']);
-        // Uspech zobrazi samostatny informacni modal, nikoli stav pod prihlasovacim formularem.
-        unset($_SESSION['cb_flash']);
-        $_SESSION['cb_login_email_odeslan'] = 1;
+    require_once __DIR__ . '/login_email.php';
+    if (cb_login_email_po_hesle(db(),$localUser,post_module(),$emailLogin)) {
         header('Location: ' . cb_login_url(), true, 303);
         exit;
     }

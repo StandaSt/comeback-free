@@ -1,0 +1,22 @@
+/* Tri kompaktni matice levelu; mobilni vyber sloupce pouziva stejne checkboxy a stejne okamzite ukladani. */
+.uk-workspace .uk-config{gap:5px;max-width:1040px;margin:0}
+.uk-config .uk-level-pane[hidden]{display:none!important}
+.uk-config-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:4px 0 6px}
+.uk-config-toolbar>label{min-width:200px}
+.uk-config .uk-config-matrix{min-width:0;margin:0 0 5px}
+.uk-config .uk-config-matrix>h3{margin:4px 0 6px;font-size:inherit;font-weight:600}
+.uk-config .uk-matrix-check input{flex:none;margin:0;accent-color:var(--cb-module-accent,#7046bd)}
+.uk-config .uk-config-names{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.uk-config .uk-config-table-wrap{overflow:auto;max-width:100%}
+.uk-config .uk-relations{border-collapse:collapse;width:100%;table-layout:fixed;font-size:inherit}
+.uk-config .uk-relations th,.uk-config .uk-relations td{border:1px solid var(--cb-border,#8884);padding:2px 6px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+.uk-config .uk-relations th:first-child{width:250px;text-align:left;font-weight:normal}
+.uk-config .uk-relations thead th{font-weight:600;background:var(--cb-bg-panel-soft,#8881)}
+.uk-config .uk-relations th small{display:block;font-weight:normal;font-size:11px;opacity:.7}
+.uk-config .uk-relations .is-own-level,.uk-config .uk-relations .is-selected-level{background:color-mix(in srgb,var(--cb-module-accent,#7046bd) 6%,transparent)}
+.uk-config .uk-matrix-check{display:flex;justify-content:center;align-items:center;min-height:22px;width:100%;cursor:pointer}
+.uk-config .uk-config-mobile-target,.uk-config .uk-config-mobile-overview{display:none}
+.uk-config .uk-config-common{border-top:1px solid var(--cb-border,#8884);margin:0;padding-top:2px}
+.uk-config .uk-config-common>summary{padding:7px 0}.uk-config .uk-config-common fieldset{margin:3px 0}
+.uk-config .uk-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:600px){.uk-config-toolbar>label{min-width:0;width:100%}.uk-config .uk-config-mobile-target,.uk-config .uk-config-mobile-overview{display:grid;margin-bottom:8px}.uk-config .uk-relations [data-uk-target]:not(.is-mobile-target),.uk-config .uk-level-matrix [data-uk-level-column]:not(.is-mobile-level){display:none}.uk-config .uk-relations th:first-child{width:68%}.uk-config .uk-matrix-check{min-height:34px}.uk-config .uk-relations th,.uk-config .uk-relations td{padding:4px}.uk-config .uk-config-names{grid-template-columns:1fr}}

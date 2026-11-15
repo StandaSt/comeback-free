@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: pod souborovym zamkem sklada casti uploadu a dokoncenou prilohu predava k overeni a ulozeni. */
+/* Co-Link: skládá upload pod zámkem; dokončenou uzavřenou kopii předá k ověření bez konfliktu se zámky Windows. */
 declare(strict_types=1);
 require_once __DIR__ . '/../co_db/co_prilohy_rozpracovane_spocitat.php';
 require_once __DIR__ . '/co_priloha_ulozit.php';
@@ -20,6 +20,7 @@ function co_nahrat_blok(int $user, string $tmp, int $limit): array
     $handle = fopen($path, 'c+b');
     if ($handle === false) throw new RuntimeException('Nelze otevrit cast prilohy.');
     $completed = false;
+    $finished = null;
     try {
         if (!flock($handle, LOCK_EX)) throw new RuntimeException('Nelze zamknout prenos.');
         $actual = fstat($handle)['size'];
@@ -33,14 +34,24 @@ function co_nahrat_blok(int $user, string $tmp, int $limit): array
         fflush($handle);
         $completed = $offset + $chunk === $total;
         if ($completed) {
-            // Typ souboru se kontroluje az z celeho obsahu; prvni blok sam o sobe nestaci.
-            $result = co_dokoncit_prilohu($user, $path, (string)($_POST['nazev'] ?? 'soubor'), $limit, false);
+            // Windows nedovolí finfo číst soubor zamčený jiným handlem. Zámek přenosu ponecháme
+            // a ověřujeme uzavřenou soukromou kopii; paměť ani ochrana souběžných bloků se neoslabí.
+            // Název zůstává ve formátu, který umí uklidit stávající úklid nedokončených uploadů.
+            $finished = $dir . '/' . $user . '-' . bin2hex(random_bytes(16));
+            $output = fopen($finished, 'xb');
+            if ($output === false) { $finished = null; throw new RuntimeException('Nelze otevřít dokončenou přílohu.'); }
+            try {
+                rewind($handle);
+                if (stream_copy_to_stream($handle, $output) !== $total) throw new RuntimeException('Neúplná dokončená příloha.');
+            } finally { fclose($output); }
+            $result = co_dokoncit_prilohu($user, $finished, (string)($_POST['nazev'] ?? 'soubor'), $limit, false);
             return $result + ['dokonceno' => true];
         }
         return ['dokonceno' => false, 'pozice' => $offset + $chunk];
     } finally {
         flock($handle, LOCK_UN);
         fclose($handle);
+        if (is_string($finished) && is_file($finished)) unlink($finished);
         // Dokonceny docasny prenos se uklidi i pri odmitnuti typu nebo chybe nasledne evidence.
         if ($completed && is_file($path)) unlink($path);
     }

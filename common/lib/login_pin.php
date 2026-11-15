@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
-/* Prihlasovani PINem podle user_set; pocatecni PIN vynucuje zmenu pred vstupem, chyby uvadeji pocet pokusu a presny konec blokace. */
+/* Ověřuje PIN s povinnou první změnou a trvalým auditem výsledku; obsah PINu se nikdy neloguje. */
 require_once __DIR__ . '/../db/db_login_pin.php';
 require_once __DIR__ . '/format.php';
+require_once __DIR__.'/zarizeni_historie.php';
 
 /** Nula je platna cislice a prazdny retezec jako jediny znamena chybejici pocatecni PIN. */
 function cb_pin_pocatecni(array $row): bool
@@ -90,6 +91,8 @@ function cb_pin_over(mysqli $db, int $idUser, string $pin, ?string $novyPin = nu
             $hash = $result['ok'] && $novyPin !== null ? password_hash($novyPin, PASSWORD_DEFAULT) : (string)($row['pin_hash'] ?? '');
             cb_db_pin_uloz($db, $idUser, $hash, $result['pokusy'], $result['okno'], $result['blokace'], $result['ok'] && $novyPin !== null);
         }
+        cb_zarizeni_udalost($db,'is',$idUser,1,null,$result['ok']?'pin_overen':'pin_odmitnut',
+            $novyPin!==null?'Ověření se změnou PINu.':'Ověření PINu.', $result['ok']?$idUser:null);
         $db->commit();
     } catch (Throwable $error) {
         $db->rollback();
@@ -118,8 +121,9 @@ function cb_pin_zahaj(mysqli $db, array $user, bool $notifikovat = true): void
                 $token = bin2hex(random_bytes(32));
                 cb_db_pin_push_vytvor($db, $idUser, $idDevice, $token);
                 $_SESSION['cb_pin_ceka']['push_token'] = $token;
+                $_SESSION['cb_pin_ceka']['push_odeslan'] = false;
                 if (!function_exists('cb_push_send_2fa')) require_once __DIR__ . '/../notifikace/notifikace_2fa.php';
-                cb_push_send_2fa($idUser, $token);
+                $_SESSION['cb_pin_ceka']['push_odeslan'] = cb_push_send_2fa($idUser, $token);
             }
         } catch (Throwable $error) {
             // Nedorucena notifikace nesmi zablokovat alternativni PIN; neukladame tajne udaje do logu.

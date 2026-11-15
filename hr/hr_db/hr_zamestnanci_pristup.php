@@ -9,9 +9,36 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
  * Stejnou podminku pouziva cteni, dokumenty i kontrola cile zapisove akce.
  * Pri prebrani prav zachova vlastni osobu USER 1 a prevezme jen rozsah zdrojoveho profilu.
  * Testovaci identity ponechava pro prihlaseni, ale nezpristupnuje je jako zamestnance.
+ * Pravo 320 prebiji rozsah role; jeho individualni zakaz zrusi i neomezeny rozsah Admina a Top managera.
  */
 require_once __DIR__ . '/pozadavky.php';
 require_once __DIR__ . '/../../common/lib/firemni_pristup.php';
+require_once __DIR__ . '/../../common/db/db_prava.php';
+
+/** True rozsiri HR, false je explicitni zakaz; null zachova dosavadni rozsah role bez noveho opravneni. */
+function hr_zamestnanci_pravo_rozsahu(mysqli $db, int $idUser): ?bool
+{
+    if ($idUser <= 0) return false;
+    if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
+        return $profile['hr_neomezeny'] ?? null;
+    }
+    // Cizi osobu pri priprave snimku nikdy neposuzujeme podle session prihlaseneho admina.
+    if ((int)($_SESSION['cb_user']['id_user'] ?? 0) === $idUser && isset($_SESSION['prava_vyjimky'])) {
+        $states = $_SESSION['prava_stav'];
+        $rights = $_SESSION['prava'];
+        $denied = array_key_exists(320, $_SESSION['prava_vyjimky']) && !$_SESSION['prava_vyjimky'][320];
+    } else {
+        $data = cb_db_prava_cti($db, $idUser);
+        $states = $data['prava_stav'];
+        $rights = $data['prava'];
+        $denied = ($data['duvody'][320]['individual'] ?? null) === false;
+    }
+    if ($denied) return false;
+    // Chybejici nebo vypnuta kontrola noveho prava nesmi automaticky otevrit cele HR vsem.
+    if (($states[320] ?? 0) !== 1) return null;
+    $entry = isset($states[300]) && ((int)$states[300] === 0 || isset($rights[300]));
+    return $entry && isset($rights[320]) ? true : null;
+}
 
 /** Pozna testovaci cil HR akce bez zmeny prihlaseni nebo prav tohoto uctu. */
 function hr_zamestnanci_je_testovaci(mysqli $db, int $idPerson): bool
@@ -41,7 +68,7 @@ function hr_zamestnanci_divak(mysqli $db, int $idUser): array
     return $row ?? [];
 }
 
-/** HR firmy: admin a top manager maji vsechny, ostatni pouze vlastni firmu. */
+/** Pravo 320 rozsiri firmy; explicitni zakaz ma prednost i pred vychozim rozsahem nejvyssich roli. */
 function hr_zamestnanci_firmy(mysqli $db, int $idUser): array
 {
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
@@ -50,7 +77,9 @@ function hr_zamestnanci_firmy(mysqli $db, int $idUser): array
         return array_values(array_unique(array_merge($profile['hr_firmy'], [(int)($own['id_firma'] ?? 0)])));
     }
     $viewer = hr_zamestnanci_divak($db, $idUser);
-    if (in_array((int)($viewer['role_id'] ?? 0), [1, 2], true)) {
+    $unrestricted = hr_zamestnanci_pravo_rozsahu($db, $idUser);
+    if ((int)($viewer['id_person'] ?? 0) > 0 && ($unrestricted === true
+        || ($unrestricted === null && in_array((int)($viewer['role_id'] ?? 0), [1, 2], true)))) {
         $rows = $db->query('SELECT id_firma FROM firma')->fetch_all(MYSQLI_ASSOC);
         return array_map(static fn(array $row): int => (int)$row['id_firma'], $rows);
     }
@@ -68,10 +97,17 @@ function hr_zamestnanci_pobocka_sql(mysqli $db, int $idUser, string $alias = 'p'
     $person = (int)($viewer['id_person'] ?? 0);
     $firm = (int)($viewer['id_firma'] ?? 0);
     $role = (int)($viewer['role_id'] ?? 0);
-    if ($idUser <= 0 || $person <= 0 || !in_array($role, [1, 2, 3, 4, 5, 7, 9], true)) {
+    if ($idUser <= 0 || $person <= 0) {
         return '1 = 0';
     }
     $base = "{$alias}.testovaci = 0";
+    $unrestricted = hr_zamestnanci_pravo_rozsahu($db, $idUser);
+    if ($unrestricted === true) return $base;
+    // Pri odebrani neomezeneho rozsahu nema nejvyssi role jinou osobni pusobnost: zustava vlastni karta.
+    if ($unrestricted === false && in_array($role, [1, 2], true)) {
+        return "{$base} AND {$alias}.id_person = {$person}";
+    }
+    if (!in_array($role, [1, 2, 3, 4, 5, 7, 9], true)) return '1 = 0';
     // Self vzdy znamena skutecneho aktéra, nikoli zdrojovy ucet profilu.
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         $own = "{$alias}.id_person = 1";
@@ -112,6 +148,12 @@ function hr_zamestnanci_pobocky(mysqli $db, int $idUser): array
     $viewer = hr_zamestnanci_divak($db, $idUser);
     $role = (int)($viewer['role_id'] ?? 0);
     $person = (int)($viewer['id_person'] ?? 0);
+    $unrestricted = hr_zamestnanci_pravo_rozsahu($db, $idUser);
+    if ($person <= 0) return [];
+    if ($unrestricted === true) {
+        return array_map('intval', array_column($db->query('SELECT id_pob FROM pobocka')->fetch_all(MYSQLI_ASSOC), 'id_pob'));
+    }
+    if ($unrestricted === false && in_array($role, [1, 2], true)) return [];
     if (!in_array($role, [1, 2, 3, 4, 5], true)) {
         return [];
     }

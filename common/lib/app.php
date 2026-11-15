@@ -15,6 +15,7 @@ require_once __DIR__.'/osoba_jmeno.php';
  * - cb_format(): jednotny format hodnot urcenych pro zobrazeni uzivateli
  * - hr_schema.php: prechod mezi starymi a novymi nazvy HR tabulek bez vypadku aplikace
  * - Co-Link je platny modul PP i samostatny mobilni vstup ve vlastnim adresari
+ * - Přihlášení zahájené ze samostatného Co-Týmu se vrací do něj, bez změny ověření účtu
  */
 
 date_default_timezone_set('Europe/Prague');
@@ -323,8 +324,14 @@ function cb_login_target_module(): string
     return $module;
 }
 
+/** Krátkodobý pevný návrat do Co-Týmu zachová všechny standardní kroky přihlášení IS. */
 function cb_login_target_url(): string
 {
+    $app = $_SESSION['cb_login_target_app'] ?? null;
+    if (is_array($app) && ($app['app'] ?? '') === 'co_tym' && (int)($app['do'] ?? 0) > time()) {
+        return cb_root_url('ukoly/index.php');
+    }
+    unset($_SESSION['cb_login_target_app']);
     return cb_module_entry_url(cb_login_target_module());
 }
 

@@ -1,8 +1,23 @@
+// Ovladani HR vcetne rozbaleni podrobnosti dokumentu pres celou sirku tabulky.
+// Ukončení obnoví vztahy i společná přiřazení a předem ochrání jejich rozepsané změny.
+// ŘP sk. B zpřístupní datum platnosti a vyžádá jeho vyplnění také po AJAX obnově karty.
 // Pridani vztahu je samostatne; zanik prekryvajicich HPP vyzaduje souhlas s konkretnimi intervaly.
 // Dokumenty se prenaseji po jednom s moznosti opakovani; HR zapis a obnova karty zustavaji spolecne pro cely vyber.
 // Ovladani oblasti, vice MAIN a HR formularu; karta chrani neulozene zmeny a uklada portret pouze jako ctvercovy vyrez.
 (() => {
     'use strict';
+
+    // Delegace funguje i po AJAX vymene karty; rozbaleni pouze zobrazuje uz nactene podklady.
+    document.addEventListener('click', event => {
+        const button = event.target.closest?.('[data-hr-document-detail]');
+        if (!button) return;
+        const row = document.getElementById(button.getAttribute('aria-controls'));
+        if (!row) return;
+        const expanded = button.getAttribute('aria-expanded') !== 'true';
+        row.hidden = !expanded;
+        button.setAttribute('aria-expanded', String(expanded));
+        button.querySelector('[aria-hidden]').textContent = expanded ? '▾' : '▸';
+    });
 
     // Chovani HR modulu v prohlizeci.
 
@@ -903,8 +918,17 @@
             button.disabled = employeeSaveDisabled.get(button) || !changed || form.hasAttribute('aria-busy');
         });
     };
+    // Datum je povinné pouze pro skupinu B; jeho hodnota zůstává při přepínání rozepsaná.
+    const syncEmployeeLicense = (form) => {
+        const checkbox = form.querySelector('[data-hr-license-b]');
+        const date = form.querySelector('[data-hr-license-date]');
+        if (!checkbox || !date) return;
+        date.disabled = !checkbox.checked;
+        date.required = checkbox.checked;
+    };
     const initEmployeeForms = (scope) => {
         editableForms(scope).forEach(form => {
+            syncEmployeeLicense(form);
             if (!employeeForms.has(form)) employeeForms.set(form, employeeValues(form));
             syncEmployeeSave(form);
             const card = form.closest('.pp');
@@ -934,7 +958,8 @@
     // Obnovi ulozeny blok a zavisle casti; ostatni rozepsane formulare zustavaji stejnymi DOM uzly.
     const refreshEmployeeBlock = (card, nextCard, form) => {
         const key = form.dataset.hrEmployeeForm;
-        const keys = ['relation','relation-add'].includes(key) ? ['relation-picker', 'relation', 'relation-add', 'interruption', 'termination'] :
+        const keys = key === 'termination' ? ['relation-picker', 'relation', 'relation-add', 'interruption', 'termination', 'slot', 'function', 'branches'] :
+            ['relation','relation-add'].includes(key) ? ['relation-picker', 'relation', 'relation-add', 'interruption', 'termination'] :
             (key === 'function' || key === 'slot') ? ['slot', 'function', 'branches'] : [key];
         keys.forEach(blockKey => {
             const selector = `[data-hr-employee-block="${blockKey}"]`;
@@ -950,7 +975,8 @@
                 return;
             }
             if (!next) {
-                if (blockKey !== 'termination') throw new Error('Obnovená karta nemá požadovaný blok.');
+                // Po posledním vztahu přirozeně zmizí také přerušení; nejde o chybu obnovení.
+                if (blockKey !== 'termination' && !(key === 'termination' && blockKey === 'interruption')) throw new Error('Obnovená karta nemá požadovaný blok.');
                 current.remove();
                 return;
             }
@@ -1033,6 +1059,12 @@
         event.preventDefault();
         event.stopPropagation();
         if (employeeSaving || !employeeChanged(form) || !form.reportValidity()) return;
+        // Ukončení přepne aktuální smlouvu i přiřazení; jejich rozpracované hodnoty nesmíme přenést na jiný vztah.
+        if (form.dataset.hrEmployeeForm === 'termination' && editableForms(card).some(other => other !== form
+            && ['relation','relation-add','interruption','slot','function','branches'].includes(other.dataset.hrEmployeeForm) && employeeChanged(other))) {
+            employeeNotice(card, 'termination', 'Nejprve uložte rozepsané změny pracovních vztahů, přerušení a přiřazení. Potom ukončete vybraný vztah.', false);
+            return;
+        }
         // Pridani dalsiho vztahu nesmi presmerovat rozepsane ukonceni nebo upravu na novou smlouvu.
         if (form.dataset.hrEmployeeForm==='relation-add' && editableForms(card).some(other=>other!==form
             && ['relation','interruption','termination'].includes(other.dataset.hrEmployeeForm) && employeeChanged(other))) {
@@ -1109,7 +1141,10 @@
             if (save) save.textContent=files.length>1?'Uložit vybrané dokumenty':'Uložit vybraný dokument';
         }
         const form = event.target.form;
-        if (form && employeeForms.has(form)) syncEmployeeSave(form);
+        if (form && employeeForms.has(form)) {
+            if (field.matches?.('[data-hr-license-b]')) syncEmployeeLicense(form);
+            syncEmployeeSave(form);
+        }
     }));
 
     let leaveDialog = null;

@@ -1,106 +1,42 @@
 <?php
-/* =========================
-   0a) Registrace zarizeni (JSON)
-   ========================= */
-if (isset($_GET['action']) && (string)$_GET['action'] === 'registrace_check') {
-    header('Content-Type: application/json; charset=utf-8');
-
-    $loginOk = !empty($_SESSION['login_ok']);
-    $cbAuthOk = !empty($_SESSION['cb_auth_ok']);
-    $cbUser = $_SESSION['cb_user'] ?? null;
-    $idUser = (is_array($cbUser) && isset($cbUser['id_user'])) ? (int)$cbUser['id_user'] : 0;
-
-    if ((!$loginOk && !$cbAuthOk) || $idUser <= 0) {
-        echo json_encode([
-            'ok' => true,
-            'paired' => false,
-            'debug' => [
-                'login_ok' => $loginOk,
-                'cb_auth_ok' => $cbAuthOk,
-                'id_user' => $idUser,
-                'reason' => 'missing_login_flow_session',
-            ],
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    $paired = false;
-    $deviceId = 0;
-    $stmt = db()->prepare('
-        SELECT id
-        FROM push_zarizeni
-        WHERE id_user=? AND aktivni=1
-        LIMIT 1
-    ');
-    if ($stmt) {
-        $stmt->bind_param('i', $idUser);
-        $stmt->execute();
-        $stmt->store_result();
-        $paired = ($stmt->num_rows > 0);
-        $stmt->bind_result($deviceId);
-        if ($paired) {
-            $stmt->fetch();
-            $deviceId = (int)$deviceId;
-        }
-        $stmt->close();
-    }
-
-    $loginPromoted = false;
-    if ($paired && !$loginOk && $cbAuthOk) {
-        $localUserId = (int)($_SESSION['cb_local_login_user_id'] ?? 0);
-        if ($localUserId > 0) {
-            require_once __DIR__ . '/prvni_vstup.php';
-            $localUser = cb_prvni_vstup_user(db(), $localUserId);
-            if (!is_array($localUser)) {
-                echo json_encode(['ok' => false, 'err' => 'Lokální účet neexistuje.'], JSON_UNESCAPED_UNICODE);
-                exit;
-            }
-            cb_prvni_vstup_dokonci_login(db(), $localUser);
-            $loginPromoted = true;
-        } else {
-        echo json_encode(['ok' => false, 'err' => 'Přihlášení není navázáno na lokální účet. Přihlaste se znovu.'], JSON_UNESCAPED_UNICODE);
-        exit;
-        }
-    }
-
-    echo json_encode([
-        'ok' => true,
-        'paired' => $paired,
-        'debug' => [
-            'login_ok' => !empty($_SESSION['login_ok']),
-            'cb_auth_ok' => !empty($_SESSION['cb_auth_ok']),
-            'id_user' => $idUser,
-            'device_id' => $deviceId,
-            'login_promoted' => $loginPromoted,
-        ],
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+declare(strict_types=1);
+/* Zpracuje a audituje konkrétní pokus párování; jeho zrušení či vypršení nikdy neruší existující registraci telefonu. */
+require_once __DIR__.'/parovani_zarizeni.php';
+cb_parovani_http();
+$pairAction=(string)($_GET['action']??'');
+if (!in_array($pairAction,['registrace_check','registrace_abort'],true)) return;
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+require_once __DIR__.'/prvni_vstup.php';
+require_once __DIR__.'/ochrana_crf.php';
+$idUser=(int)($_SESSION['cb_user']['id_user']??0);
+if ($idUser<=0 || (empty($_SESSION['login_ok']) && empty($_SESSION['cb_auth_ok']))) {
+    http_response_code(401);echo '{"ok":false}';exit;
 }
-
-if (isset($_GET['action']) && (string)$_GET['action'] === 'registrace_abort') {
-    header('Content-Type: application/json; charset=utf-8');
-
-    $loginOk = !empty($_SESSION['login_ok']);
-    $cbAuthOk = !empty($_SESSION['cb_auth_ok']);
-    $cbUser = $_SESSION['cb_user'] ?? null;
-    $idUser = (is_array($cbUser) && isset($cbUser['id_user'])) ? (int)$cbUser['id_user'] : 0;
-
-    if (($loginOk || $cbAuthOk) && $idUser > 0) {
-        $stmt = db()->prepare('
-            UPDATE push_parovani
-            SET aktivni=0
-            WHERE id_user=? AND aktivni=1 AND pouzito_kdy IS NULL
-        ');
-        if ($stmt) {
-            $stmt->bind_param('i', $idUser);
-            $stmt->execute();
-            $stmt->close();
-        }
+if ($pairAction==='registrace_abort') {
+    if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !cb_crf_platny()) {http_response_code(403);echo '{"ok":false}';exit;}
+    // Zrušení patří jen pokusu této session, nikoli všem rozpracovaným telefonům uživatele.
+    $id=(int)($_SESSION['cb_parovani_pokus']['id']??0);
+    if ($id>0 && cb_parovani_schema(db())) {
+        db()->begin_transaction();
+        try{
+        $stmt=db()->prepare("UPDATE push_parovani SET aktivni=0,stav='zruseno',duvod='zruseno' WHERE id=? AND id_user=? AND pouzito_kdy IS NULL");
+        $stmt->bind_param('ii',$id,$idUser);$stmt->execute();$stmt->close();
+        cb_zarizeni_udalost(db(),'is',$idUser,1,null,'parovani_zruseno','Uživatel ukončil pouze nedokončený pokus.',$idUser,$id);
+        db()->commit();
+        }catch(Throwable $error){db()->rollback();throw $error;}
     }
-
-    $_SESSION = [];
-    session_destroy();
-
-    echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
-    exit;
+    cb_session_forget_auth();unset($_SESSION['cb_local_login_user_id']);
+    echo '{"ok":true}';exit;
 }
+$user=cb_prvni_vstup_user(db(),$idUser);
+if (!$user) {http_response_code(401);echo '{"ok":false}';exit;}
+$paired=cb_parovani_dokoncene(db(),$user);
+$r=cb_parovani_nacti(db(),(int)($_SESSION['cb_parovani_pokus']['id']??0),$idUser);
+$reason=$r ? (string)$r['duvod'] : '';
+$seconds=$r ? max(0,(int)$r['zbyva_sec']) : 0;
+if ($r && !$paired && $seconds===0 && in_array($reason,['vytvoreno','otevreno'],true)) $reason='vyprselo';
+if ($paired && empty($_SESSION['login_ok'])) cb_prvni_vstup_dokonci_login(db(),$user);
+echo json_encode(['ok'=>true,'paired'=>$paired,'poradi'=>(int)($r['poradi']??0),'zbyva_sec'=>$seconds,
+    'duvod'=>cb_parovani_duvod($reason),'cil'=>!empty($_SESSION['login_ok'])?cb_login_target_url():cb_login_url()],JSON_UNESCAPED_UNICODE);
+exit;

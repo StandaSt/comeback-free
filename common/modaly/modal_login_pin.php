@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Samostatne overeni PINem nebo push a povinna prvni zmena bez pristupu do obsahu IS. */
+/* Ověření PINem nebo push; existující registraci a výsledek odeslání popisuje stejně jako běžné přihlášení. */
 ?>
 <!doctype html>
 <html lang="cs">
@@ -17,7 +17,9 @@ declare(strict_types=1);
     <img class="cb-pin-logo" src="<?= h(cb_public_url('img/logo_comeback.png')) ?>" alt="Comeback">
     <h1><?= $pinPrvniZmena ? 'Nastavte si vlastní PIN' : 'Přihlašovací PIN' ?></h1>
     <p><?= $pinPrvniZmena ? 'Před prvním vstupem změňte počáteční PIN na vlastní čtyřmístný PIN.' : 'Zadejte svůj čtyřmístný PIN.' ?></p>
-    <?php if ($pinPush): ?><p class="cb-pin-push-status" role="status">Přihlášení můžete také potvrdit v notifikaci na telefonu.</p><?php endif; ?>
+    <?php if ($pinPush): ?><p class="cb-pin-push-status" role="status"><?= !empty($_SESSION['cb_pin_ceka']['push_odeslan'])
+        ? 'Na vaše registrované zařízení byla odeslána ověřovací notifikace.'
+        : 'Máte registrované zařízení, ale ověřovací notifikaci se nepodařilo odeslat. Můžete pokračovat PINem.' ?></p><?php endif; ?>
     <?php if ($pinMessage !== ''): ?><p class="cb-pin-error" role="alert"><?= h($pinMessage) ?></p><?php endif; ?>
     <?php if ($pinPrvniZmena): ?>
     <form method="post" action="<?= h(cb_root_url('index.php')) ?>" data-pin-change>

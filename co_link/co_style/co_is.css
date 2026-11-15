@@ -1,4 +1,4 @@
-/* Prizpusobeni spolecnych casti Co-Linku pri vlozeni do informacniho systemu. */
+/* Prizpusobeni Co-Linku v IS vcetne kompaktni jednoradkove hlavicky konverzace. */
 
 /* Uvnitr IS patri navigace do jeho standardniho menu a obsah prejima jeho typografii a barvy. */
 body.is-embedded {
@@ -23,7 +23,7 @@ body.is-embedded {
 }
 
 .is-embedded .chat-head {
-  min-height:46px;
+  min-height:40px;
   padding:4px 0;
 }
 
@@ -31,7 +31,7 @@ body.is-embedded {
   font-size:18px;
   font-weight:400;
   letter-spacing:0;
-  margin:0 0 2px;
+  margin:0;
 }
 
 .is-embedded .chat-head .icon-button {

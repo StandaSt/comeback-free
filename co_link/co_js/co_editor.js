@@ -1,4 +1,4 @@
-/* Co-Link: editor se zachovanim kurzoru, formatovanim, emoji a predanim souboru ze schranky k priloham zpravy. */
+/* Co-Link: editor s formátováním, vloženými obrázky a horním úchytem pro změnu výšky hlavní zprávy. */
 (() => {
   'use strict';
   // Kazda instance ma vlastni vyber, obsah i ovladani; pouziva se pro novou zpravu i jeji upravu.
@@ -27,20 +27,40 @@
     // removeFormat sam o sobe pri pouhem kurzoru nevypne format dalsiho psani; vypneme ho vyslovne.
     function resetFormat(){focus();document.execCommand('removeFormat',false,null);for(const name of ['bold','italic','underline']){if(document.queryCommandState(name))document.execCommand(name,false,null);}document.execCommand('foreColor',false,'#000000');changed();}
     control('Tx','Odstranit formátování',resetFormat);
+    // Hlavní editor roste nahoru do historie; pointer capture drží tah i mimo pohybující se úchyt.
+    if(id==='message-text'){
+      host.classList.add('editor-resizable');
+      const grip=document.createElement('button');grip.type='button';grip.className='editor-resize';grip.textContent='↕';
+      grip.setAttribute('aria-label','Změnit výšku zprávy');grip.setAttribute('aria-controls',id);
+      grip.title='Tahem nahoru zvětšit, dolů zmenšit. Lze použít i šipky nahoru a dolů.';
+      toolbar.append(grip);let drag=null;
+      // Meze zůstávají v CSS; po omezení výšky uložíme skutečný rozměr i pro další tah a klávesnici.
+      function setHeight(height){body.style.height=Math.max(0,height)+'px';body.style.height=getComputedStyle(body).height;}
+      grip.addEventListener('pointerdown',e=>{if(e.button!==0||drag)return;e.preventDefault();remember();drag={pointer:e.pointerId,y:e.clientY};grip.setPointerCapture(e.pointerId);host.classList.add('editor-resizing');});
+      grip.addEventListener('pointermove',e=>{if(!drag||drag.pointer!==e.pointerId)return;setHeight(parseFloat(getComputedStyle(body).height)+drag.y-e.clientY);drag.y=e.clientY;});
+      // Zrušení gesta a ztráta zachycení musí vždy vrátit běžné označování textu.
+      function stopResize(e){if(!drag||drag.pointer!==e.pointerId)return;drag=null;host.classList.remove('editor-resizing');if(grip.hasPointerCapture(e.pointerId))grip.releasePointerCapture(e.pointerId);}
+      for(const event of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(event,stopResize);
+      grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();setHeight(parseFloat(getComputedStyle(body).height)+(e.key==='ArrowUp'?32:-32));});
+    }
     const emoji=control('☺','Vložit emoji',()=>{remember();window.CoEmoji.open(emoji,value=>insert(value));},footer);
     if(onMention)control('@','Zmínit kolegu',()=>{insert('@');onMention();},footer);
     // Zminka ma v editoru citelne jmeno; do ulozeneho textu se vraci stabilni ID kolegy.
     function plain(host,text){for(const part of text.split(/(@\[[^\]\r\n]{1,100}\]\([0-9]+\))/g)){const match=part.match(/^@\[([^\]]+)\]\(([0-9]+)\)$/);if(match){const span=document.createElement('span');span.className='mention';span.contentEditable='false';span.dataset.mention=match[2];span.textContent='@'+match[1];host.append(span);}else host.append(document.createTextNode(part));}}
     // Pouze vlastni textove uzly se pripadne prevedou na HTML pro nativni vlozeni zminky.
     function insert(text){focus();if(/^@\[[^\]]+\]\([0-9]+\)\s*$/.test(text)){const holder=document.createElement('span');plain(holder,text);document.execCommand('insertHTML',false,holder.innerHTML);}else document.execCommand('insertText',false,text);changed();}
-    // Soubory (vcetne vystrizku bez HTML) prevezme formular; text vlozime jen jednou a bez ciziho HTML.
+    // Místo obrázku rezervujeme hned; neviditelný text za náhledem umožní pokračovat v psaní i v Chromiu.
+    function imageSlot(file){focus();const slot=document.createElement('span');slot.dataset.coUploading='1';slot.contentEditable='false';const img=document.createElement('img'),url=URL.createObjectURL(file);img.src=url;img.className='co-inline-image';img.alt='Nahrávám obrázek…';slot.append(img);const range=getSelection().getRangeAt(0);range.deleteContents();range.insertNode(slot);const tail=document.createTextNode("\u200b");slot.after(tail);range.setStart(tail,1);range.collapse(true);getSelection().removeAllRanges();getSelection().addRange(range);remember();let released=false;
+      // Objektová URL žije jen do dokončení uploadu; odstraněné místo už znovu nevkládáme.
+      return {complete(id){if(body.contains(slot)){slot.replaceWith(CoText.image(id));changed();}},release(){if(!released){URL.revokeObjectURL(url);released=true;}if(body.contains(slot)){slot.remove();changed();}}};}
+    // Přijímáme pouze soubory a prostý text; HTML ze schránky nikdy nevkládáme.
     body.addEventListener('paste',e=>{
       e.preventDefault();remember();
       const clipboard=e.clipboardData,text=(clipboard?.getData('text/plain')||'').slice(0,20000);
       const files=Array.from(clipboard?.files||[]);
       if(!files.length)for(const item of Array.from(clipboard?.items||[])){if(item.kind==='file'){const file=item.getAsFile();if(file)files.push(file);}}
       if(text)insert(text);
-      if(files.length&&onPasteFiles)onPasteFiles(files);
+      if(files.length&&onPasteFiles){const slots=new Map();for(const file of files)if(/^image\/(png|jpeg|gif|webp)$/.test(file.type))slots.set(file,imageSlot(file));Promise.resolve().then(()=>onPasteFiles(files,(file,attachment)=>slots.get(file)?.complete(attachment.id))).finally(()=>{for(const slot of slots.values())slot.release();}).catch(()=>{});}
     });
     body.addEventListener('drop',e=>e.preventDefault());body.addEventListener('input',changed);
     for(const event of ['keyup','mouseup','touchend','blur'])body.addEventListener(event,remember);

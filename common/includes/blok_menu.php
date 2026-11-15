@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib/osoba_jmeno.php';
 /* Samostatny E-mail se zapojuje s vlastnim pravem 800 a udalostmi navigace.
  Účel: Jediný renderer menu a uživatelského zápatí vcetne Co-Linku; přijímá výslovný kontext modulu.
- Přehled verzí otevírá informační kolečko vlevo vedle odhlášení.
+ Přehled verzí otevírá informační kolečko vlevo vedle odhlášení; Co-Tým nabízí instalační QR před Administrací.
  Časovač používá šest hodin od poslední skutečné akce společně se serverovou kontrolou. */
 
 if (!function_exists('cb_blok_menu_h')) {
@@ -209,6 +209,8 @@ if (!function_exists('cb_render_blok_menu')) {
             </ul>
 
             <div class="blok_menu_bottom">
+                <?php // Instalační nabídka Co-Týmu patří jen do menu tohoto modulu, před Administraci. ?>
+                <?php if ($module === 'ukoly') require __DIR__.'/../../ukoly/uk_includes/uk_tym_instalace_menu.php'; ?>
                 <?php cb_render_blok_menu_admin($module); ?>
                 <?php cb_render_blok_menu_user($module); ?>
             </div>

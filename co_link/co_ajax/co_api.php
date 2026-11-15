@@ -5,9 +5,10 @@ require_once __DIR__.'/../../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('co_link');
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Co-Link: HTTP kontroly a směrování včetně statistiky s právem 704 a evidence skutečné aktivity; identitu nové evidence ověřuje před změnou zařízení. */
+/* Co-Link: ověřené HTTP akce včetně vlastní evidence oprávnění push; registraci telefonu IS nikdy nemění. */
 require_once __DIR__ . '/../co_lib/co_data.php';
 require_once __DIR__ . '/../co_lib/co_vyrizeni.php';
+require_once __DIR__ . '/../co_lib/co_ukoly.php';
 // QR sluzby nacitaji jednotlive DB operace; pri samotnem include zadny QR dotaz neprobehne.
 require_once __DIR__ . '/../co_lib/co_qr_vytvoreni.php';
 require_once __DIR__ . '/../co_lib/co_qr_pripojeni.php';
@@ -17,6 +18,8 @@ require_once __DIR__ . '/../co_lib/co_sprava_zarizeni.php';
 require_once __DIR__ . '/../co_lib/co_nastaveni.php';
 require_once __DIR__ . '/../co_lib/co_vyuziti.php';
 require_once __DIR__ . '/../co_lib/co_podrobnosti_konverzace.php';
+// Zmenu clenstvi skupiny overuje samostatna sluzba podle skutecneho zakladatele.
+require_once __DIR__ . '/../co_lib/co_skupina_clenove.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -75,14 +78,20 @@ try {
     if($method==='GET' && !in_array($action,$readActions,true)) co_chyba('Tato akce vyžaduje POST.',405);
     $out=[];
     switch($action) {
+        // Samostatny Co-Link predava svoji overenou identitu; nikoli ID z formulare.
+        case 'ukol_prijemci':
+            $out=['people'=>co_ukoly_prijemci($user)];break;
+        case 'ukol_vytvorit':
+            $out=['id'=>co_ukol_vytvorit($user,$d,$_FILES['prilohy']??[])];break;
         case 'vyuziti':
             $out=co_vyuziti_nacist($user,(string)($_GET['obdobi']??'30dni'),max(0,(int)($_GET['uzivatel']??0))); break;
         case 'vyuziti_aktivita':
             co_vyuziti_aktivita($user,(int)$identity['zarizeni'],$d); break;
         case 'otevreno':
+            cb_zarizeni_udalost(db(),'co_link',$user,1,(int)$identity['zarizeni'],'prihlaseni_dokonceno',($d['prostredi']??'')==='is'?'Otevřeno z vlastní session IS.':'Otevřeno ověřeným vlastním připojením Co-Linku.',$user);
             co_audit($user,'co_link_otevren',null,['prostredi'=>($d['prostredi']??'')==='is'?'IS':'Samostatný Co-Link','zarizeni'=>(int)$identity['zarizeni']]); break;
         case 'stav':
-            $out=['ja'=>['id'=>$user,'jmeno'=>$identity['jmeno']],'prava'=>co_prava($user),'konverzace'=>co_seznam($user),'vyrizeni'=>co_vyrizeni_stav($user)]; break;
+            $out=['ja'=>['id'=>$user,'jmeno'=>$identity['jmeno']],'prava'=>co_prava($user),'konverzace'=>co_seznam($user),'vyrizeni'=>co_vyrizeni_stav($user),'ukoly'=>co_ukoly_dostupne($user)]; break;
         case 'lide':
             // Ciselniky maji vlastni DB operace; jejich pole a poradi zustavaji zachovany.
             require_once __DIR__ . '/../co_db/co_sloty_nacist.php';
@@ -108,6 +117,7 @@ try {
             $out=co_zprava_precteni($user,(int)($_GET['zprava']??0)); break;
         case 'reakce': co_reakce($user,(int)($d['zprava']??0),(string)($d['emoji']??'')); break;
         case 'soukroma': $out=co_soukroma($user,$d); break;
+        case 'skupina_clenove': co_skupina_clenove_ulozit($user,$d); break;
         case 'kanal_ulozit': $out=co_kanal_uloz($user,$d); break;
         case 'kanaly':
             $out=co_kanaly_sprava($user); break;
@@ -123,6 +133,8 @@ try {
             co_zarizeni_odhlasit($identity['zarizeni'],$user); break;
         case 'push':
             co_zarizeni_push_ulozit($identity['zarizeni'],$d,$user); break;
+        case 'push_opravneni':
+            cb_zarizeni_opravneni(db(),'co_link',$user,1,(int)$identity['zarizeni'],(string)($d['permission']??'unknown')); break;
         case 'nastaveni':
             $out=co_nastaveni_nacist(); break;
         case 'nastaveni_ulozit':

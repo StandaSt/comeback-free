@@ -1,4 +1,4 @@
-/* Účel souboru: Přidává volitelné sloty po dnech, automaticky ukládá platné úpravy a chrání rozepsaná data. */
+/* Účel souboru: Přidává volitelné sloty po dnech, ověřuje čtvrthodinové časy, automaticky ukládá platné úpravy a chrání rozepsaná data. */
 (function () {
   'use strict';
 
@@ -67,7 +67,7 @@
       if (!from.value || !to.value) message='Vyplňte oba časy slotu.';
       else if (minutes(to.value)<=minutes(from.value)) message='Konec slotu musí být později než začátek.';
       else if (minutes(to.value)>minutes(closing)) message='Slot nemůže končit po zavírací době.';
-      else if (Number(from.value.slice(3,5))%30 || (Number(to.value.slice(3,5))%30 && to.value!==closing)) message='Nastavte čas po 30 minutách.';
+      else if (Number(from.value.slice(3,5))%15 || (Number(to.value.slice(3,5))%15 && to.value!==closing)) message='Nastavte čas po 15 minutách.';
       to.setCustomValidity(message);
       if(message) valid=false;
     });

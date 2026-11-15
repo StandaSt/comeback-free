@@ -3,12 +3,34 @@
 
 /*
  * Účel souboru: Spouští a sleduje online aktualizaci dat Restie.
- * Vizuální stav stránky řídí společná navigace PP, nikoli tento datový klient.
+ * Selhání aktualizace oznamuje nad pracovní plochou a neblokuje další práci v IS.
  * Jednorazovou kontrolu po loginu spusti az nactena stranka v libovolnem modulu.
  */
 
 (function (w) {
   const CB_RESTIA = w.CB_RESTIA || (w.CB_RESTIA = {});
+  const failureMessage = 'Selhala aktualizace dat z Restie.';
+
+  // Upozornění je mimo měněnou PP, proto přetrvá i po přepnutí modulu.
+  function showFailure() {
+    let notice = document.getElementById('cb-restia-warning');
+    const host = document.querySelector('[data-cb-workspace]');
+    if (!notice && host) {
+      notice = document.createElement('div');
+      notice.id = 'cb-restia-warning';
+      notice.className = 'cb_restia_warning';
+      notice.setAttribute('role', 'alert');
+      notice.textContent = failureMessage;
+      host.prepend(notice);
+    }
+    return { ok: false, completed: 0, error: failureMessage };
+  }
+
+  // Pouhé přeskočení importu nepotvrzuje, že se podařilo obnovit data.
+  function clearFailure() {
+    const notice = document.getElementById('cb-restia-warning');
+    if (notice) notice.remove();
+  }
 
   function requestUrl() {
     return String(w.location.href || (w.CB_ENDPOINT || 'index.php'));
@@ -114,12 +136,15 @@
       headers: { 'X-Comeback-Restia-After-Login': '1', 'Accept': 'application/json' },
       credentials: 'same-origin'
     }).then(readJson).then((state) => {
+      if (!state || state.ok !== true) {
+        showFailure();
+        return;
+      }
       if (state && state.ok === true && state.checked === true) {
+        clearFailure();
         w.dispatchEvent(new CustomEvent('cb:restia-finished'));
       }
-    }).catch(() => {
-      // Neuspesna aktualizace nesmi prerusit praci; stari dat dal ukazuje hlavicka.
-    });
+    }).catch(showFailure);
   }
 
   CB_RESTIA.fetchState = fetchState;
@@ -129,6 +154,7 @@
     const stateJob = triggerRestia ? triggerCheck(opts) : fetchState();
 
     return stateJob.then((state) => {
+      if (!state || state.ok !== true) throw new Error(failureMessage);
       const running = !!(state && Number(state.active || 0) === 1);
       if (!running) {
         const completed = triggerRestia && Number(state && state.completed || 0) === 1;
@@ -137,10 +163,13 @@
       return waitForFinish(opts).then((finishedState) => ({ state: finishedState || {}, finished: true }));
     }).then((result) => {
       if (result.finished) {
+        if (result.state.ok !== true) throw new Error(failureMessage);
+        // Ukončení cizího běhu samo nepotvrzuje úspěšný import.
+        if (Number(result.state.completed || 0) === 1) clearFailure();
         w.dispatchEvent(new CustomEvent('cb:restia-finished'));
       }
       return result.state;
-    });
+    }).catch(showFailure);
   };
   if (document.readyState === 'complete') {
     w.setTimeout(checkAfterLogin, 0);

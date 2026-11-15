@@ -1,5 +1,5 @@
 <?php
-/* Účel: Formulář data, typu, modulu a textu změny s právem 112 a společným denním přehledem. */
+/* Účel: Přidání novinky a společný denní přehled s řádkovou editací a viditelností pro právo 112. */
 declare(strict_types=1);
 require_once __DIR__ . '/../../common/lib/verzovani.php';
 if (!cb_verze_sprava_povolena()) {
@@ -42,7 +42,8 @@ $url = cb_root_url('index.php?m=administrace&page=zmeny_is');
     </form>
     <h2 class="blok_title">Zadané změny</h2>
     <?php if ($chyba === ''): ?>
-        <?= cb_verze_prehled_html($prehled['radky']) ?>
+        <?php if ($prehled['migrace']): ?><p class="cb_verze_notice">Editace a skrývání novinek vyžadují spuštění SQL pro sloupec zobrazit.</p><?php endif; ?>
+        <?= cb_verze_prehled_html($prehled['radky'], $prehled['sprava']) ?>
         <nav class="admin_verze_paging" aria-label="Stránky změn">
             <?php if ($strana > 0): ?><a href="<?= h($url . '&verze_strana=' . ($strana - 1)) ?>">Novější změny</a><?php endif; ?>
             <?php if ($prehled['dalsi']): ?><a href="<?= h($url . '&verze_strana=' . ($strana + 1)) ?>">Starší změny</a><?php endif; ?>

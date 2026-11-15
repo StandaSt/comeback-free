@@ -8,7 +8,11 @@ require_once __DIR__ . '/osoba_jmeno.php';
  * Resi overeni pozvanky, ulozeni lokalniho hesla a pripravu identity.
  * Dokonceni loginu muze jednorazove aktivovat vyvojove prebrani prav USER 1.
  * Dokonceny login pouze naplanuje kontrolu Restie po nacteni prihlaseneho IS.
- * Pri novem ci dokoncenem loginu uklizi priznak obnovy registrace 2FA notifikaci.
+ * Podepsanou v2 či prošlou v2/v3 cookie obnoví po správném hesle jen vůči platné registraci; v1 ani cizí podpis nestačí.
+ * Zaznamenává metodu vstupu a posouzení cookie do trvalé historie zařízení.
+ * Při nerozpoznaném mobilu s existující registrací uloží důvod odmítnutí cookie bez její hodnoty a bez notifikace.
+ * Pro ověřovací odkazy načítá odděleně platný hlavní e-mail HR; přihlašovací adresa účtu zůstává samostatná.
+ * Výsledek odeslání push odděluje od existence registrovaného zařízení, aby UI nehlásilo neodeslanou zprávu.
  * Novému loginu uloží začátek šestihodinové posuvné platnosti od uživatelské aktivity.
  * Ucet s nastavenym PINem nabizi PIN i push; otevreny PIN musi byt zmenen pred dokoncenim kterekoli cesty.
  */
@@ -28,6 +32,7 @@ function cb_prvni_vstup_user(mysqli $db, int $idUser): ?array
             osobni.jmeno,
             osobni.prijmeni,osobni.druhe_jmeno,osobni.titul_za,
             u.email,
+            (SELECT e.email FROM hr_email e WHERE e.id_person=p.id_person AND e.platny=1 AND e.hlavni=1 ORDER BY e.id_email DESC LIMIT 1) AS hr_email,
             (SELECT t.telefon FROM hr_telefon t WHERE t.id_person = p.id_person AND t.platny = 1 AND t.hlavni = 1 ORDER BY t.id_telefon DESC LIMIT 1) AS telefon,
             p.aktivni,
             u.heslo_hash
@@ -177,12 +182,15 @@ function cb_prvni_vstup_dokonci_login(mysqli $db, array $user): bool
         cb_pc_session_activate($db, $idUser, $idLogin);
     } catch (Throwable $e) {
         cb_db_clear_online_login_flags($db, $idUser, $idLogin);
+        cb_pc_session_revoke_current($db,'evidence_prihlaseni_chyba');
         throw $e;
     }
     require_once __DIR__ . '/../db/db_login_blok_info.php';
     cb_db_fill_login_info_session($db, $idUser, $idLogin);
     cb_login_load_settings_to_session($idUser);
     $_SESSION['login_ok'] = 1;
+    // Pouze dokončení opraveným tokem vydává relaci nové bezpečnostní verze.
+    $_SESSION['cb_auth_policy'] = 2;
     unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava']);
     unset($_SESSION['cb_auth_ok'], $_SESSION['cb_2fa_token'], $_SESSION['cb_token'], $_SESSION['cb_prvni_vstup_user_id'], $_SESSION['cb_prvni_vstup_platnost_do'], $_SESSION['cb_local_login_user_id'], $_SESSION['cb_2fa_obnova_registrace']);
     $_SESSION['cb_timeout_min'] = 360;
@@ -194,6 +202,10 @@ function cb_prvni_vstup_dokonci_login(mysqli $db, array $user): bool
         cb_db_login_aktivita_ulozit($db, $idUser, $idLogin, date('Y-m-d H:i:s', $_SESSION['cb_last_activity_ts']),
             cb_login_platnost_do($_SESSION['cb_last_activity_ts'])->format('Y-m-d H:i:s'));
         cb_prebrani_prav_po_loginu($db, $idUser);
+        // Úspěch zapisujeme až po všech povinných krocích, nikoli před případným selháním dokončení.
+        cb_zarizeni_udalost($db,'is',$idUser,1,null,'prihlaseni_dokonceno',
+            (string)($_SESSION['cb_login_metoda']??'overeny_vstup'),$idUser,$idLogin);
+        unset($_SESSION['cb_pin_metoda']);
     } catch (Throwable $error) {
         // Chybne prevzeti nesmi nechat otevrenou session s plnymi adminskymi pravy.
         cb_db_clear_online_login_flags($db, $idUser, $idLogin);
@@ -209,6 +221,7 @@ function cb_prvni_vstup_dokonci_login(mysqli $db, array $user): bool
 /* Zahaji lokalni login a vrati prime presmerovani pro overeni na stejnem mobilu. */
 function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint = ''): ?string
 {
+    $_SESSION['cb_login_metoda']='heslo';
     unset($_SESSION['cb_2fa_obnova_registrace']);
     if ((int)($user['aktivni'] ?? 0) !== 1) {
         throw new RuntimeException('Osoba je v HR neaktivní a nemůže se přihlásit do IS.');
@@ -218,6 +231,23 @@ function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint 
     $on2fa = 1;
     $row = $db->query('SELECT on_2fa FROM set_system WHERE id_set=1 LIMIT 1')->fetch_assoc();
     if (is_array($row)) { $on2fa = (int)$row['on_2fa']; }
+    // Stejný registrovaný prohlížeč již dokazuje druhý faktor. Povinnou první změnu PINu nadále hlídá centrální dokončení.
+    $knownDevice = cb_duveryhodne_zarizeni_cookie_id($db, $idUser, $deviceCookieReason);
+    $cookie=(string)($_COOKIE[cb_duveryhodne_zarizeni_cookie_nazev()]??'');
+    // Tato funkce se volá až po správném hesle; obnova nikdy nevychází jen z čitelného ID v cookie.
+    $recover=$knownDevice>0 ? $knownDevice : cb_duveryhodne_zarizeni_cookie_id($db,$idUser,$recoverReason,true);
+    if($recover>0)cb_zarizeni_opravneni($db,'is',$idUser,1,$recover,(string)($_POST['oznameni_stav']??'unknown'));
+    cb_zarizeni_udalost($db,'is',$idUser,1,$recover?:null,'cookie_posouzena',$deviceCookieReason,$idUser,null,'',$knownDevice>0?'platna':'odmitnuta');
+    if($recover>0 && (str_starts_with($cookie,'v2.') || $knownDevice===0 || (int)(explode('.',$cookie)[2]??0)<time()+30*86400)){
+        if(!cb_duveryhodne_zarizeni_uloz_cookie($db,$idUser,$recover,'prihlaseni')) throw new RuntimeException(cb_duveryhodne_zarizeni_chyba_ulozeni());
+        cb_zarizeni_udalost($db,'is',$idUser,1,$recover,'cookie_obnova_vydana',$knownDevice>0?'Převod nebo prodloužení platného podepsaného dokladu.':'Po správném hesle ověřen podpis prošlého dokladu.',$idUser);
+        $knownDevice=$recover;
+    }
+    if ($knownDevice > 0 && $on2fa === 1 && (string)($GLOBALS['PROSTREDI'] ?? '') !== 'LOCAL') {
+        $_SESSION['cb_login_metoda']='heslo_registrovany_telefon';
+        if (cb_prvni_vstup_dokonci_login($db, $user)) $_SESSION['cb_duveryhodne_zarizeni_nacitam'] = 1;
+        return cb_login_url();
+    }
     $pinSettings = cb_pin_nastaveni($db, $idUser);
     if ($pinSettings !== null && cb_pin_nastaven($pinSettings)) {
         cb_pin_zahaj($db, $user, (string)($GLOBALS['PROSTREDI'] ?? '') !== 'LOCAL' && $on2fa === 1);
@@ -232,6 +262,7 @@ function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint 
     require_once __DIR__ . '/../db/db_user.php';
     cb_db_ensure_user_set($db, $idUser);
     if ((string)($GLOBALS['PROSTREDI'] ?? '') === 'LOCAL' || $on2fa !== 1) {
+        $_SESSION['cb_login_metoda']='heslo_bez_2fa_dle_nastaveni';
         cb_prvni_vstup_dokonci_login($db, $user);
         return null;
     }
@@ -250,9 +281,26 @@ function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint 
         return cb_login_url();
     }
 
-    $idAktualnihoZarizeni = cb_duveryhodne_zarizeni_podle_endpointu($db, $idUser, $deviceEndpoint);
-    $stejneZarizeni = ($idAktualnihoZarizeni === $idZarizeni);
+    // Jediná úzká stopa pro nerozpoznaný mobil: proč neprošla stávající cookie. O přístupu nerozhoduje.
+    if (($_SESSION['wait_spy_info']['typ'] ?? '') === 'mobil') {
+        try {
+            require_once __DIR__.'/../db/zapis_log_chyby.php';
+            $cookieName = cb_duveryhodne_zarizeni_cookie_nazev();
+            $data = ['id_zarizeni'=>$idZarizeni, 'duvod'=>$deviceCookieReason,
+                'ocekavana_cookie'=>$cookieName, 'https_cookie'=>(bool)session_get_cookie_params()['secure'],
+                'bezna_cookie_pritomna'=>isset($_COOKIE['cb_duveryhodne_zarizeni']),
+                'host_cookie_pritomna'=>isset($_COOKIE['__Host-cb_duveryhodne_zarizeni'])];
+            db_zapis_log_chyby($db,$idUser,'LOGIN','Rozpoznání registrovaného telefonu','LOGIN_DEVICE_COOKIE',
+                'Registrovaný mobil nerozpoznán: '.$deviceCookieReason,null,__FILE__,null,null,
+                json_encode($data,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),sendPush:false);
+        } catch (Throwable $error) {
+            // Selhání diagnostiky nesmí změnit ani přerušit původní bezpečný přihlašovací tok.
+            error_log('Přihlášení: důvod nerozpoznání mobilu se nepodařilo zaznamenat.');
+        }
+    }
+    // Endpoint zaslaný klientem není důkaz držení telefonu; neotevírá schvalovací stránku ani nezakládá důvěru.
     $token = bin2hex(random_bytes(32));
+    $_SESSION['cb_login_metoda']='heslo_schvaleni_telefonem';
     $ip = trim((string)($_SERVER['REMOTE_ADDR'] ?? '')) ?: 'UNKNOWN';
     $ua = trim((string)($_SERVER['HTTP_USER_AGENT'] ?? '')) ?: null;
     $limit = defined('CB_2FA_LIMIT_SEC') ? max(1, (int)CB_2FA_LIMIT_SEC) : 60;
@@ -261,14 +309,17 @@ function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint 
     $stmt->execute();
     $stmt->close();
     $_SESSION['cb_2fa_token'] = $token;
+    $_SESSION['cb_2fa_push_odeslan'] = false;
     unset($_SESSION['cb_auth_ok']);
 
-    if ($stejneZarizeni) {
-        return cb_module_url('provoz') . 'mobil/mobil_overeni.php?t=' . rawurlencode($token);
-    }
-
     require_once __DIR__ . '/../notifikace/notifikace_2fa.php';
-    cb_push_send_2fa($idUser, $token);
+    try { $_SESSION['cb_2fa_push_odeslan'] = cb_push_send_2fa($idUser, $token); }
+    catch (Throwable $pushError) {
+        // Výpadek transportu nezruší bezpečnou QR výzvu pro dříve ověřený prohlížeč ani nabídku e-mailové obnovy.
+        try{cb_push_audit_try_insert($idUser,$idZarizeni,'2fa_login','fail',null,get_class($pushError).': '.$pushError->getMessage());}
+        catch(Throwable $auditError){error_log('2FA: výsledek transportu se nepodařilo uložit do DB; user='.$idUser.'; device='.$idZarizeni);}
+        error_log('2FA: notifikaci se nepodařilo odeslat.');
+    }
     return null;
 }
 

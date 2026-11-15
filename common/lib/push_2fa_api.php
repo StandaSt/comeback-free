@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 /*
  * 2FA API (polling z PC + zrušení požadavku)
- * Po schvaleni pres QR nabidne obnovu registrace, pokud puvodni push odber zanikl.
+ * Dokončí pouze vlastní výzvu schválenou ověřeným a dosud aktivním zařízením.
  * Uctum s PINem potvrzuje soubeznou notifikaci bez obchazeni povinne prvni zmeny PINu.
+ * Odložené nerozpoznané otevření vyhodnotí podle výsledku, aby úspěšné přihlášení nevyvolalo poplach.
+ * Souběžný polling po dokončení vrátí skutečně přihlášenou session, nikoli zdánlivou expiraci.
  *
  * Použití:
  * - GET ?check=1   -> vrátí stav aktuální 2FA výzvy ze session (cb_2fa_token)
@@ -21,7 +23,11 @@ require_once __DIR__ . '/session_boot.php';
 require_once __DIR__ . '/app.php';
 require_once __DIR__ . '/system.php';
 require_once __DIR__ . '/../config/secrets.php';
+require_once __DIR__ . '/prihlaseni_zabezpeceni.php';
 header('Content-Type: application/json; charset=utf-8');
+// Vedlejší diagnostika nesmí obejít vlastní chybovou odpověď přihlášení při výpadku DB.
+try { cb_2fa_neoverene_vyrid(db()); }
+catch (Throwable $error) { error_log('2FA: odloženou diagnostiku se nepodařilo spustit.'); }
 
 // PIN ma vlastni omezenou session; puvodni polling nesmi vynulovat jeho stav pri pouhe expiraci notifikace.
 if (isset($_SESSION['cb_pin_ceka'])) {
@@ -61,7 +67,9 @@ $token = '';
 try {
     $token = (string)($_SESSION['cb_2fa_token'] ?? '');
     if ($token === '') {
-        echo json_encode(['ok' => true, 'stav' => 'exp'], JSON_UNESCAPED_UNICODE);
+        $loggedIn=!empty($_SESSION['login_ok']) && (int)($_SESSION['cb_auth_policy']??0)===2
+            && (int)($_SESSION['cb_user']['id_user']??0)>0;
+        echo json_encode(['ok' => true, 'stav' => $loggedIn?'ok':'exp'], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -88,6 +96,7 @@ try {
             $stmt->close();
         }
 
+        cb_2fa_neoverene_vyrid($conn);
         cb_2fa_cleanup_session();
         echo json_encode(['ok' => true, 'stav' => 'ne'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -135,6 +144,7 @@ try {
                 $stmt->close();
             }
 
+            cb_2fa_neoverene_vyrid($conn);
             cb_2fa_cleanup_session();
             echo json_encode(['ok' => true, 'stav' => 'exp'], JSON_UNESCAPED_UNICODE);
             exit;
@@ -148,15 +158,15 @@ try {
         $localUserId = (int)($_SESSION['cb_local_login_user_id'] ?? 0);
         if ($localUserId > 0) {
             require_once __DIR__ . '/prvni_vstup.php';
+            require_once __DIR__ . '/prihlaseni_zabezpeceni.php';
+            if (!cb_2fa_schvaleni_platne($conn, $token, $localUserId)) {
+                cb_2fa_cleanup_session();
+                echo json_encode(['ok'=>false, 'stav'=>'exp', 'err'=>'Schválení zařízení již není platné. Přihlaste se znovu.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             $localUser = cb_prvni_vstup_user($conn, $localUserId);
             if (!is_array($localUser)) {
                 throw new RuntimeException('Lokální účet neexistuje.');
-            }
-            require_once __DIR__ . '/push_odber.php';
-            // Stale vyzadujeme schvalene 2FA; teprve potom se smi obnovit nefunkcni registrace telefonu.
-            if (cb_push_obnova_po_schvaleni($conn, $localUserId)) {
-                echo json_encode(['ok' => true, 'stav' => 'ok'], JSON_UNESCAPED_UNICODE);
-                exit;
             }
             cb_prvni_vstup_dokonci_login($conn, $localUser);
             echo json_encode(['ok' => true, 'stav' => 'ok'], JSON_UNESCAPED_UNICODE);
@@ -181,7 +191,8 @@ try {
 } catch (Throwable $e) {
     cb_2fa_notify_error_admin_once($token);
     http_response_code(500);
-    echo json_encode(['ok' => false, 'err' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    // Technická odpověď nesmí zveřejnit SQL ani identifikátory odběru.
+    echo json_encode(['ok' => false, 'err' => 'Ověření se nepodařilo dokončit. Zkuste to znovu nebo použijte přihlášení e-mailem.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

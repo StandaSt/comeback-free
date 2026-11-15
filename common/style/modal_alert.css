@@ -4,6 +4,7 @@
  * Prihlasovaci volby mobil/e-mail maji vlastni ikony primo v popisku.
  * Samostatny stav odeslaneho prihlasovaciho e-mailu zobrazuje pouze text.
  * QR zaloha schvaleni prihlaseni zustava viditelna i na dotykovych zarizenich.
+ * Mobilní zobrazení přihlašovacích modálů lze při nejasné identifikaci změnit ihned místní volbou.
  */
 
 :root{
@@ -1115,4 +1116,25 @@ code{
     height: clamp(150px, 48vw, 190px);
   }
 
+}
+
+/* Třídu přepíná pouze vzhledová diagnostika; QR, polling a ověření zařízení zůstávají stejné. */
+html.cb-device-mobile .modal-login-page .modal-overlay {
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+}
+html.cb-device-mobile .modal-login-page .modal {
+  width: min(440px, calc(100vw - 28px));
+  padding: 16px;
+}
+html.cb-device-mobile .modal-login-page .modal-input {
+  min-height: 44px;
+  font-size: 16px;
+}
+html.cb-device-mobile .modal-login-page .modal-btn,
+html.cb-device-mobile .modal-login-page .modal-x {
+  min-height: 44px;
+}
+html.cb-device-mobile .modal-login-page .modal-copy,
+html.cb-device-mobile .modal-login-page .modal-status-center {
+  font-size: 16px;
 }

@@ -1,4 +1,4 @@
-/* Účel: Zobrazí změny přesně nad responzivní PP, stránkuje je a při zavření zachová původní plochu. */
+/* Účel: Zobrazí novinky nad responzivní PP a obslouží řádkovou editaci i viditelnost ve společném přehledu a správě. */
 (function () {
   'use strict';
   var dialog = document.getElementById('cb-verze-dialog');
@@ -12,6 +12,132 @@
   var workspaceScroll = null;
   var layoutFrame = 0;
   var sizeObserver = new ResizeObserver(scheduleLayout);
+
+  // Všechny akce míří do stejného vstupu; POST nese společný bezpečnostní token.
+  function request(action, fields) {
+    var url = new URL(dialog.getAttribute('data-verze-url'), window.location.href);
+    url.searchParams.set('cb_verze', action);
+    var options = {credentials: 'same-origin', cache: 'no-store', headers: {'Accept': 'application/json'}};
+    if (fields instanceof FormData) {
+      options.method = 'POST';
+      options.body = fields;
+      options.headers['X-Comeback-Crf'] = dialog.getAttribute('data-verze-crf');
+    } else url.searchParams.set('id', fields);
+    return fetch(url.toString(), options).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok || !data.ok) throw new Error(data.err || 'Požadavek se nepodařilo dokončit.');
+        return data;
+      });
+    });
+  }
+
+  // Stav chyby patří přímo k novince a při selhání nesmí zahodit rozepsaný text.
+  function rowError(row, message) {
+    var error = row.querySelector('[data-verze-error]');
+    if (!error) {
+      error = document.createElement('p');
+      error.className = 'cb_verze_chyba';
+      error.setAttribute('data-verze-error', '');
+      error.setAttribute('role', 'status');
+      row.appendChild(error);
+    }
+    error.textContent = message;
+  }
+
+  // Blokace celého řádku brání dvojkliku i přepnutí viditelnosti během ukládání editace.
+  function rowBusy(row, busy) {
+    row.dataset.verzeBusy = busy ? '1' : '0';
+    row.querySelectorAll('button, input, select, textarea').forEach(function (element) { element.disabled = busy; });
+  }
+
+  // Po zavření editoru vrátíme fokus na tužku téže novinky.
+  function cancelEditor(row) {
+    var form = row.querySelector('[data-verze-form]');
+    if (form) form.remove();
+    row.querySelector('[data-verze-edit]').focus({preventScroll: true});
+  }
+
+  // Viditelnost se mění až po potvrzení serverem; neúspěch ponechá původní ikonu.
+  function toggleRow(row) {
+    var fields = new FormData();
+    fields.set('id', row.dataset.verzeId);
+    fields.set('revize', row.dataset.verzeRevize);
+    fields.set('zobrazit', row.dataset.verzeZobrazit === '1' ? '0' : '1');
+    rowBusy(row, true);
+    rowError(row, '');
+    request('viditelnost', fields).then(function (data) {
+      if (!row.isConnected) return;
+      row.dataset.verzeZobrazit = String(data.zobrazit);
+      row.dataset.verzeRevize = data.revize;
+      row.classList.toggle('cb_verze_skryta', data.zobrazit === 0);
+      var button = row.querySelector('[data-verze-toggle]');
+      var label = data.zobrazit === 1 ? 'Zveřejněno – skrýt novinku' : 'Skryto – zveřejnit novinku';
+      button.setAttribute('aria-label', label);
+      button.setAttribute('title', label);
+      rowError(row, data.zobrazit === 1 ? 'Zveřejněno.' : 'Skryto uživatelům.');
+    }).catch(function (error) {
+      if (row.isConnected) rowError(row, error.message || 'Stav se nepodařilo ověřit. Obnovte přehled.');
+    }).finally(function () { rowBusy(row, false); });
+  }
+
+  // Editor se načte až na vyžádání; detail znovu ověřuje právo a aktuální hodnoty na serveru.
+  function editRow(row) {
+    if (row.querySelector('[data-verze-form]')) { row.querySelector('textarea').focus(); return; }
+    if (document.querySelector('[data-verze-form], [data-verze-opening]')) { rowError(row, 'Nejprve dokončete otevřenou úpravu jiné novinky.'); return; }
+    row.setAttribute('data-verze-opening', '');
+    rowBusy(row, true);
+    rowError(row, '');
+    request('detail', row.dataset.verzeId).then(function (data) {
+      if (!row.isConnected) return;
+      row.insertAdjacentHTML('beforeend', data.html);
+      row.querySelector('textarea').focus();
+    }).catch(function (error) {
+      if (row.isConnected) rowError(row, error.message || 'Editor se nepodařilo načíst.');
+    }).finally(function () { row.removeAttribute('data-verze-opening'); rowBusy(row, false); });
+  }
+
+  // Delegování funguje také v Administraci po načtení klientskou navigací.
+  document.addEventListener('click', function (event) {
+    if (!(event.target instanceof Element)) return;
+    var button = event.target.closest('[data-verze-toggle], [data-verze-edit], [data-verze-cancel]');
+    if (!button) return;
+    var row = button.closest('[data-verze-id]');
+    if (!row || row.dataset.verzeBusy === '1') return;
+    if (button.hasAttribute('data-verze-cancel')) cancelEditor(row);
+    else if (button.hasAttribute('data-verze-toggle')) {
+      if (row.querySelector('[data-verze-form]')) { rowError(row, 'Nejprve uložte nebo zrušte rozepsanou úpravu.'); return; }
+      toggleRow(row);
+    } else editRow(row);
+  });
+
+  // Běžná editace nahradí jen svůj řádek. Změna dne znovu načte správné pořadí a stránkování.
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-verze-form')) return;
+    event.preventDefault();
+    var row = form.closest('[data-verze-id]');
+    if (row.dataset.verzeBusy === '1') return;
+    var fields = new FormData(form);
+    rowBusy(row, true);
+    rowError(row, '');
+    request('upravit', fields).then(function (data) {
+      if (!row.isConnected) return;
+      if (row.closest('[data-verze-datum]').dataset.verzeDatum !== data.datum) {
+        if (dialog.contains(row)) load(true);
+        else window.location.reload();
+        return;
+      }
+      var fragment = document.createElement('template');
+      fragment.innerHTML = data.html;
+      var replacement = fragment.content.querySelector('[data-verze-id]');
+      if (!replacement) throw new Error('Změna byla uložena. Obnovte přehled.');
+      row.replaceWith(replacement);
+      rowError(replacement, 'Uloženo.');
+      replacement.querySelector('[data-verze-edit]').focus({preventScroll: true});
+    }).catch(function (error) {
+      if (row.isConnected) rowError(row, error.message || 'Uložení se nepodařilo ověřit. Obnovte přehled a zkontrolujte stav.');
+    }).finally(function () { rowBusy(row, false); });
+  });
 
   // Dialog je mimo kostru modulu; jeho poloha proto vychází ze skutečné viditelné PP.
   function alignWorkspace() {
@@ -117,6 +243,8 @@
   dialog.addEventListener('close', function () {
     // Ani opožděná odpověď, ani návrat fokusu nesmějí změnit původní obsah a posunutí PP.
     generation++;
+    // Zavřený editor nesmí blokovat správu v Administraci ani přijímat opožděný výsledek.
+    content.replaceChildren();
     sizeObserver.disconnect();
     if (layoutFrame) window.cancelAnimationFrame(layoutFrame);
     layoutFrame = 0;

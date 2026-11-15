@@ -1,4 +1,4 @@
-/* E-mail: kompaktni klient, nastaveni ukotvene shora, mobilni sprava a cteci prehled pristupu s duvody. */
+/* E-mail: kompaktni klient s viditelnym vyrizenim a preposlanim, nastaveni a mobilni sprava schranek. */
 /* Prilohy editoru tvori nizky radek jako v prijate poste; jen nedostatek sirky zalomi dalsi polozku. */
 .em-compose-files{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;}
 .em-compose-file{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0;font-size:11px;line-height:20px;}
@@ -69,6 +69,15 @@
 .em-attachment-count small{font-size:10px;font-weight:700;}
 .em-mailbox-label{grid-column:1/-1;display:block;font-size:11px;color:#1483a4;margin-top:4px;}
 .em-work-label{grid-column:1/-1;font-size:11px;color:#736320;margin-left:4px;}
+/* Vyrazne SVG znacky v predmetu sdileji radek; vyznam zustava v tooltipu a pristupnem popisku. */
+.em-done{display:inline-flex;align-items:center;gap:3px;color:#078329;font-weight:700;}
+.em-done svg{width:14px;height:14px;flex-shrink:0;}
+.em-subject .em-done,.em-forwarded,.em-answered{display:inline-flex;align-items:center;justify-content:center;vertical-align:-4px;margin-right:3px;width:19px;height:18px;}
+.em-subject .em-done svg{width:18px;height:18px;}
+.em-forwarded{color:#e00000;}
+.em-forwarded svg{width:19px;height:18px;fill:currentColor;}
+.em-answered{color:#0064ed;}
+.em-answered svg{width:20px;height:20px;}
 .em-pages{display:flex;align-items:center;justify-content:space-between;min-height:36px;background:#fafafa;border-top:1px solid #ddd;flex-shrink:0;font-size:12px;}
 .em-pages{gap:3px;flex-wrap:wrap;padding:0 3px;}
 .em-pages>span{flex:1;text-align:center;white-space:nowrap;}

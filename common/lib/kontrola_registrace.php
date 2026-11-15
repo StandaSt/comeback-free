@@ -3,15 +3,19 @@
 declare(strict_types=1);
 
 /*
- * Kontrola spárovaného mobilu po přihlášení
+ * Kontrola spárovaného mobilu a konkrétního e-mailem povoleného párování po přihlášení
  * - LOCAL: párování se nevynucuje jen při vypnutém set_system.on_2fa
- * - ostatní prostředí: bez aktivního zařízení zobrazí modal_registrace.php
+ * - dokončené přihlášení již ověřil společný session guard; registrace je nesmí znovu blokovat
+ * - ostatní prostředí: rozpracované párování bez aktivního zařízení zobrazí modal_registrace.php
+ * - uložený, ale dosud nepotvrzený nový telefon nenahrazuje původní registraci
  *
  * Vstup z index.php:
  * - přihlášený uživatel v session
  */
 
-if (empty($_SESSION['login_ok']) && empty($_SESSION['cb_auth_ok'])) {
+// Provoz tuto kontrolu volá i po plném přihlášení. E-mail je samostatný ověřený vstup,
+// nikoli povinnost vytvořit telefon; kontrola platnosti session zůstává na vstupu indexu a modulu.
+if (!empty($_SESSION['login_ok']) || empty($_SESSION['cb_auth_ok'])) {
     return;
 }
 
@@ -32,7 +36,7 @@ if ($prostredi === 'LOCAL' || $on2fa !== 1) {
         $stmt = $conn->prepare('
             SELECT id
             FROM push_zarizeni
-            WHERE id_user=? AND aktivni=1
+            WHERE id_user=? AND aktivni=1 AND overeni_stav=\'potvrzena\'
             LIMIT 1
         ');
 
@@ -46,23 +50,25 @@ if ($prostredi === 'LOCAL' || $on2fa !== 1) {
     }
 }
 
-if ($maMobil) {
+require_once __DIR__.'/parovani_zarizeni.php';
+require_once __DIR__.'/prvni_vstup.php';
+$pairUser=$idUser>0 ? cb_prvni_vstup_user(db(),$idUser) : null;
+$pairAllowed=is_array($pairUser) && cb_parovani_overeno($pairUser);
+// Ověřený e-mail může výslovně otevřít i výměnu dosavadního telefonu.
+$pairRequested=$pairAllowed && empty($_SESSION['login_ok']) && !empty($_SESSION['cb_auth_ok']);
+if ($maMobil && !$pairRequested) {
     if (empty($_SESSION['login_ok']) && !empty($_SESSION['cb_auth_ok'])) {
-        $localUserId = (int)($_SESSION['cb_local_login_user_id'] ?? 0);
-        if ($localUserId > 0) {
-            require_once __DIR__ . '/prvni_vstup.php';
-            $localUser = cb_prvni_vstup_user(db(), $localUserId);
-            if (!is_array($localUser)) {
-                throw new RuntimeException('Lokální účet neexistuje.');
-            }
-            cb_prvni_vstup_dokonci_login(db(), $localUser);
-            return;
-        }
-        throw new RuntimeException('Přihlášení není navázáno na lokální účet. Přihlaste se znovu.');
+        // Pouhá existence aktivního zařízení už není náhradou za schválení přihlášení.
+        cb_session_forget_auth();
+        $_SESSION['cb_flash']='Použijte schválení na registrovaném zařízení nebo přihlášení e-mailem.';
+        header('Location: '.cb_login_url(),true,303);exit;
     }
     return;
 }
-
+if ($pairAllowed && cb_parovani_dokoncene(db(),$pairUser) && empty($_SESSION['login_ok'])) {
+    cb_prvni_vstup_dokonci_login(db(),$pairUser);
+    header('Location: '.(!empty($_SESSION['login_ok'])?cb_login_target_url():cb_login_url()),true,303);exit;
+}
 echo '<div class="cb-login-fill"></div>';
 require_once __DIR__ . '/../modaly/modal_registrace.php';
 ?>

@@ -9,7 +9,7 @@ declare(strict_types=1);
  * Prazdne stavy a souhrn pobocek pouzivaji kompaktni zobrazeni bez vnitrnich ramecku.
  * Samostatny obal pracovniho pomeru omezuje zmensene odstupy pouze na tuto sekci.
  * Odkazy na spravu ciselniku vyzaduji pravo 319; pridelovani Admin funkce existujiciho Admina.
- * Dokumenty ukazuji importni podpisy, jednotlive casti a upozorneni k doreseni.
+ * Dokumenty maji kompaktni tabulku s podpisem a podrobnostmi rozbalenymi pres celou sirku.
  * Volby pohlavi se nacitaji z ciselniku a formular prenasi ciselna ID.
  * Casova osa ukazuje zapis vlevo; samotne datum ucinnosti rovnou, vice udaju v podrobnostech.
  * Zahlavi osoby oddeluje prijmeni a krestni jmena do dvou radku.
@@ -21,6 +21,9 @@ declare(strict_types=1);
  * Historie karty zahrnuje audit vsech ulozenych zmen vcetne slotu, funkci a manazerskych pozic.
  * Pridani vztahu je dostupne stale; soubezne vztahy lze jednotlive vybrat k uprave.
  * Karta i ukonceni prenaseji vice dokumentu po jednom; tokeny se potvrdi spolecne s HR daty.
+ * ŘP skupiny B má podmíněně povinné datum platnosti a společné rozložení pro mobil i počítač.
+ * Krátké popisky dokladů zachovávají kompaktní řádky osobních údajů.
+ * Ukončení výslovně označuje vybraný vztah; ostatní souběžné smlouvy zůstávají samostatné.
  */
 require_once __DIR__ . '/../hr_lib/telefon.php';
 $idPerson = (int)($_GET['id'] ?? 0);
@@ -65,6 +68,12 @@ if (!empty($editInput['datum_narozeni'])) {
     $birthDate = DateTimeImmutable::createFromFormat('!Y-m-d', (string)$employee['datum_narozeni']);
     $birthDateValue = $birthDate === false ? '' : $birthDate->format('d.m.Y');
 }
+// Nezaškrtnutý checkbox se v POST neposílá; po chybě má přednost rozepsaný stav formuláře.
+$licenseEditInput = is_array($editInput) && (int)($editInput['id_person'] ?? 0) === $idPerson && $idPerson > 0;
+$licenseB = $licenseEditInput ? (string)($editInput['ridicsky_prukaz_b'] ?? '') === '1'
+    : preg_match('/(?:^|[\s,;\/])B(?:$|[\s,;\/])/iu', (string)($employee['ridicsky_prukaz_skupiny'] ?? '')) === 1;
+$licenseDateValue = $licenseEditInput ? (string)($editInput['ridicsky_prukaz_platnost_do'] ?? '')
+    : ($licenseB && !empty($employee['ridicsky_prukaz_platnost_do']) ? hr_format_date((string)$employee['ridicsky_prukaz_platnost_do']) : '');
 $missingRequiredData = is_array($employee) ? hr_fetch_employee_missing_required_data($db, (int)$employee['id_person']) : [];
 $employeeFunctionData = is_array($employee) ? hr_funkce_historie($db, (int)$employee['id_person']) : ['funkce' => [], 'historie' => []];
 $assignmentErrors=is_array($employee)?cb_hr_zarazeni_chyby($db,(int)$employee['id_person']):[];
@@ -164,11 +173,15 @@ $employeeDocumentOpenUrl = static function (array $document): string {
                             <fieldset class="hr_form_label hr_gender_field"><legend class="hr_form_label_text">Pohlaví</legend><span class="hr_gender_choices"><?php foreach ($genders as $gender): ?><label><input type="radio" name="pohlavi" value="<?= h((string)$gender['id']) ?>" required<?= (string)($employee['pohlavi'] ?? '') === (string)$gender['id'] ? ' checked' : '' ?>> <?= h($gender['label']) ?></label><?php endforeach; ?></span></fieldset>
                         </div>
                         <div class="hr_employee_basic_row hr_employee_basic_row--registry">
-                            <label class="hr_form_label"><span class="hr_form_label_text">Číslo občanského průkazu</span><input name="cislo_obcanskeho_prukazu" maxlength="30" value="<?= h((string)($employee['cislo_obcanskeho_prukazu'] ?? '')) ?>"></label>
+                            <label class="hr_form_label"><span class="hr_form_label_text">Č. obč. průkazu</span><input name="cislo_obcanskeho_prukazu" maxlength="30" value="<?= h((string)($employee['cislo_obcanskeho_prukazu'] ?? '')) ?>"></label>
                             <label class="hr_form_label"><span class="hr_form_label_text">Datum narození</span><input name="datum_narozeni" data-cb-date value="<?= h($birthDateValue) ?>"></label>
                             <label class="hr_form_label"><span class="hr_form_label_text">Místo narození</span><input name="misto_narozeni" maxlength="120" value="<?= h((string)($employee['misto_narozeni'] ?? '')) ?>"></label>
                             <label class="hr_form_label"><span class="hr_form_label_text">Rodné číslo</span><input name="rodne_cislo" maxlength="20" value="<?= h((string)($employee['rodne_cislo'] ?? '')) ?>"></label>
                             <label class="hr_form_label"><span class="hr_form_label_text">Zdravotní pojišťovna</span><select name="zdr_poj"><option value="">Vyberte</option><?php foreach ($healthInsurers as $healthInsurer): ?><option value="<?= h((string)$healthInsurer['kod']) ?>"<?= (int)($employee['zdr_poj'] ?? 0) === (int)$healthInsurer['kod'] ? ' selected' : '' ?>><?= h($healthInsurer['label']) ?></option><?php endforeach; ?></select></label>
+                            <div class="hr_employee_license">
+                                <label class="hr_employee_license_choice"><input type="checkbox" name="ridicsky_prukaz_b" value="1" data-hr-license-b<?= $licenseB ? ' checked' : '' ?>> <span>ŘP sk. B</span></label>
+                                <label class="hr_form_label"><span class="hr_form_label_text">Platnost ŘP do</span><input name="ridicsky_prukaz_platnost_do" data-cb-date data-hr-license-date aria-label="Platnost ŘP sk. B do" value="<?= h($licenseDateValue) ?>"<?= $licenseB ? ' required' : ' disabled' ?>></label>
+                            </div>
                         </div>
                         <div class="hr_employee_basic_row hr_employee_basic_row--contact">
                             <label class="hr_form_label"><span class="hr_form_label_text">Státní občanství</span><input name="statni_obcanstvi" maxlength="100" value="<?= h((string)($employee['statni_obcanstvi'] ?? '')) ?>"></label>
@@ -244,6 +257,8 @@ $employeeDocumentOpenUrl = static function (array $document): string {
         <?php if ($isEdit && $workRelation !== null && empty($workRelation['id_pracovni_ukonceni'])): ?>
             <section class="hr_panel" data-hr-employee-block="termination">
                 <div class="hr_panel_header"><h2 class="hr_panel_title">Ukončení pracovního poměru</h2><button class="hr_danger_button hr_secondary_button hr_panel_button_secondary" type="submit" form="hr-termination-form" data-hr-employee-save>Uložit ukončení</button></div>
+                <?php // Zřetelné označení brání záměně konce jedné smlouvy za ukončení celé osoby. ?>
+                <p class="hr_employee_compact_note">Ukončujete pouze vztah <strong><?= h((string)$workRelation['vztah']) ?> · nástup <?= h(hr_format_date((string)$workRelation['datum_nastupu'])) ?></strong>. Ostatní pracovní vztahy zůstávají zachované.</p>
                 <form id="hr-termination-form" enctype="multipart/form-data" data-hr-employee-form="termination" class="hr_form hr_work_event_form" method="post" action="<?= h(cb_root_url('index.php?m=hr&page=zamestnanec&id=' . rawurlencode((string)$employee['id_person']) . '&sekce=pracovni_pomer&upravit=1')) ?>">
                     <input type="hidden" name="cb_action" value="hr_pracovni_pomer_ukoncit"><input type="hidden" name="id_person" value="<?= h((string)$employee['id_person']) ?>"><input type="hidden" name="id_pracovni_vztah" value="<?= h((string)$workRelation['id_pracovni_vztah']) ?>">
                     <div class="hr_form_grid"><label class="hr_form_label"><span class="hr_form_label_text">Důvod ukončení</span><select name="id_pracovni_ukonceni_typ" required><option value="">Vyberte</option><?php foreach ($terminationTypes as $terminationType): ?><option value="<?= h((string)$terminationType['id']) ?>"><?= h((string)$terminationType['label']) ?></option><?php endforeach; ?></select></label><label class="hr_form_label"><span class="hr_form_label_text">Datum oznámení</span><input name="datum_oznameni" data-cb-date></label><label class="hr_form_label"><span class="hr_form_label_text">Datum ukončení</span><input name="datum_ukonceni" data-cb-date required value="<?= h((string)($editInput['datum_ukonceni'] ?? date('d.m.Y'))) ?>"></label><label class="hr_form_label hr_work_event_note"><span class="hr_form_label_text">Poznámka</span><input name="poznamka" maxlength="1000"></label><?php if (cb_pravo_ma(301)): ?><label class="hr_form_label hr_document_upload"><span class="hr_form_label_text">Předat dokument</span><input type="file" name="dokumenty[]" data-hr-document-files data-max-file="<?= $documentLimits['file'] ?>" data-max-count="<?= $documentLimits['count'] ?>" multiple accept=".pdf,.jpg,.jpeg,.png" aria-label="Dokumenty k ukončení pracovního poměru" title="<?= h($documentLimitText) ?>"></label><?php endif; ?></div>
@@ -283,7 +298,45 @@ $employeeDocumentOpenUrl = static function (array $document): string {
             </form>
             <?php endif; ?>
             <h3 class="hr_documents_list_title">Přehled uložených dokumentů</h3>
-            <?php if ($employeeDocuments === []): ?><p class="hr_employee_empty_block">Zatím nejsou evidované žádné dokumenty.</p><?php else: ?><ul class="hr_activity_list"><?php foreach ($employeeDocuments as $document): ?><li class="hr_activity_item"><span class="hr_dot hr_blue"></span><strong class="hr_activity_name"><?= h((string)$document['typ']) ?></strong><a class="hr_table_link" href="<?= h($employeeDocumentOpenUrl($document)) ?>" target="_blank" rel="noopener"><?= h($document['ulozeny_nazev'] !== '' ? $document['ulozeny_nazev'] : $document['nazev']) ?></a><?php hr_document_import_detail($document, $employeeDocumentOpenUrl($document)); ?><time class="hr_activity_time"><?= h(hr_format_date($document['vytvoreno'])) ?></time></li><?php endforeach; ?></ul><?php endif; ?></section>
+            <?php if ($employeeDocuments === []): ?>
+                <p class="hr_employee_empty_block">Zatím nejsou evidované žádné dokumenty.</p>
+            <?php else: ?>
+                <div class="hr_table_wrap hr_documents_table_wrap" role="region" aria-label="Uložené dokumenty zaměstnance" tabindex="0">
+                    <table class="hr_table hr_documents_table">
+                        <thead><tr>
+                            <?php foreach (['Typ dokumentu', 'Soubor', 'Stav podpisu', 'Datum vložení', 'Podrobnosti'] as $column): ?>
+                                <th scope="col" class="hr_table_cell hr_table_head"><?= h($column) ?></th>
+                            <?php endforeach; ?>
+                        </tr></thead>
+                        <?php foreach ($employeeDocuments as $documentIndex => $document): ?>
+                            <?php
+                            // Stav zustava v radku; dlouhe podklady se zobrazi v samostatnem radku pres vsechny sloupce.
+                            $documentMeta = (array)($document['import_meta'] ?? []);
+                            $documentWarnings = (array)($documentMeta['upozorneni'] ?? []);
+                            $documentHasDetails = $documentMeta !== [] && ($documentWarnings !== [] || !empty($documentMeta['casti']) || !empty($document['import_udaje']));
+                            $documentDetailId = 'hr-document-detail-' . (int)$documentIndex;
+                            ?>
+                            <tbody>
+                                <tr>
+                                    <td class="hr_table_cell"><strong><?= h((string)$document['typ']) ?></strong></td>
+                                    <td class="hr_table_cell"><a class="hr_table_link" href="<?= h($employeeDocumentOpenUrl($document)) ?>" target="_blank" rel="noopener"><?= h($document['ulozeny_nazev'] !== '' ? $document['ulozeny_nazev'] : $document['nazev']) ?></a></td>
+                                    <td class="hr_table_cell"><?= h(trim((string)($documentMeta['stav_podpisu'] ?? '')) ?: '—') ?></td>
+                                    <td class="hr_table_cell"><time><?= h(hr_format_date($document['vytvoreno'])) ?></time></td>
+                                    <td class="hr_table_cell">
+                                        <?php if ($documentHasDetails): ?>
+                                            <button type="button" class="hr_document_details_toggle" data-hr-document-detail aria-expanded="false" aria-controls="<?= h($documentDetailId) ?>" aria-label="Podrobnosti: <?= h((string)$document['typ']) ?>"><span aria-hidden="true">▸</span> Podrobnosti<?php if ($documentWarnings !== []): ?> <span class="hr_document_warning_count">Upozornění: <?= count($documentWarnings) ?></span><?php endif; ?></button>
+                                        <?php else: ?>—<?php endif; ?>
+                                    </td>
+                                </tr>
+                                <?php if ($documentHasDetails): ?>
+                                    <tr id="<?= h($documentDetailId) ?>" class="hr_document_details_row" hidden><td class="hr_table_cell" colspan="5"><div class="hr_document_details_content"><?php hr_document_import_detail($document, $employeeDocumentOpenUrl($document), false); ?></div></td></tr>
+                                <?php endif; ?>
+                            </tbody>
+                        <?php endforeach; ?>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
     <?php elseif (in_array($employeeSection, ['dochazka', 'hodnoceni', 'vybaveni', 'onboarding', 'poznamky'], true)): ?>
         <?php $sectionTitles = ['dochazka' => 'Docházka a dovolená', 'hodnoceni' => 'Hodnocení', 'vybaveni' => 'Vybavení', 'onboarding' => 'Onboarding', 'poznamky' => 'Poznámky']; ?>
         <section class="hr_panel"><div class="hr_panel_header"><h2 class="hr_panel_title"><?= h($sectionTitles[$employeeSection]) ?></h2></div><p class="hr_employee_empty_block">Tato část karty zatím nemá vlastní evidenci.</p></section>

@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 // Ucel rozsahu: Prehled uzivatelu cte mista vykonu prace a zobrazuje vsechny MAIN.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 
-/* Datove operace pro spravu uzivatelu vcetne slotu HR a cteciho prehledu prihlaseni, zarizeni a obnovy hesla. */
+/* Správa uživatelů a čtecí přehled přihlášení; platnou registraci odlišuje od uloženého nepotvrzeného telefonu. */
 
 function cb_admin_uzivatele_sloty_text(string $rawSlots): string
 {
@@ -157,12 +157,12 @@ function cb_admin_uzivatel_detail(mysqli $db, int $idUser): ?array
         (SELECT COUNT(*) FROM user_bad_login WHERE email=? AND kdy>=NOW()-INTERVAL 15 MINUTE) AS chyby_15_min,
         (SELECT kdy + INTERVAL 15 MINUTE + INTERVAL 1 SECOND FROM user_bad_login
          WHERE email=? AND kdy>=NOW()-INTERVAL 15 MINUTE ORDER BY kdy DESC,id_bad_login DESC LIMIT 1 OFFSET 4) AS blokace_do,
-        (SELECT COUNT(*) FROM push_zarizeni WHERE id_user=? AND aktivni=1) AS aktivnich_zarizeni');
+        (SELECT COUNT(*) FROM push_zarizeni WHERE id_user=? AND aktivni=1 AND overeni_stav=\'potvrzena\') AS aktivnich_zarizeni');
     $stmt->bind_param('isssi', $idUser, $user['email'], $user['email'], $user['email'], $idUser);
     $stmt->execute(); $user['pristup_info'] = $stmt->get_result()->fetch_assoc(); $stmt->close();
 
-    // Aktivní odběr má přednost; bez něj zachováme informaci o poslední historické registraci.
-    $stmt = $db->prepare('SELECT nazev,aktivni,vytvoreno,naposledy FROM push_zarizeni WHERE id_user=? ORDER BY aktivni DESC,id DESC LIMIT 1');
+    // Připravený nový telefon nesmí v detailu zastínit dosud funkční potvrzenou registraci.
+    $stmt = $db->prepare('SELECT nazev,aktivni,vytvoreno,naposledy FROM push_zarizeni WHERE id_user=? AND overeni_stav=\'potvrzena\' ORDER BY aktivni DESC,id DESC LIMIT 1');
     $stmt->bind_param('i', $idUser); $stmt->execute(); $user['zarizeni_info'] = $stmt->get_result()->fetch_assoc(); $stmt->close();
 
     // Pozvánky sdílejí tabulku tokenů, proto obnovu vybíráme podle skutečné žádosti typu 21.

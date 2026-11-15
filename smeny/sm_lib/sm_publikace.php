@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Kmenovi prijemci publikace se urcuji ze samostatne MAIN historie v danem tydnu.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
-/* Účel: Atomicky zveřejní verzi rozpisu a uloží týdenní souhlasy nebo jednotlivé změny definitivního plánu. Nic neodesílá. */
+/* Účel: Atomicky zveřejní verzi rozpisu a uloží souhlasy nebo jednotlivé změny. Vrací případný nový definitivní stav pro následnou notifikaci; uvnitř transakce nic neodesílá. */
 
 /** Do potvrzované zprávy patří pouze význam směny, nikoliv technické ID kopie či čas uložení. */
 function cb_smeny_publikace_otisk(array $shift): array
@@ -31,7 +31,7 @@ function cb_smeny_publikace_zmeny(array $old, array $new): array
 }
 
 /** Volat pouze uvnitř transakce dispatcheru pod zámkem pobočky. Push odešle dispatcher až po commitu. */
-function cb_smeny_publikace_zverejnit(mysqli $db,array $plan,int $publisher): void
+function cb_smeny_publikace_zverejnit(mysqli $db,array $plan,int $publisher): bool
 {
     if(!cb_smeny_planovani_edituje())throw new CbUserVisibleException('Nemáte právo upravovat a zveřejnit směny.');
     if(!cb_smeny_souhlasy_schema($db))throw new CbUserVisibleException('Zveřejnění čeká na aktualizaci databáze pro souhlasy a výhrady.');
@@ -89,5 +89,5 @@ function cb_smeny_publikace_zverejnit(mysqli $db,array $plan,int $publisher): vo
     }
     cb_smeny_planovani_sql($db,'UPDATE smeny_rozpis SET zverejnena_verze=?,pracovni_verze=NULL,pripraveno=0,zverejnil_id_person=?,zverejneno=NOW() WHERE id_smeny_rozpis=?','iii',[$version,$publisher,$id])->close();
     cb_smeny_audit_zapis($db,$publisher,'zverejneno','rozpis',$id,['verze'=>$plan['zverejnena_verze']],['verze'=>$version,'oznameni'=>count($events)]);
-    cb_smeny_souhlasy_definitivni($db,$id,$publisher);
+    return cb_smeny_souhlasy_definitivni($db,$id,$publisher);
 }

@@ -5,7 +5,10 @@ declare(strict_types=1);
  * Ucel souboru: Zobrazeni prihlasovaciho formulare a predani identity
  * aktualni push registrace serveru pro rozpoznani registrovaneho mobilu.
  * Nabizi take prihlaseni jednorazovym e-mailovym odkazem po overeni hesla.
+ * Stav oprávnění oznámení pouze předává do diagnostiky; neurčuje platnost registrace ani přihlášení.
+ * Z neplatného QR nabídne výslovnou registraci telefonu po ověření hesla a e-mailu.
  * U uctu bez hesla nabizi primo pod vysvetlenim prechod na nastaveni hesla s predvyplnenym e-mailem.
+ * Při nejasné identifikaci nabízí okamžitou volbu Automaticky / Mobil / PC a předává nepovinnou diagnostiku odděleně od ověřování telefonu.
  */
 
 require_once __DIR__ . '/../funkce/last_aktualizace_systemu.php';
@@ -16,6 +19,7 @@ cb_last_aktualizace_systemu();
 $aktualniUrl = cb_url_abs('');
 $loginDbOk = !empty($cbLoginDbOk);
 $loginDisabled = $loginDbOk ? '' : ' disabled';
+$loginPairMode = ($_GET['registrace_telefonu']??'')==='1';
 $loginFlash = trim((string)($_SESSION['cb_flash'] ?? ''));
 $loginEmailPrefill = trim((string)($_SESSION['cb_password_reset_email_prefill'] ?? ''));
 // Jednorazovy priznak pochazi z overeni uctu; pri dalsim zobrazeni nezustane nabidka jinemu uzivateli.
@@ -29,7 +33,7 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
         <img src="<?= h(cb_public_url('img/logo_comeback.png')) ?>" alt="Comeback">
       </div>
       <div>
-        <p class="modal-title">Vstup do<br>IS Comeback</p>
+        <p class="modal-title"><?= $loginPairMode ? 'Registrace telefonu' : 'Vstup do<br>IS Comeback' ?></p>
       </div>
     </div>
 
@@ -58,10 +62,16 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
       </div>
       <input type="hidden" name="module" value="provoz">
       <input type="hidden" name="device_endpoint" id="cbDeviceEndpoint" value="">
+      <input type="hidden" name="oznameni_stav" id="cbOznameniStav" value="unknown">
+      <input type="hidden" name="zarizeni_info" id="cbZarizeniInfo" value="">
+      <div id="cbZarizeniVolba"></div>
       <input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>">
-      <input type="hidden" name="login_metoda" id="cbLoginMetoda" value="mobil">
+      <input type="hidden" name="login_metoda" id="cbLoginMetoda" value="<?= $loginPairMode ? 'parovani' : 'mobil' ?>">
 
       <div class="modal-actions">
+        <?php if ($loginPairMode): ?>
+        <button class="modal-btn primary" type="submit" name="login_volba" value="parovani" data-login-metoda="parovani"<?= $loginDisabled ?>>Ověřit účet a zaregistrovat telefon</button>
+        <?php endif; ?>
         <button class="modal-btn primary cb-login-mobile" type="submit" data-login-metoda="mobil"<?= $loginDisabled ?>>
           <span class="modal-btn-main"><span aria-hidden="true">📱</span> Přihlásit</span>
         </button>
@@ -90,6 +100,7 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
   <?php endif; ?>
   <p class="modal-login-note">Případná podoba s kýmkoliv je čistě náhodná</p>
 </div>
+<script src="<?= h(cb_public_url('js/zarizeni.js') . '?v=' . filemtime(__DIR__ . '/../js/zarizeni.js')) ?>"></script>
 <script>
 (function(){
   'use strict';
@@ -98,6 +109,8 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
   var form = document.getElementById('cbLoginForm');
   var endpointInput = document.getElementById('cbDeviceEndpoint');
   if (!form) return;
+  // Diagnostika i ruční volba ovlivňují pouze vzhled; přihlášení dál ověřuje původní bezpečnostní tok.
+  window.CB_ZARIZENI?.mount(document.getElementById('cbZarizeniVolba'));
 
   var button = form.querySelector('button[type="submit"]');
   var buttons = form.querySelectorAll('button[type="submit"]');
@@ -137,10 +150,12 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
   });
 
   form.addEventListener('submit', function(event){
+    document.getElementById('cbOznameniStav').value='Notification'in window?Notification.permission:'unsupported';
+    try { document.getElementById('cbZarizeniInfo').value=JSON.stringify(window.CB_ZARIZENI?.info()||{}); } catch(_) {}
     odeslano = true;
     /* Metodu uchova skryte pole i po zakazani tlacitek; Enter zachova mobilni vstup. */
     document.getElementById('cbLoginMetoda').value = event.submitter
-      ? event.submitter.getAttribute('data-login-metoda') : 'mobil';
+      ? event.submitter.getAttribute('data-login-metoda') : <?= json_encode($loginPairMode?'parovani':'mobil') ?>;
     buttons.forEach(function(item){
       item.disabled = true;
       item.classList.add('is-waiting');

@@ -1,6 +1,6 @@
 <?php
 /*
- * Ucel souboru: Vypise CSS odkazy do head spolecne HTML kostry.
+ * Účel souboru: Vypíše CSS odkazy společné HTML kostry; Co-Tým má vlastní verzovaný odkaz místo neverzovaného importu.
  * Nacita take izolovane styly E-mailu pro jeho navigaci a PP.
  * Nacita globalni vzhled i styly jednotlivych modulu ve stejnem poradi jako dosud.
  * Mobilni hlavicka se nacita posledni, aby sjednotila uzky rezim i s E-mailem.
@@ -29,6 +29,8 @@ declare(strict_types=1);
   <link rel="stylesheet" href="<?= h($cbSmenyCssUrl) ?>">
   <?php // Styly modulu Ukoly. ?>
   <link rel="stylesheet" href="<?= h($cbUkolyCssUrl) ?>">
+  <?php // Samostatná verze zabrání tomu, aby roční immutable cache držela původní vzhled Co-Týmu. ?>
+  <link rel="stylesheet" href="<?= h(cb_root_url('ukoly/style/uk_tym.css').'?v='.filemtime(__DIR__.'/../../ukoly/style/uk_tym.css')) ?>">
   <?php // Styly modulu Helpdesk. ?>
   <link rel="stylesheet" href="<?= h($cbHelpdeskCssUrl) ?>">
   <?php // Styly modulu Administrace. ?>

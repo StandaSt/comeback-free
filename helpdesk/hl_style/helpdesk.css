@@ -1,6 +1,7 @@
 /*
  * Ucel souboru: Definuje vzhled modulu Helpdesk.
  * Předmět tiketu využívá celou šířku karty pod řádkem čísla, autora a statistik.
+ * Údaje hlavičky plynou za sebou a při nedostatku místa se zalamují po celých položkách.
  * Velikosti pisma vychazeji z pevne typograficke skaly aplikace.
  */
 .helpdesk_form{
@@ -279,13 +280,13 @@
 .helpdesk_ticket_head{
   display:flex;
   align-items:flex-start;
-  justify-content:space-between;
-  gap:12px;
+  justify-content:flex-start;
+  gap:4px 3px;
   flex-wrap:wrap;
 }
 
 .helpdesk_ticket_title_group{
-  flex:1 1 auto;
+  flex:0 0 auto;
   min-width:0;
   display:grid;
   gap:2px;
@@ -306,13 +307,8 @@
 }
 
 .helpdesk_ticket_meta{
-  flex:0 1 auto;
-  display:flex;
-  align-items:flex-start;
-  justify-content:flex-end;
-  gap:8px;
-  flex-wrap:wrap;
-  min-width:0;
+  /* Autor a statistiky se zalamují samostatně, nikoli jako jeden široký blok. */
+  display:contents;
 }
 
 .helpdesk_ticket_author{
@@ -376,14 +372,13 @@
 }
 
 .helpdesk_ticket_counter{
-  flex:0 0 16px;
-  width:16px;
-  min-width:16px;
+  flex:0 0 auto;
   display:inline-flex;
-  flex-direction:column;
+  /* Tečka a počet reakcí zůstávají vedle sebe jako jedna položka hlavičky. */
+  flex-direction:row;
   align-items:center;
   justify-content:flex-start;
-  gap:4px;
+  gap:2px;
   text-align:center;
 }
 
@@ -423,7 +418,7 @@
 }
 
 .helpdesk_ticket_count{
-  width:16px;
+  width:auto;
   display:inline-flex;
   align-items:center;
   justify-content:center;

@@ -1,4 +1,4 @@
-/* Co-Link: formulare skupin a kanalu, pravidla pristupu a prehled clenu. */
+/* Co-Link: formulare skupin a kanalu, prehled clenu a sprava clenstvi pouze zakladatelem skupiny. */
 (window.CoLinkParts ||= Object.create(null)).sprava_konverzaci=function(ctx){
   'use strict';
   const {$,state}=ctx;
@@ -60,7 +60,52 @@
   // Spravce vidi nastaveni kanalu bez automatickeho cteni jejich zprav.
   async function manageChannels(){const p=panel('Správa kanálů'),d=await api('kanaly');if(state.rights[701])p.append(button('＋ Nový kanál',()=>channelForm()));for(const c of d.kanaly){const row=node('div',undefined,'list-row');row.append(node('div',c.nazev+(Number(c.archiv)?' · archiv':'')),button('Nastavit',()=>channelForm(c)));p.append(row);}if(!d.kanaly.length)p.append(node('p','Žádné kanály ke správě.','hint'));}
   // Zobrazi aktualni cleny dostupne konverzace.
-  async function channelInfo(){const p=panel('Členové konverzace'),d=await api('clenove',null,{konverzace:state.cid});p.append(node('p',d.lide.length+' členů','hint'));for(const person of d.lide)p.append(node('div',person.jmeno,'list-row'));}
+  async function channelInfo(){
+    const cid=state.cid,p=panel('Členové konverzace'),loading=node('p','Načítám členy…','hint');p.append(loading);
+    const d=await api('clenove',null,{konverzace:cid});
+    // Odpoved stareho dialogu nesmi zaplnit mezitim otevreny jiny panel.
+    if(!$('panel').open||!loading.isConnected||state.cid!==cid)return;
+    loading.remove();
+    p.append(node('p',d.lide.length+' členů','hint'));
+    if(d.zakladatel)p.append(node('p','Členy může přidávat a odebírat pouze zakladatel skupiny.','hint'));
+    for(const person of d.lide){
+      const owner=Number(person.id)===Number(d.zakladatel);
+      p.append(node('div',person.jmeno+(owner?' · zakladatel':'')+(person.pristup===false?' · nyní bez přístupu do Co-Linku':''),'list-row'));
+    }
+    if(d.sprava)p.append(button('Upravit členy',()=>groupMembersForm(cid,d),'primary'));
+  }
+
+  // Puvodni seznam posilame kvuli soubehu; skryte neaktivni cleny nikdy neodebirame automaticky.
+  async function groupMembersForm(cid,details){
+    await contacts();
+    const p=conversationFormPanel('Upravit členy skupiny');
+    p.append(node('p','Přidaný člen uvidí i dosavadní historii a přílohy. Odebraný člen ztratí přístup k celé skupině. Zakladatel zůstává členem.','hint'));
+    const original=details.lide.map(person=>Number(person.id)),people=new Map(state.people.map(person=>[Number(person.id),person]));
+    for(const person of details.lide)if(!people.has(Number(person.id)))people.set(Number(person.id),person);
+    const filters=peopleFilters(conversationFormSection(p),()=>update()),list=node('div',undefined,'checks'),rows=[];
+    p.append(list);
+    for(const person of people.values()){
+      const id=Number(person.id),owner=id===Number(details.zakladatel),input=check(list,person.jmeno+(owner?' · zakladatel':'')+(person.pristup===false?' · nyní bez přístupu':''),original.includes(id));
+      input.disabled=owner;rows.push({person,input,label:input.parentElement});
+    }
+    const summary=node('p',undefined,'recipient-selection');p.append(summary);
+    const save=button('Uložit členy',async()=>{
+      save.disabled=true;
+      try{
+        await api('skupina_clenove',{konverzace:cid,puvodni:original,lide:rows.filter(row=>row.input.checked).map(row=>Number(row.person.id))});
+        $('panel').close();await refresh();notice('Členové skupiny byli uloženi.');
+      }finally{save.disabled=false;}
+    },'primary');p.append(save);
+    // Filtrovani nemeni vyber; souhrn ukazuje i zaskrtnute osoby mimo aktualni filtr.
+    const update=()=>{
+      const criteria=filters(),selected=rows.filter(row=>row.input.checked);
+      for(const row of rows)row.label.hidden=!personMatches(row.person,criteria);
+      summary.textContent='Vybráno '+selected.length+': '+selected.map(row=>row.person.jmeno).join(', ');
+      save.disabled=selected.length<2||selected.length>100;
+    };
+    for(const row of rows)row.input.addEventListener('change',update);
+    update();
+  }
 
   return {conversationFormPanel,conversationFormSection,privateForm,channelForm,manageChannels,channelInfo};
 };

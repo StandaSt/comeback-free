@@ -1,17 +1,53 @@
-/* Účel: Udržuje zámek jen podle skutečné aktivity, uvolní jej při odchodu a po 20 minutách nečinnosti přejde na přehled; důvod ukončení předá historii. */
+/* Účel: Obnovuje zámek osoby podle skutečné aktivity. Při výpadku dočasně pozastaví zápis a ověření zopakuje; odpovědi opuštěného plánovače ignoruje. Ztráta zámku a 20 minut nečinnosti editaci ukončí. */
 (function () {
   'use strict';
   var current = null;
   var limit = 20 * 60 * 1000;
+  var retryDelay = 5000;
+  var requestTimeout = 10000;
 
-  // Stejná stránka a pobočka smějí po uložení či obnovení pokračovat se stejným zámkem.
-  function samePage(url, branch) {
-    var target = new URL(url, window.location.href);
-    return target.origin === window.location.origin && target.searchParams.get('m') === 'smeny' &&
-      target.searchParams.get('page') === 'planovani_smen' && target.searchParams.get('id_pob') === branch;
+  // Odpověď smí ovlivnit jen aktuální a stále připojenou stránku plánování.
+  function active(state) {
+    return current === state && !state.finished && state.page.isConnected;
   }
 
-  // Každý požadavek nese původní token; opožděný odchod nemůže uvolnit cizí plánování.
+  // Vrátíme původní stav ovladačů; již zakázaná tlačítka nikdy sami nepovolíme.
+  function unlockControls(state) {
+    if (state.controls) state.controls.forEach(function (item) { item.control.disabled = item.disabled; });
+    state.controls = null;
+    state.paused = false;
+    if (state.notice) state.notice.remove();
+    state.notice = null;
+  }
+
+  // Zápis počká na ověření, ale zobrazený rozpis i pozice na stránce zůstanou zachované.
+  function pause(state, message) {
+    if (!active(state)) return;
+    if (!state.paused) {
+      state.controls = Array.from(state.page.querySelectorAll('button,input,select,textarea')).map(function (control) {
+        var item = {control:control, disabled:control.disabled};
+        control.disabled = true;
+        return item;
+      });
+      state.paused = true;
+      state.notice = document.createElement('p');
+      state.notice.className = 'smeny_notice';
+      state.notice.setAttribute('role', 'status');
+      state.page.prepend(state.notice);
+    }
+    state.notice.textContent = message;
+  }
+
+  // Odchod ukončí pouze klientskou kontrolu; společný zámek osoby na serveru nemění.
+  function dispose(state) {
+    state.finished = true;
+    clearInterval(state.timer);
+    if (state.controller) state.controller.abort();
+    unlockControls(state);
+    if (current === state) current = null;
+  }
+
+  // Token označuje aktuální získání zámku osoby, nikoliv konkrétní kartu nebo relaci.
   function body(state, action) {
     var values = new URLSearchParams(state.fields);
     values.set('action', action);
@@ -19,46 +55,67 @@
     return values;
   }
 
-  // Odchod je jednorázový a funguje i během zavírání karty; server stále ověřuje relaci a CRF.
-  function release(state) {
-    if (state.released) return;
-    state.released = true;
-    var values = body(state, 'smeny_plan_zamek_odchod');
-    if (!navigator.sendBeacon(state.form.action, values)) {
-      fetch(state.form.action, {method:'POST', body:values, credentials:'same-origin', keepalive:true}).catch(function () {});
-    }
-  }
-
   // Zablokování před přesměrováním znemožní odeslání staré směny i při pomalé navigaci.
   function leave(state, reason) {
-    if (state.finished) return;
+    if (!active(state)) return;
     state.finished = true;
     // Historie rozlišuje nečinnost a neúspěšné ověření; bezpečné ukončení proběhne nezávisle na loggeru.
     document.dispatchEvent(new CustomEvent('cb:smeny-planning-ended',{detail:{reason:reason || 'zamek_nedostupny'}}));
     state.page.querySelectorAll('button,input,select,textarea').forEach(function (control) { control.disabled = true; });
-    release(state);
     window.location.replace(state.page.dataset.lockOverview);
   }
 
   // Kontrola času vždy předchází uznání nové aktivity, zejména po probuzení počítače.
   function expired(state) {
-    if (state.finished || state.released) return true;
+    if (!active(state)) return true;
     if (Date.now() - state.lastActivity >= limit) { leave(state,'necinost'); return true; }
     return false;
   }
 
-  // Síťová chyba nebo ztráta vlastnictví znamená konec editace, nikoliv tiché převzetí zámku.
+  // Technická chyba není důkazem ztráty zámku. Serverem odmítnutý zámek či přístup naopak editaci ukončí.
   function check(state, renew) {
     if (expired(state)) return Promise.resolve(false);
-    return fetch(state.form.action, {method:'POST', body:body(state, renew ? 'smeny_plan_zamek_aktivita' : 'smeny_plan_zamek_stav'), credentials:'same-origin', cache:'no-store'})
-      .then(function (response) { if (!response.ok) throw new Error('Zámek není dostupný.'); return response.json(); })
-      .then(function (result) { if (!result.ok) throw new Error('Zámek není dostupný.'); return !state.finished && !state.released; })
-      .catch(function () { if (!state.released) leave(state); return false; });
+    if (state.checking) return state.checking;
+    var activityAt = state.lastActivity;
+    var controller = new AbortController();
+    state.controller = controller;
+    state.lastRequest = Date.now();
+    var timeout = setTimeout(function () { controller.abort(); }, requestTimeout);
+    state.checking = fetch(state.form.action, {method:'POST', body:body(state, renew ? 'smeny_plan_zamek_aktivita' : 'smeny_plan_zamek_stav'), credentials:'same-origin', cache:'no-store', signal:controller.signal})
+      .then(function (response) {
+        if (!active(state)) return null;
+        if ([401,403,409].includes(response.status)) { leave(state); return null; }
+        if (!response.ok) throw new Error('Kontrola plánování není dostupná.');
+        return response.json();
+      })
+      .then(function (result) {
+        if (!active(state)) return false;
+        if (!result || typeof result.ok !== 'boolean') throw new Error('Neplatná odpověď kontroly plánování.');
+        if (!result.ok) { leave(state); return false; }
+        if (expired(state)) return false;
+        // Aktivitu označíme za odeslanou až po úspěchu; při výpadku se neztratí poslední skutečná akce.
+        if (renew) state.lastSent = Math.max(state.lastSent, activityAt);
+        state.retryAt = 0;
+        unlockControls(state);
+        return true;
+      })
+      .catch(function () {
+        if (!active(state) || expired(state)) return false;
+        pause(state, 'Spojení se nepodařilo ověřit. Zápis je pozastavený, kontrolu automaticky zopakuji.');
+        state.retryAt = Date.now() + retryDelay;
+        return false;
+      })
+      .finally(function () {
+        clearTimeout(timeout);
+        state.controller = null;
+        state.checking = null;
+      });
+    return state.checking;
   }
 
   // Inicializace po výměně obsahu uklidí původní časovač a převezme serverovou zbývající platnost.
   function init() {
-    if (current) clearInterval(current.timer);
+    if (current) dispose(current);
     var page = document.querySelector('[data-smeny-lock]');
     current = null;
     if (!page) return;
@@ -66,16 +123,16 @@
     if (!form) return;
     var remaining = Math.max(0, Math.min(1200, Number(page.dataset.lockRemaining)));
     var state = {page:page, form:form, fields:new URLSearchParams(new FormData(form)), lastActivity:Date.now() - (1200 - remaining) * 1000,
-      lastSent:0, lastRequest:0, released:false, finished:false, preserve:false, checking:false};
+      lastSent:0, lastRequest:0, finished:false, checking:null, controller:null, retryAt:0, paused:false, controls:null, notice:null};
     state.lastSent = state.lastActivity;
     current = state;
     state.timer = setInterval(function () {
       if (expired(state)) return;
-      if (state.lastActivity > state.lastSent && !state.checking && Date.now() - state.lastRequest >= 15000) {
-        state.lastSent = state.lastActivity;
-        state.lastRequest = Date.now();
-        state.checking = true;
-        check(state, true).finally(function () { state.checking = false; });
+      if (state.checking) return;
+      if (state.retryAt) {
+        if (Date.now() >= state.retryAt) check(state, state.lastActivity > state.lastSent);
+      } else if (state.lastActivity > state.lastSent && Date.now() - state.lastRequest >= 15000) {
+        check(state, true);
       }
     }, 1000);
     // Čtení stránky samo zámek neprodlouží, ale ihned ověří jeho stále platného vlastníka.
@@ -89,6 +146,7 @@
       if (!state || !state.page.contains(event.target)) return;
       if (expired(state)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       state.lastActivity = Date.now();
+      if (state.paused && !['pointermove','wheel'].includes(eventName)) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, {capture:true, passive:false});
   });
 
@@ -97,46 +155,26 @@
     var state = current;
     if (!state || !state.page.contains(event.target)) return;
     if (expired(state)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-    var form = event.target;
-    // Pole či tlačítko name="action" překryje DOM vlastnost form.action; adresu čteme z atributu.
-    var target = new URL(form.getAttribute('action') || window.location.href, window.location.href);
-    if ((form.getAttribute('method') || 'get').toLowerCase() === 'get') {
-      target.search = new URLSearchParams(new FormData(form)).toString();
-    }
-    state.preserve = samePage(target.href, state.page.dataset.lockBranch);
-    if (!state.preserve) release(state);
+    if (state.paused) { event.preventDefault(); event.stopImmediatePropagation(); }
   }, true);
 
-  // Společná navigace mění obsah bez pagehide, proto odchod hlásí ještě před jeho nahrazením.
+  // Zrušená navigace plánovač zachová. Při skutečném odchodu zahodíme i právě dobíhající požadavek.
   document.addEventListener('cb:main-before-load', function (event) {
     var state = current;
-    if (!state) return;
-    var detail = event.detail || {};
-    var params = new URLSearchParams(detail.params || '');
-    var stay = detail.module === 'smeny' && params.get('page') === 'planovani_smen' &&
-      (!params.has('id_pob') || params.get('id_pob') === state.page.dataset.lockBranch);
-    if (!stay) release(state);
+    queueMicrotask(function () { if (state && current === state && !event.defaultPrevented) dispose(state); });
   });
-
-  // Navigation API rozliší obnovení stejné adresy od skutečného opuštění či zavření karty.
-  if (window.navigation) window.navigation.addEventListener('navigate', function (event) {
-    if (!current) return;
-    current.preserve = samePage(event.destination.url, current.page.dataset.lockBranch);
-  });
-  window.addEventListener('pagehide', function () { if (current && !current.preserve) release(current); });
 
   // Probuzená karta se ověří před další prací; ztracený nebo propadlý zámek se nikdy neobnovuje.
   function resume() {
     var state = current;
     if (!state || document.hidden) return;
-    // Návrat z historie nesmí oživit dokument, který už odeslal uvolnění svého zámku.
-    if (state.released) { leave(state); return; }
     if (expired(state)) return;
-    state.page.inert = true;
-    check(state, false).then(function (ok) { if (ok) state.page.inert = false; });
+    pause(state, 'Ověřuji dostupnost plánování…');
+    check(state, state.lastActivity > state.lastSent);
   }
   window.addEventListener('focus', resume);
   window.addEventListener('pageshow', resume);
+  window.addEventListener('online', resume);
   document.addEventListener('visibilitychange', resume);
   document.addEventListener('DOMContentLoaded', init);
   document.addEventListener('cb:main-swapped', init);

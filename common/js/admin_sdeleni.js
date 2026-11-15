@@ -1,27 +1,41 @@
-/* Účel: Zobrazuje celá sdělení v kompaktní třísloupcové liště všech modulů a obsluhuje jejich správu s přesným náhledem příjemců a id_person ve výběru.
+/* Účel: Zobrazuje všechna platná nepřečtená sdělení pod sebou ve společné kostře IS, včetně druhu, autora a HR pozice.
  * Zobrazení se zapisuje až po skutečné viditelnosti karty; přečtení pouze výslovným tlačítkem.
  * Po zveřejnění se samostatně obnoví archiv bez navigace a bez zásahu do formuláře nebo horní lišty.
- * Potvrzovací tlačítko má stručný text na dvou pevných řádcích.
+ * Tři sloupce oddělují druh s autorem a pozicí, obsah a datum s vlastním potvrzením.
+ * Souběžné odpovědi nesmějí vrátit již přečtené sdělení.
  * Archiv dovoluje opravit obsah nebo ukončit platnost; ostatní rozpracované formuláře zachovává.
- * Jediná karta patří trvalému místu ve společné kostře, nikoli DOM a stylům modulu.
+ * Správa vybírá druh z číselníku; všechna sdělení patří trvalému místu mimo DOM modulu.
  */
 (function () {
   'use strict';
-  var messages=[], serverOffset=0, busy=false, ackPending=false, revision=0, timer=0, shown=new Set(), marking=new Set();
-  var banner=document.createElement('section');banner.className='sd_banner';banner.hidden=true;
-  banner.setAttribute('aria-label','Info od admina');
-  var heading=document.createElement('div');heading.className='sd_banner_heading';
-  var category=document.createElement('strong');category.textContent='Info od admina';
-  var counter=document.createElement('span');counter.className='sd_meta';
-  var meta=document.createElement('span');meta.className='sd_meta';heading.append(category,meta,counter);
-  var content=document.createElement('div');content.className='sd_banner_content';
-  var title=document.createElement('h2');title.className='sd_title';
-  var text=document.createElement('p');text.className='sd_text';
-  var actions=document.createElement('div');actions.className='sd_banner_actions';
-  var ack=document.createElement('button');ack.type='button';ack.className='sd_button';ack.textContent='Přečteno,\nzavřít info.';
-  var status=document.createElement('p');status.className='sd_status';status.setAttribute('role','status');
-  // Oddělené sloupce drží datum vlevo, celý text uprostřed a potvrzení vpravo.
-  content.append(title,text,status);actions.append(ack);banner.append(heading,content,actions);
+  var messages=[], serverOffset=0, busy=false, revision=0, timer=0, shown=new Set(), marking=new Set(), ackPending=new Set(), cards=new Map(), visibleCards=new Set();
+  var banner=document.createElement('section');banner.className='sd_banners';banner.hidden=true;
+  banner.setAttribute('aria-label','Veřejné info');
+
+  /** Pevná ID určují pouze vzhled; zobrazovaný název přichází vždy z číselníku. */
+  function kindClass(id){return [1,2,3,4].indexOf(Number(id))>=0?'sd_kind_'+Number(id):'sd_kind_4';}
+
+  /** Karty zachováváme podle ID, aby obnova dat nebrala fokus tlačítkům ani neblikala. */
+  function createCard(id){
+    var node=document.createElement('article');node.className='sd_banner';node.dataset.sdeleniId=id;
+    var content=document.createElement('div');content.className='sd_banner_content';
+    var heading=document.createElement('div');heading.className='sd_banner_heading';
+    var category=document.createElement('span');category.className='sd_kind';
+    var identity=document.createElement('div');identity.className='sd_banner_identity';
+    var author=document.createElement('span');author.className='sd_banner_author';
+    var title=document.createElement('h2');title.className='sd_title';
+    var meta=document.createElement('p');meta.className='sd_meta';
+    var date=document.createElement('time');date.className='sd_banner_date sd_meta';
+    var body=document.createElement('div');body.className='sd_banner_body';
+    var text=document.createElement('p');text.className='sd_text';
+    var status=document.createElement('p');status.className='sd_status';status.setAttribute('role','status');
+    var actions=document.createElement('div');actions.className='sd_banner_actions';
+    var ack=document.createElement('button');ack.type='button';ack.className='sd_button';ack.textContent='Přečteno';
+    ack.addEventListener('click',function(){acknowledge(id);});
+    identity.append(author,meta);heading.append(category,identity);body.append(text,status);content.append(title,body);actions.append(date,ack);node.append(heading,content,actions);
+    var card={node:node,category:category,author:author,title:title,meta:meta,date:date,text:text,status:status,ack:ack};
+    cards.set(id,card);banner.append(node);observer.observe(node);return card;
+  }
 
   /** Jediný transport zachovává standardní session a CRF ochranu aplikace. */
   function request(action, data) {
@@ -36,48 +50,72 @@
   function params(values){var p=new URLSearchParams();Object.keys(values).forEach(function(k){p.set(k,String(values[k]));});return p;}
 
   /** Karta zůstává ve společné kostře i při výměně modulové PP. */
-  function mount(){var slot=document.querySelector('[data-cb-system-info]');if(slot&&banner.parentElement!==slot){slot.append(banner);observer.disconnect();observer.observe(heading);} }
+  function mount(){var slot=document.querySelector('[data-cb-system-info]');if(slot&&banner.parentElement!==slot)slot.append(banner);}
   function receive(data){messages=data.zpravy||[];serverOffset=Number(data.server_ts)*1000-Date.now();render();}
-  function current(){var now=Date.now()+serverOffset;return messages.filter(function(m){return Number(m.platnost_do_ts)*1000>now;});}
+  /** Po přečtení nebo uplynutí platnosti se sdělení přestane zobrazovat v horním seznamu. */
+  function current(){var now=Date.now()+serverOffset;return messages.filter(function(m){return !m.precteno&&Number(m.platnost_do_ts)*1000>now;});}
+  /** Všechny zprávy se vykreslí najednou; nejbližší konec platnosti naplánuje další kontrolu. */
   function render(){
     clearTimeout(timer);mount();var list=current();banner.hidden=!list.length;
     var slot=banner.parentElement;if(slot&&slot.hasAttribute('data-cb-system-info'))slot.hidden=banner.hidden;
+    var active=new Set(list.map(function(m){return String(m.id_sdeleni);}));
+    cards.forEach(function(card,id){if(!active.has(id)){observer.unobserve(card.node);visibleCards.delete(id);card.node.remove();cards.delete(id);}});
+    list.forEach(function(m,index){
+      var id=String(m.id_sdeleni),card=cards.get(id)||createCard(id);
+      card.node.className='sd_banner '+kindClass(m.id_druh);
+      card.category.textContent=m.druh_nazev||'Veřejné info';card.title.textContent=m.nadpis;card.text.textContent=m.obsah;
+      card.author.textContent=m.autor||'Uživatel #'+m.id_user_vytvoril;card.meta.textContent=m.autor_pozice||'';
+      card.date.textContent=m.odeslano_text;card.date.dateTime=String(m.odeslano||'').replace(' ','T');
+      card.ack.disabled=ackPending.has(id);card.ack.setAttribute('aria-label','Přečteno: '+m.nadpis);
+      if(banner.children[index]!==card.node)banner.insertBefore(card.node,banner.children[index]||null);
+    });
     if(!list.length)return;
-    var m=list[0];title.textContent=m.nadpis;text.textContent=m.obsah;
-    counter.textContent=list.length>1?'Zbývá '+list.length+' sdělení':'';
-    meta.textContent=m.odeslano_text;meta.title=m.autor||'Administrátor';
-    status.textContent='';ack.disabled=ackPending;
-    timer=setTimeout(render,Math.max(100,Math.min(2147483000,Number(m.platnost_do_ts)*1000-Date.now()-serverOffset+100)));
+    var expires=Math.min.apply(null,list.map(function(m){return Number(m.platnost_do_ts)*1000;}));
+    timer=setTimeout(render,Math.max(100,Math.min(2147483000,expires-Date.now()-serverOffset+100)));
     seen();
   }
   /** Pouhé stažení dat nestačí: karta musí být na obrazovce ve viditelné záložce. */
   function seen(){
     var list=current();if(!list.length||banner.hidden||document.visibilityState!=='visible')return;
-    var m=list[0],id=String(m.id_sdeleni),r=heading.getBoundingClientRect();
-    if(m.zobrazeno||shown.has(id)||marking.has(id)||r.bottom<=0||r.top>=window.innerHeight||!heading.isConnected)return;
-    markSeen(id);
+    list.forEach(function(m){
+      var id=String(m.id_sdeleni),card=cards.get(id);if(!card)return;
+      var r=card.node.getBoundingClientRect();
+      if(!visibleCards.has(id)||m.zobrazeno||shown.has(id)||marking.has(id)||r.bottom<=0||r.top>=window.innerHeight||!card.node.isConnected)return;
+      markSeen(id);
+    });
   }
   function markSeen(id){
     if(shown.has(id)||marking.has(id))return;
     marking.add(id);
-    request('zobrazeno',params({id_sdeleni:id})).then(function(){shown.add(id);}).catch(function(error){status.textContent=error.message;}).finally(function(){marking.delete(id);});
+    request('zobrazeno',params({id_sdeleni:id})).then(function(){shown.add(id);}).catch(function(error){var card=cards.get(id);if(card)card.status.textContent=error.message;}).finally(function(){marking.delete(id);});
   }
-  var observer=new IntersectionObserver(seen,{threshold:0});
+  // Observer respektuje i ořezání posuvným seznamem; zpráva pod jeho okrajem ještě není zobrazená.
+  var observer=new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){var id=entry.target.dataset.sdeleniId;if(entry.isIntersecting)visibleCards.add(id);else visibleCards.delete(id);});
+    seen();
+  },{threshold:0});
   // Také osobní archiv eviduje první skutečné zobrazení, nikoli přednačtení všech řádků.
   var archiveObserver=new IntersectionObserver(function(entries){
     if(document.visibilityState!=='visible')return;
     entries.forEach(function(entry){if(entry.isIntersecting&&entry.target.dataset.sdeleniZobrazeno==='0')markSeen(entry.target.dataset.sdeleniArchivId);});
   },{threshold:0});
   function observeArchives(){archiveObserver.disconnect();document.querySelectorAll('[data-sdeleni-archiv-id]').forEach(function(el){archiveObserver.observe(el);});}
-  ack.addEventListener('click',function(){var m=current()[0];if(!m||ack.disabled)return;ack.disabled=true;ackPending=true;revision++;
-    request('precteno',params({id_sdeleni:m.id_sdeleni})).then(function(data){ackPending=false;receive(data);window.dispatchEvent(new Event('cb:sdeleni-precteno'));}).catch(function(error){status.textContent=error.message;ack.disabled=false;}).finally(function(){ackPending=false;});
-  });
+  /** Odpověď potvrzení mění jen konkrétní kartu, nikoli starší snímek celého seznamu. */
+  function acknowledge(id){
+    var card=cards.get(id);if(!card||ackPending.has(id))return;
+    ackPending.add(id);revision++;card.ack.disabled=true;card.status.textContent='';
+    request('precteno',params({id_sdeleni:id})).then(function(){
+      revision++;messages=messages.filter(function(m){return String(m.id_sdeleni)!==id;});render();
+      window.dispatchEvent(new Event('cb:sdeleni-precteno'));
+    }).catch(function(error){var currentCard=cards.get(id);if(currentCard){currentCard.status.textContent=error.message;currentCard.ack.disabled=false;}})
+      .finally(function(){ackPending.delete(id);if(!ackPending.size)refresh();});
+  }
   // Opožděná starší odpověď nesmí vrátit již potvrzenou zprávu zpět na obrazovku.
-  function refresh(){if(busy||ackPending)return;busy=true;var ticket=revision;request('seznam').then(function(data){if(ticket===revision)receive(data);}).catch(function(error){if(!banner.hidden)status.textContent=error.message;}).finally(function(){busy=false;});}
+  function refresh(){if(busy||ackPending.size)return;busy=true;var ticket=revision;request('seznam').then(function(data){if(ticket===revision)receive(data);}).catch(function(error){cards.forEach(function(card){card.status.textContent=error.message;});}).finally(function(){busy=false;});}
 
   /** Nacte prvni stranu archivu stejnym HTML vystupem; jinou otevrenou stranku nikdy neprepise. */
   function refreshAdminArchive(root,id){
-    var url=new URL('index.php?m=administrace&page=sdeleni',new URL(window.CB_ENDPOINT,window.location.href));
+    var url=new URL('index.php?m=provoz&page=sdeleni',new URL(window.CB_ENDPOINT,window.location.href));
     if(id)url.searchParams.set('sd_id',id);
     return fetch(url.toString(),{credentials:'same-origin',headers:{'X-Comeback-PP-Only':'1'}})
       .then(function(response){return window.CB_CHYBY.readHtml(response,'Archiv sdělení se nepodařilo obnovit.');})
@@ -98,7 +136,7 @@
       });
   }
 
-  /** Samostatná obsluha formuláře nezávislá na AJAX životním cyklu Administrace. */
+  /** Samostatná obsluha formuláře nezávislá na AJAX životním cyklu Provozu. */
   function initAdmin(){
     var root=document.querySelector('[data-sdeleni-admin]');if(!root||root.dataset.ready)return;root.dataset.ready='1';
     var form=root.querySelector('[data-sdeleni-form]'),notice=root.querySelector('[data-sdeleni-status]');
@@ -154,6 +192,7 @@
     }
     form.addEventListener('input',invalidate);form.addEventListener('change',function(){invalidate();mode();});
     request('ciselniky').then(function(data){
+      data.druhy.forEach(function(item){var option=document.createElement('option');option.value=item.id;option.textContent=item.nazev;form.elements.id_druh.append(option);});
       ['role','sloty','pobocky'].forEach(function(key){var list=form.querySelector('[data-sdeleni-list="'+key+'"]');
         data[key].forEach(function(item){var label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.name=key+'[]';input.value=item.id;label.append(input,document.createTextNode(item.nazev));list.append(label);});
       });
@@ -167,6 +206,8 @@
       request('nahled',new URLSearchParams(new FormData(form))).then(function(data){
         if(ticket!==sequence){notice.textContent='Formulář se změnil. Obnovte náhled.';return;}
         token=data.token;root.querySelector('[data-sdeleni-preview-title]').textContent=data.nadpis;root.querySelector('[data-sdeleni-preview-body]').textContent=data.obsah;
+        var previewKind=root.querySelector('[data-sdeleni-preview-kind]');previewKind.textContent=data.druh_nazev;previewKind.className='sd_kind '+kindClass(data.id_druh);
+        previewKind.parentElement.className='sd_note '+kindClass(data.id_druh);
         root.querySelector('[data-sdeleni-preview-count]').textContent='Počet příjemců: '+data.prijemci.length+'. Platnost ve dnech: '+data.dny+' (od zveřejnění).';
         var names=root.querySelector('[data-sdeleni-preview-names]');names.replaceChildren();data.prijemci.forEach(function(person){var li=document.createElement('li');li.textContent=person.jmeno||'Uživatel #'+person.id_user;names.append(li);});
         preview.hidden=false;publish.disabled=false;notice.textContent='';
@@ -180,7 +221,7 @@
         return refreshAdminArchive(root).catch(function(){
           if(!root.isConnected)return;
           notice.append(document.createTextNode(' Archiv se nepodařilo obnovit. '));
-          var link=document.createElement('a');link.href=new URL('index.php?m=administrace&page=sdeleni',new URL(window.CB_ENDPOINT,window.location.href)).toString();link.textContent='Obnovit archiv';notice.append(link);
+          var link=document.createElement('a');link.href=new URL('index.php?m=provoz&page=sdeleni',new URL(window.CB_ENDPOINT,window.location.href)).toString();link.textContent='Obnovit archiv';notice.append(link);
         });
       }).catch(function(error){notice.textContent=error.message;token='';preview.hidden=true;}).finally(function(){pending=false;previewBtn.disabled=false;enabled.forEach(function(e){e.disabled=false;});mode();});
     });

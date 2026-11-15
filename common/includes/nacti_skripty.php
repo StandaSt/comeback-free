@@ -1,11 +1,12 @@
 <?php
 /*
- * Ucel souboru: Vypise konfiguraci pro prohlizec a JS soubory spolecne HTML kostry.
+ * Ucel souboru: Vypise konfiguraci a JS spolecne HTML kostry vcetne instalacniho pruvodce Co-Tymu.
+ * Filtr poboček Top reportu obnovuje jen svůj blok a funguje i po částečné navigaci.
  * E-mail se inicializuje pouze ve vlastni PP a chrani rozepsane odpovedi.
  * Poradi skriptu je zavisle na soucasne aplikaci a odpovida puvodnimu rozlozeni.
  * Historie Franty ma oddelenou obsluhu zobrazeni a navratu do stranky.
  * Menu a jeho oprávnění dodává společná PHP příprava HTML šablon; konfigurace neobsahuje druhý seznam položek.
- * Směny a E-mail při plném otevření použijí hotový serverový obsah; ostatní moduly si zachovávají úvodní obnovu dat.
+ * Směny, E-mail a Úkoly při plném otevření použijí hotový serverový obsah; další GET nesmí zahodit stav formulářů.
  * Vlastní profil používá společnou delegovanou obsluhu formulářů a zobrazení hesel.
  * Sdělení správce mají společnou kartu a obsluhu náhledu příjemců i archivu.
  * Klient Restie dostava priznak jednorazove kontroly az po nacteni prihlaseneho IS.
@@ -17,6 +18,10 @@
  * Přehled verzí se vykreslí jednou mimo měněné menu a otevírá se delegovanou obsluhou.
  * Spolecny dvousloupcovy vyber je dostupny pred inicializaci E-mailu i pro dalsi formulare.
  * Čtecí náhled týdne Směn má delegovanou obsluhu i pro částečnou navigaci.
+ * Úkoly samostatně potvrzují otevření nabídky; ostatní moduly tento skript nemění.
+ * Správa Úkolů ukládá pole automaticky; kalendář má vlastní dialog a filtrovatelné checkboxy účastníků.
+ * Správa Úkolů porovnává role a schopnosti ve všech levelech; zdroj vztahů a mobilní sloupce přepíná bez zápisů.
+ * Co-Tym inicializuje jen vlastni koren a vlastni service worker v rozsahu /ukoly/.
  */
 declare(strict_types=1);
 
@@ -79,6 +84,8 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <script src="<?= h($cbObdobiJsUrl) ?>"></script>
 <?php // Obnoveni bloku nacitanych postupne. ?>
 <script src="<?= h($cbGnRefreshJsUrl) ?>"></script>
+<?php // Místní výběr poboček používá existující obnovu jediného bloku. ?>
+<script src="<?= h(cb_root_url('provoz/js/top_report.js').'?v='.filemtime(__DIR__.'/../../provoz/js/top_report.js')) ?>"></script>
 <?php // Prehled objednavek. ?>
 <script src="<?= h(cb_asset_url('js/objednavky_prehled.js')) ?>"></script>
 <?php // Uroven barevneho tematu. ?>
@@ -155,7 +162,7 @@ window.CB_MODULY_NAVIGACE = {
   activeMainModule: <?= json_encode($cbInitialModule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>,
   denniReportMainBranchId: <?= $cbNavMainBranchId ?>,
   <?php // Směny už byly vykreslené serverem, včetně výsledku POST. Druhý GET by zahodil flash a znovu přestavěl PP. ?>
-  initialAutoLoad: <?= in_array($cbInitialModule, ['smeny','email'], true) ? 'false' : 'true' ?>
+  initialAutoLoad: <?= in_array($cbInitialModule, ['smeny','email','ukoly'], true) ? 'false' : 'true' ?>
 };
 </script>
 <?php // Diagnostika musi byt pripravena pred klientem E-mailu; vypnuta neodesila zaznamy. ?>
@@ -168,6 +175,14 @@ window.CB_MODULY_NAVIGACE = {
 <?php // Detail a hodiny Administrace preziji AJAX vymenu PP bez zdvojeni obsluh. ?>
 <script src="<?= h(cb_root_url('administrace/admin_js/admin_cinnost.js').'?v='.filemtime(__DIR__.'/../../administrace/admin_js/admin_cinnost.js')) ?>" defer></script>
 <script src="<?= h(cb_root_url('administrace/admin_js/admin_diagnostika.js').'?v='.filemtime(__DIR__.'/../../administrace/admin_js/admin_diagnostika.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_detail.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_detail.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_tym.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_tym.js')) ?>" defer></script>
+<?php // Průvodce instalací inicializuje i QR v menu vyměněném společnou navigací. ?>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_tym_instalace.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_tym_instalace.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_ucastnici.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_ucastnici.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_kalendar.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_kalendar.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_sprava.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_sprava.js')) ?>" defer></script>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_sprava_rozlozeni.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_sprava_rozlozeni.js')) ?>" defer></script>
 <script src="<?= h($cbModulyNavigaceJsUrl) ?>"></script>
 <?php // Responzivni chovani spolecne hlavicky a menu. ?>
 <script src="<?= h(cb_public_url('js/responzivni_shell.js') . '?v=' . (is_file(__DIR__ . '/../js/responzivni_shell.js') ? (string)filemtime(__DIR__ . '/../js/responzivni_shell.js') : '1')) ?>"></script>

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Účel souboru: Připraví oprávněné pobočky a osobu; manažerům sjednocuje rozsah podle platných míst výkonu práce včetně oblastí. Odděluje základní a povolené sloty podle typu pobočky, názvy přebírá z HR číselníku. */
+/* Účel souboru: Připraví oprávněné pobočky, osobu a čtvrthodinové časy šablon i plánování; manažerům sjednocuje rozsah podle platných míst výkonu práce včetně oblastí. Odděluje základní a povolené sloty podle typu pobočky, názvy přebírá z HR číselníku. */
 
 require_once __DIR__ . '/../../common/db/db_user_pobocka.php';
 
@@ -159,29 +159,30 @@ function cb_smeny_sablony_cas_minuty(string $time, bool $isEnd): int
     return $value;
 }
 
+// Plán i šablona přijímají čtvrthodiny; přesný konec zavírací doby zůstává přípustný.
 function cb_smeny_sablony_cas_overit(string $time, bool $isEnd, string $closing = ''): int
 {
     $value = cb_smeny_sablony_cas_minuty($time, $isEnd);
     $isClosing = $isEnd && $closing !== '' && $time === $closing;
-    if (!$isClosing && ((int)substr($time, 3, 2) % 30) !== 0) {
-        throw new CbUserVisibleException('Čas slotu musí být nastaven po 30 minutách.');
+    if (!$isClosing && ((int)substr($time, 3, 2) % 15) !== 0) {
+        throw new CbUserVisibleException('Čas slotu musí být nastaven po 15 minutách.');
     }
-    if ($value < 360 || $value > ($isEnd ? 1680 : 1650)) {
+    if ($value < 360 || $value > ($isEnd ? 1680 : 1665)) {
         throw new CbUserVisibleException('Čas slotu musí být mezi 6:00 a 4:00 následujícího dne.');
     }
     return $value;
 }
 
-/** @return string[] */
+/** Nabídne čtvrthodiny v provozním dni včetně přesného zavření. @return string[] */
 function cb_smeny_sablony_casy(string $closing = '', bool $isEnd = true): array
 {
     $times = [];
-    $lastMinute = $isEnd ? 1680 : 1650;
+    $lastMinute = $isEnd ? 1680 : 1665;
     if ($closing !== '') {
         $closingMinute = cb_smeny_sablony_cas_minuty($closing, true);
-        $lastMinute = min($lastMinute, $isEnd ? $closingMinute : $closingMinute - 30);
+        $lastMinute = min($lastMinute, $isEnd ? $closingMinute : $closingMinute - 15);
     }
-    for ($minutes = 360; $minutes <= $lastMinute; $minutes += 30) {
+    for ($minutes = 360; $minutes <= $lastMinute; $minutes += 15) {
         $clock = $minutes % 1440;
         $value = sprintf('%02d:%02d', intdiv($clock, 60), $clock % 60);
         $times[$minutes] = $value;

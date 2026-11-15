@@ -4,10 +4,12 @@
  * Ucel souboru: Hlavni vstup aplikace. Ridi prihlaseni, session, smerovani modulu
  * a casne zpracovani pozadavku pred jakymkoli HTML vystupem.
  * Jednorazovou kontrolu Restie po loginu vyrizuje az samostatny pozadavek nacteneho IS.
+ * Selhání Restie po přihlášení předává jako upozornění bez přerušení práce v IS.
  * Samostatny blok Objednavek overuje pravo 220; objednavkovy blok Prehledu pouziva svou puvodni cestu.
  * Otazku na umisteni pobockoveho PC predava samostatnemu vstupu pred zobrazenim IS.
  * Přehled změn IS a jejich uložení vyřizuje před HTML společný vstup verzování.
  * Vyzvu PIN podle nastaveni uctu a povinnou prvni zmenu vyrizuje pred HTML oddeleny vstup.
+ * Čtecí obnova hlavičky ukládá ověřenou session před výpočtem, aby neblokovala ostatní požadavky stejného uživatele.
  */
 declare(strict_types=1);
 
@@ -142,8 +144,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     } catch (Throwable $error) {
         // Vypadek Restie nemeni dokoncene prihlaseni ani obsah nacteneho IS.
         error_log('Kontrola Restie po přihlášení: ' . $error->getMessage());
-        http_response_code(500);
-        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => false, 'checked' => false, 'error' => 'Selhala aktualizace dat z Restie.'], JSON_UNESCAPED_UNICODE);
     }
     exit;
 }
@@ -190,6 +191,8 @@ if (($_GET['cb_header_tags'] ?? '') === '1') {
     } else {
         try {
             require_once __DIR__ . '/common/lib/hlavicka_stitky.php';
+            // Identita, PIN, profil i aktuální práva už prošly společným vstupem. Výpočet níže session pouze čte.
+            if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
             echo json_encode(['ok'=>true] + cb_hlavicka_stitky_data(db()), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } catch (Throwable $e) {
             cb_chyba_oznam($e, ['module'=>'SYSTEM','action'=>'Načtení štítků hlavičky']);

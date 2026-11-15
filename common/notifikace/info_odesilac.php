@@ -1,17 +1,20 @@
 <?php
 declare(strict_types=1);
 /* Jediny odesilac obecnych informaci: nejprve ulozi vsechny adresaty, pak dorucuje push.
- * Zanikle odbery vyrazuje pres sdilenou ochranu proti soubehu; nedorucitelne informace predava adminovi.
+ * Výsledky transportu ukládá odděleně; chyba push nikdy nemění registraci ani povolení oznámení.
  * Prihlasovaci 2FA neodesila ani nemeni. Volajici predava obsah, cil detailu a volitelny trvaly klic.
  */
 require_once __DIR__.'/../lib/osoba_jmeno.php';
 require_once __DIR__.'/../lib/push_odber.php';
+require_once __DIR__.'/../lib/zarizeni_historie.php';
 
 /** Povinne ulozeni vysledku, bez zamaskovani chyby auditu jako uspesneho odeslani. */
 function cb_info_audit(mysqli $db, int $user, ?int $device, string $type, string $state, ?int $status, ?string $error): void
 {
+    $error=$error===null?null:cb_zarizeni_bezpecny_duvod($error);
     $stmt=$db->prepare('INSERT INTO push_audit (id_user,id_zarizeni,typ,stav,http_status,chyba,vytvoreno) VALUES (?,?,?,?,?,?,NOW())');
     $stmt->bind_param('iissis',$user,$device,$type,$state,$status,$error); $stmt->execute(); $stmt->close();
+    cb_zarizeni_push_vysledek($db,'is',$user,1,(int)$device,$state==='ok',$status,$error);
 }
 
 /** Predani ma vlastni obsah i token; administrator neziskava token puvodniho prijemce. */
@@ -88,6 +91,7 @@ function cb_info_odeslat(array $users, string $type, string $title, string $cont
                     $urlBase=trim($detailUrl)!==''?$detailUrl:cb_module_url('provoz').'mobil/admin_info.php';
                     $url=cb_push_url_abs($urlBase).(str_contains($urlBase,'?')?'&':'?').'t='.rawurlencode($token);
                     $payload=json_encode(['type'=>'ADMIN_INFO','title'=>$title,'body'=>$body,'url'=>$url],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                    $terminalOnly=true;
                     foreach ($devices as $device) {
                         $ok=false; $status=null; $error=null;
                         try {
@@ -98,11 +102,12 @@ function cb_info_odeslat(array $users, string $type, string $title, string $cont
                             $error=$ok?null:($report?$report->getReason():'Push: bez reportu');
                         } catch (Throwable $e) { $error=$e->getMessage(); }
                         cb_info_audit($db,$user,(int)$device['id'],$type,$ok?'ok':'fail',$status,$error);
+                        if($ok || !in_array($status,[404,410],true))$terminalOnly=false;
                         if (!$ok && in_array($status,[404,410],true)) cb_push_odber_vyrad_zanikly($db,$user,(int)$device['id'],(string)$device['endpoint'],$status);
                         $delivered=$delivered||$ok;
                     }
-                    // Nacteme odbery znovu: soubezne obnoveny nebo dalsi funkcni telefon brani zbytecnemu predani.
-                    if (!$delivered && cb_push_load_devices($user)===[]) $reasonForAdmin='Odběry push příjemce již nejsou platné; služba je odmítla jako zaniklé (HTTP 404/410).';
+                    // Předání nevyžaduje zrušení registrace. Souběžně uložený nový odběr brání zbytečné kopii.
+                    if (!$delivered && $terminalOnly && cb_push_load_devices($user)===$devices) $reasonForAdmin='Doručení na všechny odběry služba odmítla (HTTP 404/410); registrace i uložené odběry zůstávají zachované.';
                 }
                 if ($delivered) {
                     $stmt=$db->prepare('UPDATE admin_info_user SET odeslano=NOW() WHERE id_admin_info=? AND id_user=?');

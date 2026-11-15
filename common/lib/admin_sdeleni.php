@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
-/* Účel: Autorizovaný společný vstup osobních sdělení, jejich zobrazení a přečtení.
- * Správu příjemců, editaci a ukončení platnosti předává knihovně Administrace, nepoužívá push oznámení.
+/* Účel: Autorizovaný společný vstup osobních sdělení a evidence jejich zobrazení a přečtení.
+ * Správu příjemců, editaci a ukončení platnosti předává knihovně Veřejného info v Provozu, nepoužívá push oznámení.
+ * Osobní čtecí seznam po ověření identity uvolní session; potvrzení a správa zachovávají původní zámek.
  */
 require_once __DIR__.'/../db/db_admin_sdeleni.php';
 
@@ -19,7 +20,7 @@ function cb_sdeleni_cas(?string $value): string
     return $value ? cb_format('dc',$value) : '—';
 }
 
-/** Datum v živé kartě formátuje stejná centrální knihovna jako oba archivy. */
+/** Seznam obsahuje pouze sdělení určená přihlášenému příjemci bez ohledu na jeho roli. */
 function cb_sdeleni_osobni_odpoved(mysqli $db, int $user): array
 {
     $rows=cb_sdeleni_osobni($db,$user);
@@ -38,9 +39,11 @@ function cb_sdeleni_vstup(): void
     try {
         $user=cb_sdeleni_user();
         if (in_array($action,['ciselniky','nahled','zverejnit','upravit','ukoncit'],true)) {
-            require_once __DIR__.'/../../administrace/admin_lib/admin_sdeleni.php';
-            $data=cb_admin_sdeleni_vstup($action,$user);
+            require_once __DIR__.'/../../provoz/lib/verejne_info.php';
+            $data=cb_provoz_sdeleni_vstup($action,$user);
         } elseif ($action==='seznam' && ($_SERVER['REQUEST_METHOD']??'GET')==='GET') {
+            // Společný vstup už dokončil ověření relace a práv; čtení sdělení nezapisuje do session.
+            if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
             $data=cb_sdeleni_osobni_odpoved(db(),$user);
         } elseif (in_array($action,['zobrazeno','precteno'],true) && ($_SERVER['REQUEST_METHOD']??'')==='POST') {
             cb_crf_vyzaduj();
@@ -52,7 +55,7 @@ function cb_sdeleni_vstup(): void
         echo json_encode(['ok'=>true]+$data,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     } catch (Throwable $error) {
         http_response_code($error instanceof CbUserVisibleException ? (in_array($error->getCode(),[401,403],true)?$error->getCode():400) : 500);
-        echo json_encode(['ok'=>false,'err'=>cb_chyba_uzivatel($error,['module'=>'SYSTEM','action'=>'Info od admina'])],JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok'=>false,'err'=>cb_chyba_uzivatel($error,['module'=>'SYSTEM','action'=>'Veřejné info'])],JSON_UNESCAPED_UNICODE);
     }
     exit;
 }

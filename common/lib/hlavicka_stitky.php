@@ -1,5 +1,5 @@
 <?php
-// Připravuje pouze čtením osobní štítky, otevřené a nové nepřečtené tikety HelpDesku a nepřečtené zprávy Co-Linku; směny ukazují ranní nástupy od 08:00 a poslední tým do 04:00.
+// Připravuje pouze čtením osobní štítky, tikety a nepřečtené zprávy; směny odfiltrují historické kandidáty před drahými spojeními a zachovají ranní náhled i poslední tým do 04:00.
 declare(strict_types=1);
 // Jmeno ve smenovem tooltipu zahrnuje titul ze stejneho osobniho zdroje jako ostatni moduly.
 require_once __DIR__.'/osoba_jmeno.php';
@@ -79,13 +79,15 @@ function cb_hlavicka_smeny(mysqli $db, int $user, array $branches, DateTimeImmut
         // Ranní tým lze prohlížet už od osmi; nástupy v jedenáct z náhledu v deset nezmizí.
         $opening=$now->setTime(10,0);
         $morningPreview=(int)($now>=$now->setTime(8,0) && $now<$now->setTime(11,0));
+        // Omezení platí jen pro kandidáty aktuálního týmu; poslední nástup dál vychází ze všech směn zvoleného dne.
+        $teamSource=cb_smeny_verejny_zdroj_sql(false,true);
         // Levé spojení ponechá i neobsazené restaurace; Výrobu určuje stabilní kód pobočky.
         // Jméno bereme z posledního platného osobního záznamu, pozici ze skutečného slotu směny.
         // Poslední nástup určí odpolední tým pro danou pozici; zahrneme i dlouhou směnu přes tento nástup.
         $stmt=$db->prepare("SELECT b.id_pob,b.nazev,team.id_person,team.id_slot,team.jmeno,team.prijmeni,team.titul_za,team.zacatek,team.konec,team.zdroj
             FROM pobocka b LEFT JOIN (
                 SELECT s.id_pob,s.id_person,s.id_slot,ou.jmeno,ou.prijmeni,ou.titul_za,s.zacatek,s.konec,s.zdroj
-                FROM ($source) s JOIN hr_person p ON p.id_person=s.id_person
+                FROM ($teamSource) s JOIN hr_person p ON p.id_person=s.id_person
                 LEFT JOIN (SELECT closing.id_pob,closing.id_slot,MAX(closing.zacatek) posledni_nastup
                     FROM ($source) closing JOIN hr_person closing_person ON closing_person.id_person=closing.id_person
                     WHERE closing.datum=? AND closing.id_pob IN ($ids) AND closing_person.aktivni=1 AND closing_person.testovaci=0
@@ -98,7 +100,7 @@ function cb_hlavicka_smeny(mysqli $db, int $user, array $branches, DateTimeImmut
             ) team ON team.id_pob=b.id_pob
             WHERE b.id_pob IN ($ids) AND b.kod<>'Vyroba'
             ORDER BY b.id_pob,team.prijmeni,team.id_person,team.zacatek");
-        $stmt->bind_param('ssssis',$shiftDate,$time,$time,$shiftDate,$morningPreview,$shiftDate);$stmt->execute();$rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
+        $stmt->bind_param('ssssssssis',$time,$shiftDate,$time,$shiftDate,$shiftDate,$time,$time,$shiftDate,$morningPreview,$shiftDate);$stmt->execute();$rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
         if($rows===[])return [];
         $people=[];$byBranch=[];
         foreach($rows as $row){

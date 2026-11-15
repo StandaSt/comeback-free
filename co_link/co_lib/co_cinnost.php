@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: předává potvrzené operace nové evidenci s ověřeným autorem, bez textů zpráv, názvů a tokenů. */
+/* Co-Link: předává známé operace jednotné evidenci; změny členů skupiny uchovává samostatný podrobný audit. */
 declare(strict_types=1);
 require_once __DIR__.'/../../common/lib/cinnost_napojeni.php';
 
@@ -14,6 +14,8 @@ function co_cinnost_identita_pred_operaci(): ?CbCinnostIdentita
 /** Volá pouze autentizovaná služba po kontrole cíle; čerstvé připojení dodává identitu ověřenou tokenem zařízení. */
 function co_cinnost(int $user,string $action,?int $object,array $detail=[],?CbCinnostIdentita $identity=null): void
 {
+    // Zmena clenu ma vlastni detailni co_audit; bez noveho ciselniku ji nevydavame za nastaveni kanalu.
+    if ($action === 'skupina_clenove_zmeneni') return;
     if (!cb_cinnost_napojeni_pripraveno()) return;
     // Připojení má vlastní zápis v co_pripoj, protože příchozí cookie může patřit jinému účtu.
     if ($action==='zarizeni_pripojeno' && $identity===null) return;

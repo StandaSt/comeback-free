@@ -4,6 +4,7 @@ declare(strict_types=1);
 /*
  * Jednotne cte prava a jejich zdroje; prihlaseni je uklada do session a spravni prehledy pouze ctou.
  * Globalni prava jsou sjednocenim pristupovych profilu osoby v HR.
+ * Individualni povoleni i zakaz maji prednost; session uchovava i explicitni vyjimky pro kontroly rozsahu.
  * Prebrana prava USER 1 zachovava jako snimek platny do odhlaseni.
  */
 require_once __DIR__ . '/../lib/prebrani_prav.php';
@@ -151,12 +152,19 @@ if (!function_exists('cb_db_prava_nacti_do_session')) {
     {
         if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
             $_SESSION['prava']=$profile['prava'];$_SESSION['prava_stav']=$profile['prava_stav'];
+            $_SESSION['prava_vyjimky']=$profile['prava_vyjimky'] ?? [];
             $_SESSION['cb_user']['roles']=$profile['roles'];$_SESSION['cb_user']['role']=$profile['role'];return;
         }
         // Chyba DB nesmi ponechat stara prava z predchoziho obnoveni session.
-        $_SESSION['prava']=[];$_SESSION['prava_stav']=[];
+        $_SESSION['prava']=[];$_SESSION['prava_stav']=[];$_SESSION['prava_vyjimky']=[];
         $data=cb_db_prava_cti($conn,$idUser);
         $_SESSION['prava']=$data['prava'];$_SESSION['prava_stav']=$data['prava_stav'];
+        // Zachovame i zakaz, aby jej pozdejsi vychozi rozsah role nemohl znovu povolit.
+        foreach ($data['duvody'] as $idPravo => $duvod) {
+            if (array_key_exists('individual', $duvod)) {
+                $_SESSION['prava_vyjimky'][$idPravo] = $duvod['individual'];
+            }
+        }
         if(!isset($_SESSION['cb_user']) || !is_array($_SESSION['cb_user']))$_SESSION['cb_user']=[];
         $_SESSION['cb_user']['roles']=[];
         foreach($data['roles'] as $idRole=>$roleName)$_SESSION['cb_user']['roles'][]=['id_role'=>$idRole,'name'=>$roleName];

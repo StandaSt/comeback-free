@@ -1,4 +1,26 @@
-/* Rozvrzeni hlavnich ploch Co-Linku a prepinani seznamu a chatu podle sirky. */
+/* Responzivní rozvržení Co-Linku sdílí příznak kompaktního prostoru s navigací; nezávisí na identifikaci přihlašovaného zařízení. */
+
+/* Dlouhy seznam clenu nezvetsuje sirku chatu; uplny seznam je dostupny pres tlacitko. */
+.chat-members {
+  display:flex;
+  align-items:center;
+  width:100%;
+  max-width:100%;
+  min-height:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  text-align:left;
+  text-decoration:underline;
+  overflow:hidden;
+  white-space:nowrap;
+  cursor:pointer;
+}
+
+.chat-member-name,.chat-members-more { flex:none; }
+.chat-members-more { padding-left:4px; }
 
 .chat-action-icon {
   width:20px;
@@ -28,8 +50,8 @@
 }
 
 .chat-head {
-  min-height:98px;
-  padding:16px 30px;
+  min-height:52px;
+  padding:4px 12px;
   display:flex;
   align-items:center;
   gap:12px;
@@ -37,20 +59,34 @@
 }
 
 .chat-heading {
+  display:flex;
+  align-items:center;
+  gap:12px;
   flex:1;
   min-width:0
 }
 
+/* Ikony si ponechaji misto vpravo i pri dlouhem nazvu a velkem poctu clenu. */
+.chat-head > .icon-button { flex:none; }
+
 .chat-head h1 {
   font-size:20px;
   letter-spacing:-.5px;
-  margin:0 0 5px;
+  margin:0;
+  flex:0 1 auto;
+  min-width:0;
+  max-width:45%;
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap
 }
 
 .chat-head p {
+  flex:1;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
   font-size:12px;
   margin:0;
   color:var(--muted)
@@ -66,53 +102,17 @@
   }
 }
 
-@media(max-width:700px) {
-  .app {
-    grid-template-columns:1fr
-  }
-}
-
-@media(max-width:700px) {
-  .chat {
-    display:none;
-    padding-top:env(safe-area-inset-top)
-  }
-}
-
-@media(max-width:700px) {
-  .app.chat-open .sidebar {
-    display:none
-  }
-}
-
-@media(max-width:700px) {
-  .app.chat-open .chat {
-    display:flex
-  }
-}
-
-@media(max-width:700px) {
-  .mobile-only {
-    display:inline-grid
-  }
-}
-
-@media(max-width:700px) {
-  .chat-head {
-    min-height:75px;
-    padding:10px 12px;
-    gap:6px
-  }
-}
-
-@media(max-width:700px) {
-  .chat-head h1 {
-    font-size:18px
-  }
-}
-
-@media(max-width:700px) {
-  .chat-head p {
-    font-size:11px
-  }
+/* Příznak nastaví společná navigace při načtení i změně rozměrů; vložení do IS přepisuje co_is.css. */
+/* Nulové minimum zabrání dlouhému názvu v seznamu rozšířit jediný sloupec za okraj mobilu. */
+:where(html.co-mobile) .app { grid-template-columns:minmax(0,1fr); }
+:where(html.co-mobile) .chat { display:none; padding-top:env(safe-area-inset-top); }
+:where(html.co-mobile) .app.chat-open .sidebar { display:none; }
+:where(html.co-mobile) .app.chat-open .chat { display:flex; }
+:where(html.co-mobile) .mobile-only { display:inline-grid; }
+:where(html.co-mobile) .chat-head { min-height:52px; padding:4px 8px; gap:6px; }
+:where(html.co-mobile) .chat-head h1 { font-size:18px; }
+:where(html.co-mobile) .chat-head p { font-size:11px; }
+/* Dotyková tlačítka mají dostatečnou plochu i v kompaktním vložení do IS. */
+@media(pointer:coarse) {
+  html.co-mobile .chat-head > .icon-button { width:44px; height:44px; min-height:44px; }
 }

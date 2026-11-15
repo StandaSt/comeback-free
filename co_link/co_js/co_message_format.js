@@ -1,8 +1,12 @@
-/* Co-Link: bezpecny prevod textu a omezeneho formatovani; nikdy neinterpretuje ulozenou zpravu jako HTML. */
+/* Co-Link: bezpečný převod textu, stylů a odkazů na vložené obrázky; uložené HTML se nikdy nespouští. */
 (() => {
   'use strict';
   const separator='\n\u001eCO1:';
   const colors=['#b42318','#175cd3','#18794e','#9333a8','#b45f06'];
+  // Obrázek má pouze interní ID přílohy; cizí URL ani HTML nejsou součástí formátu.
+  const imagePattern=/!\[obrázek\]\(co:([1-9][0-9]{0,9})\)/g;
+  function imageIds(value){return [...String(parse(value).text).matchAll(imagePattern)].map(m=>Number(m[1]));}
+  function image(id){const img=document.createElement('img');img.dataset.coImage=String(id);img.className='co-inline-image';img.alt='Vložený obrázek';img.src='co_ajax/co_priloha.php?id='+id+'&inline=1';return img;}
   // Barvy z nativniho editoru sjednotime na povolenou paletu.
   function color(value){value=String(value||'').toLowerCase();const rgb=value.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);if(rgb)value='#'+rgb.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join('');return colors.includes(value)?value:null;}
   // Text je na zacatku zaznamu souvisle, aby fungovalo existujici vyhledavani i pres zmeny stylu.
@@ -13,7 +17,7 @@
       return {text,marks};
     }catch(_){return {text:raw,marks:[]};}
   }
-  // Uklada pouze povolene styly a jejich pozice, nikoli HTML nebo vlozene objekty.
+  // Ukládá text s interními odkazy na obrázky a povolené styly s pozicemi; nikdy HTML.
   function pack(text,marks){return marks.length?text+separator+JSON.stringify(marks):text;}
   // Jednotny prevod DOM editoru zachovava nove radky i pri psani na mobilu.
   function read(root){
@@ -24,6 +28,8 @@
     function walk(el,style={}){
       if(el.nodeType===Node.TEXT_NODE){append(el.nodeValue,style);return;}if(el.nodeType!==Node.ELEMENT_NODE&&el.nodeType!==Node.DOCUMENT_FRAGMENT_NODE)return;
       const tag=el.tagName;if(['SCRIPT','STYLE','IFRAME','OBJECT'].includes(tag))return;
+      if(el.dataset?.coUploading)return;
+      if(tag==='IMG'&&/^[1-9][0-9]{0,9}$/.test(el.dataset.coImage||'')){append('![obrázek](co:'+el.dataset.coImage+')',{});return;}
       if(/^[0-9]+$/.test(el.dataset?.mention||'')){append('@['+el.textContent.replace(/^@/,'')+']('+el.dataset.mention+')',style);return;}
       if(tag==='BR'){append('\n',style);return;}
       const next={...style};if(el.style?.fontWeight==='normal'||el.style?.fontWeight==='400')delete next.b;if(el.style?.fontStyle==='normal')delete next.i;
@@ -36,7 +42,10 @@
     walk(root);return {text,marks,value:pack(text,marks)};
   }
   // Formatovane useky vznikaji z textovych uzlu; odkazy a zminky doplnuje stavajici renderer.
-  function render(container,value,plain=(host,text)=>host.append(document.createTextNode(text))){
+  function render(container,value,plain=(host,text)=>host.append(document.createTextNode(text)),allowedImages=null){
+    const originalPlain=plain;
+    // Příjemce vykreslí jen přílohy této zprávy; editor smí zobrazit také vlastní rozpracovaný upload.
+    plain=(host,text)=>{let at=0;for(const m of text.matchAll(imagePattern)){originalPlain(host,text.slice(at,m.index));const id=Number(m[1]);if(allowedImages===null||allowedImages.includes(id))host.append(image(id));else originalPlain(host,m[0]);at=m.index+m[0].length;}originalPlain(host,text.slice(at));};
     const {text,marks}=parse(value);let at=0;
     for(const m of marks){if(m.s>at)plain(container,text.slice(at,m.s));let outer=document.createElement('span'),host=outer;
       if(m.c)outer.style.color=m.c;for(const [key,tag]of [['b','strong'],['i','em'],['u','u']])if(m[key]){const child=document.createElement(tag);host.append(child);host=child;}
@@ -44,5 +53,5 @@
     }
     if(at<text.length)plain(container,text.slice(at));
   }
-  window.CoText={parse,pack,read,render,colors,separator};
+  window.CoText={parse,pack,read,render,colors,separator,imageIds,image};
 })();

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Pod zámkem publikace uloží vlastní vyjádření a dokončí souhlasy; po commitu oznámí výhrady autorovi verze bez duplicit. */
+/* Účel: Pod zámkem publikace uloží vyjádření a dokončí souhlasy; po commitu oznámí autorovi verze výhrady nebo nově definitivně potvrzený týden bez duplicit. */
 require_once __DIR__.'/sm_vyhrady_notifikace.php';
 
 /** Obsah oznámení se nemění; starý odkaz nesmí potvrdit nahrazenou podobu směn. */
@@ -49,9 +49,20 @@ function cb_smeny_verejne_potvrdit(mysqli $db,int $person): void
             : ($own['potvrzeno']===null?'oznameni_potvrzeno':'potvrzeni_opakovano');
         cb_smeny_audit_zapis($db,$person,$auditAction,'oznameni',$id,$own,['verze'=>(int)$own['verze'],'vyjadreni'=>$answer,'vyhrady_dny'=>$days]);
         $objectionEvent=$answer==='vyhrady'?cb_smeny_vyhrady_udalost($db,$id):0;
-        cb_smeny_souhlasy_definitivni($db,(int)$own['id_smeny_rozpis'],$person);
+        $newDefinitive=cb_smeny_souhlasy_definitivni($db,(int)$own['id_smeny_rozpis'],$person);
         $db->commit(); $transaction=false;
         $message=$answer==='vyhrady'?'Výhrady k označeným směnám byly uloženy.':($weekly?'Souhlas bez výhrad byl uložen.':'Potvrzení tohoto oznámení bylo uloženo.');
+        // Souhlas je již uložený; případná chyba push nesmí působit jako jeho neúspěšné uložení.
+        if ($newDefinitive) {
+            try {
+                require_once __DIR__.'/sm_definitivni_notifikace.php';
+                $result=cb_smeny_definitivni_odeslat($db,(int)$own['id_smeny_rozpis']);
+                if ((int)($result['selhalo']??0)>0) $message.=' Push o potvrzeném týdnu se nepodařilo doručit.';
+            } catch (Throwable $notificationError) {
+                error_log('Směny: upozornění na definitivní týden: '.$notificationError->getMessage());
+                $message.=' Upozornění autorovi na potvrzený týden se nepodařilo dokončit.';
+            }
+        }
         if($objectionEvent>0) {
             // Spolecny odesilac ma vlastni transakci a sitovy transport; selhani nesmi vratit ulozene vyhrady.
             try {

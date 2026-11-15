@@ -10,6 +10,7 @@ require_once __DIR__ . '/../lib/hr_pracoviste_main.php';
  * DB obsahuje jen jednorazovy pokyn. Profil se zachyti pri loginu a zije vyhradne v session.
  * Test vzdy zacina v Provozu; trvaly vychozi modul admina se nemeni.
  * Knihovna sama pri nacteni nic nemeni; DB zapisy jsou pouze vyslovne volane prihlasovacim tokem.
+ * Snimek uchovava individualni zakazy i rozsah HR pod pravem 320, nezavisle na pravech admina.
  */
 
 /** Vrati profil pouze skutecne prihlasenemu USER 1; cizi ucty jej nikdy nezdedi. */
@@ -66,6 +67,7 @@ function cb_prebrani_prav_nacti(mysqli $db, int $source): array
         $roles = $_SESSION['cb_user']['roles'];
         $rights = $_SESSION['prava'];
         $states = $_SESSION['prava_stav'];
+        $exceptions = $_SESSION['prava_vyjimky'];
         $roleLabel = $_SESSION['cb_user']['role'];
     } finally {
         $_SESSION = $saved;
@@ -111,6 +113,7 @@ function cb_prebrani_prav_nacti(mysqli $db, int $source): array
     }
     return ['id_user_zdroj'=>$source, 'jmeno'=>(string)$person['jmeno'], 'id_firma'=>(int)$person['id_firma'],
         'role_id'=>min($roleIds), 'roles'=>$roles, 'role'=>$roleLabel, 'prava'=>$rights, 'prava_stav'=>$states,
+        'prava_vyjimky'=>$exceptions, 'hr_neomezeny'=>hr_zamestnanci_pravo_rozsahu($db, $source),
         'main'=>count($mainRows) === 1 ? $mainRows[0] : null, 'main_pobocky'=>$mainRows,
         'pobocky'=>cb_db_user_pobocky($db, $source), 'hr_pobocky'=>$hrBranches,
         'hr_scope_pobocky'=>hr_zamestnanci_pobocky($db, $source),
@@ -164,6 +167,7 @@ function cb_prebrani_prav_aktivuj(array $profile): void
     $_SESSION['cb_prebrani_prav'] = $profile;
     $_SESSION['prava'] = $profile['prava'];
     $_SESSION['prava_stav'] = $profile['prava_stav'];
+    $_SESSION['prava_vyjimky'] = $profile['prava_vyjimky'] ?? [];
     $_SESSION['cb_user']['roles'] = $profile['roles'];
     $_SESSION['cb_user']['role'] = $profile['role'];
     $_SESSION['cb_user']['sloty'] = $profile['sloty'];

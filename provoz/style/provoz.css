@@ -1,9 +1,11 @@
 /* Modul Provoz: styly pracovni plochy vcetne dvojice casu jedne prestavky; role barvi jmena pouze v bloku dnes aktivnich uzivatelu.
+ * Top report má dvě stejně malá tlačítka a místní panel checkboxů poboček vedle období.
  * Franta rozlisuje bloky promptu globalnim cislem a zarovnava odeslani k poli zadani.
  * Filtr objednávek nabízí dvousloupcový seznam jednotlivých poboček a oblastí.
  * Prehled zobrazuje objednavky pres celou sirku a oba reporty pod sebou v jedne bunce.
  * Stav Online je tučně výraznou zelenou, ostatní stavy přihlášení jsou černé a mají vysvětlující tooltip.
  * Denni report ukazuje soucasne bubliny u vsech chybejicich povinnych poli. */
+/* Přehled hodin používá společný vzhled malých tlačítek; porovnání drží šířku obsahu, detail využívá volnou šířku a červeně označuje chybějící záznamy. */
 /* Historie Franty ma vlastni jednoúčelovy styl. */
 @import url("ai_analytik_historie.css");
 
@@ -285,18 +287,29 @@
 .provoz_prehled_data_head{
 }
 
-/* Top report - období vpravo vedle titulku; úzký panel dovolí zalomení. */
+/* Dvě tlačítka mají výšku 18 px a mezeru 6 px; Pobočky jsou těsně vlevo od Období. */
 .provoz_top_report_head{
+  position:relative;
   display:flex;
   flex-wrap:wrap;
   align-items:center;
-  justify-content:space-between;
-  gap:4px 10px;
+  justify-content:flex-start;
+  gap:4px 6px;
   margin:0 0 10px;
 }
-.provoz_top_report_head .blok_title{margin:0;}
-.provoz_top_report_head .cb_period_select{margin:0 0 0 auto;justify-content:flex-end;}
-.provoz_top_report_head .head_period_panel{left:auto;right:0;}
+.provoz_top_report_head .blok_title{margin:0 auto 0 0;}
+.provoz_top_report_head .cb_period_select{display:contents;}
+.provoz_top_report_head .head_period_btn{box-sizing:border-box;width:56px;min-width:56px;height:18px;min-height:18px;padding:1px 5px;font:11px/14px Arial,sans-serif;justify-content:center;gap:0;}
+.provoz_top_report_head [data-cb-period-toggle]{order:2;}
+.provoz_top_report_head .cb_period_summary{order:4;margin-left:0;font-size:10px;}
+.provoz_top_report_head .head_period_panel{left:auto;right:0;top:22px;}
+/* Panel MAIN poboček zůstává uvnitř titulku souhrnu a na mobilu se vejde do šířky bloku. */
+.provoz_top_branches{order:1;margin:0;font-size:12px;max-width:100%;}
+.provoz_top_branches details{position:relative;}
+.provoz_top_branches summary{cursor:pointer;list-style:none;}
+.provoz_top_branches summary::-webkit-details-marker{display:none;}
+.provoz_top_branches label{display:flex;align-items:center;gap:4px;}
+.provoz_top_branches_panel{position:absolute;top:100%;right:0;z-index:20;min-width:150px;max-width:min(230px,calc(100vw - 32px));max-height:260px;overflow:auto;padding:8px;display:grid;gap:6px;background:var(--cb-bg-panel);border:1px solid var(--cb-border);border-radius:6px;box-shadow:0 3px 10px #0002;}
 
 /* Top report - popis grafu. */
 .provoz_top_report_heading{
@@ -2494,6 +2507,62 @@ html[data-theme-level="dark"] .provoz_objednavky_block.is-loading::before{
   background:var(--cb-bg-control);
   color:var(--cb-text-main);
   font-size:var(--cb-font-12);
+}
+
+/* Společný vzhled ovládání IS při zachování původní velikosti tlačítek přehledu. */
+.provoz_prehled_hodin_page .ps-hours-btn{
+  display:inline-flex;
+  justify-content:center;
+  height:21px;
+  min-height:21px;
+  padding:1px 6px;
+  font:13.3333px Arial, Helvetica, sans-serif;
+}
+.provoz_prehled_hodin_page .ps-hours-btn:hover{
+  background:var(--cb-bg-control-hover);
+}
+.provoz_prehled_hodin_page .ps-hours-btn:focus-visible{
+  outline:2px solid var(--cb-module-accent);
+  outline-offset:1px;
+}
+
+/* Jen porovnání: procenta a minimální šířka běžného přehledu nesmějí roztahovat sloupce. */
+.provoz_prehled_hodin_page .table-wrap.ps-google-comparison{
+  width:fit-content;
+  max-width:100%;
+  /* Rozbalení níže nesmí přes kotvení prohlížeče posouvat už přečtené řádky. */
+  overflow-anchor:none;
+}
+.provoz_prehled_hodin_page .ps-google-comparison .card-max-table{
+  width:auto;
+  min-width:0;
+  table-layout:auto;
+}
+.provoz_prehled_hodin_page .ps-google-comparison th,
+.provoz_prehled_hodin_page .ps-google-comparison td{
+  padding:4px 6px;
+  white-space:nowrap;
+}
+.provoz_prehled_hodin_page .ps-google-comparison .filter-input{
+  width:auto;
+  min-width:0;
+}
+/* První čtyři sloupce detailu drží obsah, zbylou šířku využijí Rozdíl a Nesrovnalost. */
+.provoz_prehled_hodin_page .ps-google-comparison .ps-google-detail-table{
+  width:100%;
+}
+.provoz_prehled_hodin_page .ps-google-detail-table thead th:nth-child(n+5){
+  width:50%;
+}
+.provoz_prehled_hodin_page .ps-google-comparison .ps-google-missing{
+  color:#b00020;
+  font-weight:700;
+}
+.provoz_prehled_hodin_page .ps-google-comparison input[name="ps_f[rok]"]{
+  width:7ch;
+}
+.provoz_prehled_hodin_page .ps-google-comparison input[name="ps_f[cele_jmeno]"]{
+  width:18ch;
 }
 
 .provoz_prehled_hodin_page .filter-reset-btn,

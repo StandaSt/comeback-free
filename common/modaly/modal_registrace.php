@@ -1,139 +1,68 @@
 <?php
 declare(strict_types=1);
-
-/*
- * Modal registrace zarizeni.
- * Vytvori parovaci pozadavek, zobrazi QR kod a automaticky sleduje jeho stav.
- * Obnovu odberu predava technickym priznakem; pokyny ve svetlem boxu maji tmavy text.
- */
-
-$loginOk = !empty($_SESSION['login_ok']);
-$cbAuthOk = !empty($_SESSION['cb_auth_ok']);
-$obnovaNotifikaci = !empty($_SESSION['cb_2fa_obnova_registrace']);
-$cbUser = $_SESSION['cb_user'] ?? null;
-$idUser = (is_array($cbUser) && isset($cbUser['id_user'])) ? (int)$cbUser['id_user'] : 0;
-
-$pairUrl = '';
-$token = '';
-$targetUrl = cb_login_target_url();
-$loginUrl = cb_login_url();
-
-if (($loginOk || $cbAuthOk) && $idUser > 0) {
-    $token = bin2hex(random_bytes(32));
-    $conn = db();
-
-    $stmt = $conn->prepare('UPDATE push_parovani SET aktivni=0 WHERE id_user=? AND aktivni=1');
-    if ($stmt) {
-        $stmt->bind_param('i', $idUser);
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    $stmt = $conn->prepare('
-        INSERT INTO push_parovani
-        (id_user, token_hash, aktivni, vytvoreno, expirace, pouzito_kdy)
-        VALUES
-        (?, UNHEX(SHA2(?,256)), 1, NOW(), (NOW() + INTERVAL 10 MINUTE), NULL)
-    ');
-
-    if ($stmt) {
-        $stmt->bind_param('is', $idUser, $token);
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    $pairUrl = cb_public_url_abs('mobil/mobil_registrace.php?t=' . rawurlencode($token) . ($obnovaNotifikaci ? '&obnovit=1' : ''));
+/* Zobrazuje ověřené párování: PC nabízí čitelný QR, telefon přímé pokračování; stav patří otevřenému registračnímu odkazu. */
+require_once __DIR__.'/../lib/parovani_zarizeni.php';
+require_once __DIR__.'/../lib/ochrana_crf.php';
+$pairUser=$pairUser??cb_prvni_vstup_user(db(),(int)($_SESSION['cb_user']['id_user']??0));
+$pairAllowed=is_array($pairUser)&&cb_parovani_overeno($pairUser);
+$pairRow=null;$pairError=trim((string)($_SESSION['cb_flash']??''));unset($_SESSION['cb_flash']);
+if ($pairAllowed) {
+    try {$pairRow=cb_parovani_priprav(db(),$pairUser);} catch(Throwable $error){$pairError='Registraci nelze připravit. Kontaktujte správce IS kvůli přípravě zabezpečení.';}
 }
+$pairUrl=$pairRow?cb_public_url_abs('mobil/mobil_registrace.php?t='.rawurlencode($pairRow['token'])):'';
+$previous=$pairRow?cb_parovani_predchozi(db(),(int)$pairUser['id_user'],(int)$pairRow['id']):'';
+$seconds=$pairRow?max(0,(int)$pairRow['zbyva_sec']):0;
+// První vykreslení rozliší běžný mobil; společná diagnostika následně opraví i desktopové hlášení telefonu.
+$pairMobile=preg_match('/Android|iPhone|iPad|iPod/i',(string)($_SERVER['HTTP_USER_AGENT']??''))===1
+    || ($_SERVER['HTTP_SEC_CH_UA_MOBILE']??'')==='?1';
 ?>
-<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="První přihlášení">
-  <div class="modal">
-    <button type="button" class="modal-x" id="cbPrvniClose" aria-label="Zavřít">×</button>
-
-    <div class="modal-head">
-      <div class="modal-logo">
-        <img src="<?= h(cb_public_url('img/logo_comeback.png')) ?>" alt="Comeback">
-      </div>
-      <div>
-        <p class="modal-title">První přihlášení</p>
-        <p class="modal-sub">Zaregistrujte zařízení pro schvalování přihlášení.</p>
-      </div>
-    </div>
-
-    <div class="modal-box" style="background:#eff6ff; border-color:#bfdbfe;">
-      <div class="modal-copy">
-        Při vstupu do IS Comeback se provádí ověřování pomocí registrovaného zařízení. Ideálně mobilním telefonem.<br><br>
-        Načtěte tedy tento QR kód Vaším mobilním telefonem a při vstupu do IS Comeback jej mějte u sebe.<br><br>
-        Po načtení QR kódu se řiďte pokyny na zařízení.<br><br>
-        Na mobilním telefonu musíte mít povolené notifikace z tohoto webu, jinak Vám nebude umožněn přístup.
-      </div>
-    </div>
-
-    <div class="modal-spacer"></div>
-    <div class="modal-qr modal-qr-main" id="cbPrvniQr"></div>
-
-    <div class="modal-foot">
-      <div class="modal-status" id="cbPrvniStatus">Čekám na spárování zařízení…</div>
-    </div>
-  </div>
+<div class="modal-overlay" role="dialog" aria-modal="true" aria-label="Registrace zařízení">
+ <div class="modal">
+  <div class="modal-head"><div class="modal-logo"><img src="<?= h(cb_public_url('img/logo_comeback.png')) ?>" alt="Comeback"></div><div><p class="modal-title">Registrace telefonu</p></div></div>
+  <?php if ($pairError!==''): ?><p role="alert"><?= h($pairError) ?></p><?php endif; ?>
+  <?php if (!$pairAllowed): ?>
+   <p>Registrace telefonu není dokončená nebo je potřeba obnovit ověření zařízení. Před připojením nového telefonu potvrdíme, že patří k vašemu účtu.</p>
+   <p>Ověřovací odkaz pošleme na <strong><?= h((string)($pairUser['email']??'')) ?></strong>. Platí 15 minut.</p>
+   <p>Pokud tuto schránku nepoznáváte nebo do ní nemáte přístup, kontaktujte správce IS. Samotný QR kód registraci nepovolí.</p>
+   <form method="post" action="<?= h(cb_root_url('')) ?>"><input type="hidden" name="cb_action" value="registrace_email"><input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>"><button class="modal-btn primary" type="submit">Poslat ověřovací e-mail</button></form>
+  <?php elseif ($pairRow): ?>
+   <p><strong>Párování zařízení — pokus č. <?= (int)$pairRow['poradi'] ?></strong><br><small>Číslování od zavedení nového sledování; obnovení stránky číslo nezvyšuje.</small></p>
+   <?php if ($previous!==''): ?><p>Předchozí nedokončený pokus: <?= h($previous) ?></p><?php endif; ?>
+   <div id="cbPairMobile"<?= $pairMobile?'':' hidden' ?>>
+   <p>Pokračujte v registraci na tomto telefonu.</p>
+   <a class="modal-btn primary" href="<?= h($pairUrl) ?>">Pokračovat na tomto telefonu</a>
+   </div>
+   <div id="cbPairPc"<?= $pairMobile?' hidden':'' ?>>
+   <p>Načtěte tento QR kód telefonem, který chcete zaregistrovat.</p>
+   <?php // Souvislý bílý okraj a celočíselné vykreslení zlepší čitelnost hustého kódu; okolní tlačítko nesmí zasáhnout do QR. ?>
+   <div class="modal-qr modal-qr-main" id="cbPrvniQr" aria-label="QR pro ověřenou registraci" style="width:224px;height:224px;padding:24px;box-sizing:content-box;background:#fff;margin:16px auto"></div>
+   </div>
+   <p><small>Stav zařízení, na kterém byl otevřen registrační odkaz:</small></p>
+   <p id="cbPrvniStatus" role="status"><?= h($seconds>0?cb_parovani_duvod((string)$pairRow['duvod']):'Platnost tohoto pokusu vypršela. Zahajte nový pokus.') ?></p>
+   <p id="cbPairCountdown"></p>
+   <form method="post" action="<?= h(cb_root_url('')) ?>"><input type="hidden" name="cb_action" value="registrace_opakovat"><input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>"><button class="modal-btn" type="submit">Zahájit nový pokus</button></form>
+  <?php endif; ?>
+  <button class="modal-btn" type="button" id="cbPrvniClose">Zrušit a vrátit se k přihlášení</button>
+ </div>
 </div>
-
-<script src="<?= h(cb_public_url('js/qrcode.min.js')) ?>"></script>
+<?php if ($pairRow): ?><script src="<?= h(cb_public_url('js/qrcode.min.js')) ?>"></script><?php endif; ?>
+<script src="<?= h(cb_public_url('js/zarizeni.js').'?v='.filemtime(__DIR__.'/../js/zarizeni.js')) ?>"></script>
 <script>
 (function(){
-  var st = document.getElementById('cbPrvniStatus');
-  var x = document.getElementById('cbPrvniClose');
-
-  /* Zapise aktualni stav parovani do modalu. */
-  function setTxt(t){
-    if (st) {
-      st.textContent = t;
-    }
-  }
-
-  /* Zrusi rozpracovane parovani a vrati uzivatele na login. */
-  function doAbort(){
-    fetch('<?= h(cb_url('?action=registrace_abort')) ?>', { cache: 'no-store' })
-      .then(function(){ window.location.href = '<?= h($loginUrl) ?>'; })
-      .catch(function(){ window.location.href = '<?= h($loginUrl) ?>'; });
-  }
-
-  /* Jednorazove nacte stav parovani; opakovani ridi casovac nize. */
-  function checkNow(){
-    fetch('<?= h(cb_url('?action=registrace_check')) ?>', { cache: 'no-store' })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if (!j || j.ok !== true) {
-          return;
-        }
-        if (j.paired === true) {
-          setTxt('Zařízení je spárováno. Načítám modul…');
-          window.location.href = '<?= h($targetUrl) ?>';
-          return;
-        }
-      })
-      .catch(function(){});
-  }
-
-  if (x) {
-    x.addEventListener('click', doAbort);
-  }
-
-  try {
-    var target = document.getElementById('cbPrvniQr');
-    var url = <?php echo json_encode($pairUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
-    if (target && typeof QRCode === 'function' && url) {
-      new QRCode(target, {
-        text: url,
-        width: 168,
-        height: 168,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.M
-      });
-    }
-  } catch (e) {}
-
-  setInterval(checkNow, 2500);
-  setTimeout(function(){ doAbort(); }, 300000);
+ /* Stejné rozpoznání jako přihlášení; určuje jen nabídku ovládání, nikdy oprávnění k registraci. */
+ function deviceView(){var mobile=window.CB_ZARIZENI?window.CB_ZARIZENI.info().typ==='mobil':<?= $pairMobile?'true':'false' ?>;
+  var phone=document.getElementById('cbPairMobile'),pc=document.getElementById('cbPairPc');
+  if(phone)phone.hidden=!mobile;if(pc)pc.hidden=mobile;}
+ deviceView();window.addEventListener('cb-zarizeni-change',deviceView);
+ /* Párování sleduje jen vlastní pokus; chybu odpovědi nezaměňuje za úspěch. */
+ var st=document.getElementById('cbPrvniStatus'),timer=null;
+ var remaining=<?= (int)$seconds ?>,deadline=Date.now()+remaining*1000;
+ /* Udržuje viditelný čas podle poslední odpovědi serveru. */
+ function countdown(){var e=document.getElementById('cbPairCountdown');if(e){var s=Math.max(0,Math.ceil((deadline-Date.now())/1000));e.textContent='Zbývá '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}}
+ /* Dokončení potvrdí až výsledek konkrétního pokusu této session. */
+ function check(){fetch(<?= json_encode(cb_url('?action=registrace_check'),JSON_UNESCAPED_SLASHES) ?>,{cache:'no-store'}).then(function(r){if(!r.ok)throw Error();return r.json();}).then(function(j){if(!j.ok)throw Error();if(j.paired){clearInterval(timer);window.location.href=j.cil;return;}if(st)st.textContent=j.duvod;deadline=Date.now()+j.zbyva_sec*1000;countdown();if(j.zbyva_sec===0)clearInterval(timer);}).catch(function(){if(st)st.textContent='Stav registrace se nepodařilo načíst. Zkontrolujte připojení; přihlášení nebylo potvrzeno.';});}
+ var url=<?= json_encode($pairUrl,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) ?>;
+ if(url&&typeof QRCode==='function'){new QRCode(document.getElementById('cbPrvniQr'),{text:url,width:224,height:224,correctLevel:QRCode.CorrectLevel.M});if(remaining>0){timer=setInterval(check,2500);setInterval(countdown,1000);countdown();}}
+ document.getElementById('cbPrvniClose').addEventListener('click',function(){fetch(<?= json_encode(cb_url('?action=registrace_abort'),JSON_UNESCAPED_SLASHES) ?>,{method:'POST',headers:{'X-Comeback-Crf':<?= json_encode(cb_crf_token()) ?>},cache:'no-store'}).then(function(r){if(r.ok)window.location.href=<?= json_encode(cb_login_url(),JSON_UNESCAPED_SLASHES) ?>;});});
 })();
 </script>

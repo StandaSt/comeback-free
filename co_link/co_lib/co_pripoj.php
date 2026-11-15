@@ -1,11 +1,12 @@
 <?php
-/* Co-Link: ověří vstup, připojí zařízení a zapíše novou evidenci s identitou ověřenou čerstvým tokenem. */
+/* Co-Link ověří vstup a zapíše pouze vlastní nové připojení; ověřenou registraci IS může jen číst. */
 declare(strict_types=1);
 require_once __DIR__ . '/co_chyba.php';
 require_once __DIR__ . '/co_prava.php';
 require_once __DIR__ . '/co_cookie.php';
 require_once __DIR__ . '/../co_db/co_osobu_nacist.php';
 require_once __DIR__ . '/../co_db/co_zarizeni_vlozit.php';
+require_once __DIR__.'/../../common/lib/duveryhodne_zarizeni.php';
 
 /** Samostatny nahodny token ma v DB pouze hash; ztracene zarizeni lze odvolat. */
 function co_pripoj(int $user, string $name, ?string $pcHash = null): array
@@ -16,6 +17,9 @@ function co_pripoj(int $user, string $name, ?string $pcHash = null): array
     $expiry=$pcHash===null?'9999-12-31 23:59:59':date('Y-m-d H:i:s',time()+12*3600);
     co_zarizeni_vlozit($user, hash('sha256',$token), $pcHash, mb_substr(trim($name) ?: 'Moje zařízení',0,100), $expiry);
     $device = (int)db()->insert_id;
+    $registered=cb_duveryhodne_zarizeni_cookie_id(db(),$user);
+    if($registered>0)co_sql('UPDATE co_zarizeni SET is_registrace=? WHERE id=?',[$registered,$device])->close();
+    cb_zarizeni_udalost(db(),'co_link',$user,1,$device,'pripojeni_vytvoreno',$pcHash===null?'Telefon připojen vlastní jednorázovou pozvánkou.':'Připojení z ověřené session IS.',$user,$registered?:null);
     require_once __DIR__.'/co_cinnost.php';
     require_once __DIR__.'/../co_db/co_zarizeni_podle_tokenu_nacist.php';
     if (cb_cinnost_napojeni_pripraveno()) co_cinnost($user,'zarizeni_pripojeno',$device,[],CbCinnostIdentita::zNovehoCoLinku($token));

@@ -1,19 +1,11 @@
 <?php
 declare(strict_types=1);
-/* Osetruje zanikly odber 2FA notifikaci a navrat ke sparovani az po schvaleni cekajiciho prihlaseni. */
+/* Zpětně kompatibilní rozhraní transportu; nedoručení se pouze loguje, nikdy nepřepisuje registraci ani souhlas s push. */
 
-/** Jen potvrzeny zanik 404/410 vyradi konkretni nezmeneny odber; ostatni chyby registraci zachovaji. */
+/** Historický volající nesmí při HTTP 404/410 nic rušit; výsledek už patří do auditu odesílače. */
 function cb_push_odber_vyrad_zanikly(mysqli $db, int $user, int $device, string $endpoint, ?int $httpStatus): bool
 {
-    if (!in_array($httpStatus, [404, 410], true)) return false;
-    $stmt = $db->prepare('UPDATE push_zarizeni SET aktivni=0 WHERE id=? AND id_user=? AND endpoint_hash=UNHEX(SHA2(?,256)) AND aktivni=1');
-    if (!$stmt) throw new RuntimeException('Nelze vyřadit zaniklý odběr notifikací.');
-    // Hash brani vyrazeni noveho odberu, pokud byl mezitim ve stejnem zaznamu obnoven.
-    $stmt->bind_param('iis', $device, $user, $endpoint);
-    $stmt->execute();
-    $changed = $stmt->affected_rows > 0;
-    $stmt->close();
-    return $changed;
+    return false;
 }
 
 /** Bez aktivniho zarizeni rozlisime navrat drive registrovaneho telefonu od uplne prvni registrace. */

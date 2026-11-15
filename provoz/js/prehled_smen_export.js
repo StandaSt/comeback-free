@@ -1,8 +1,20 @@
-// Ovlada dialog a stazeni exportu hodin vcetne variant pracovniku po pobockach.
+// Ovládá exporty hodin a otevření čtecího porovnání s Google reporty se současnými filtry.
 // js/prehled_smen_export.js * Verze: V4 * Aktualizace: 04.06.2026
 'use strict';
 
 (function () {
+  // Samostatné tlačítko nepředáváme AJAX filtrům, které obnovují pouze původní tabulku hodin.
+  document.addEventListener('click', function (event) {
+    const button = event.target instanceof Element ? event.target.closest('[data-ps-google-compare]') : null;
+    if (!(button instanceof HTMLButtonElement) || !(button.form instanceof HTMLFormElement)) return;
+    event.preventDefault();
+    const url = new URL(button.form.action, window.location.href);
+    url.search = new URLSearchParams(new FormData(button.form)).toString();
+    url.searchParams.set('ps_google', '1');
+    url.searchParams.set('ps_p', '1');
+    window.location.assign(url.toString());
+  });
+
   function getModal(id) {
     const modal = document.getElementById(String(id || ''));
     return modal instanceof HTMLElement ? modal : null;

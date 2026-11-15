@@ -1,4 +1,4 @@
-// Řídí denní report, bubliny u chybějících polí až od času odevzdání, důvody storen a ukládání.
+// Řídí denní report, výběr pobočky před Kontrolou, bubliny u chybějících polí, důvody storen a ukládání.
 'use strict';
 
 (function (w) {
@@ -26,6 +26,24 @@
     const field = root.querySelector(selector);
     return (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) ? String(field.value || '').trim() : '';
   }
+
+  // Zachytí i odkazy po AJAX obnově dříve než společná navigace opustí Denní report.
+  document.addEventListener('click', function (event) {
+    const link = event.target instanceof Element ? event.target.closest('[data-zr-kontrola-link]') : null;
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const pp = link.closest('.pp[data-page="denni_report"]');
+    const form = pp instanceof HTMLElement ? getForm(pp) : null;
+    const branchId = form instanceof HTMLFormElement ? Number(getReportValue(form, '[name="zr_id_pob"]')) : 0;
+    if (Number.isInteger(branchId) && branchId > 0) {
+      // Odkaz musí odpovídat aktuálnímu formuláři i před dokončením jeho obnovy.
+      syncControlReportLink(form);
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    w.alert('Nemáte vybranou pobočku. Nejprve ji vyberte v Denním reportu, abych věděl, co chcete kontrolovat.');
+  }, true);
 
   function syncControlReportLink(root) {
     const form = getForm(root);

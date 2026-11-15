@@ -1,6 +1,7 @@
 <?php
 // Pripravuje denni reporty vcetne rozpracovanych starsich dnu, historii a prehled s uzaverkou v 05:00; rozsah sdili mista vykonu prace a mnozinu MAIN.
 // Pobočky a očekávané reportové dny zahrnuje až od první objednávky; NULL zůstává mimo reporty.
+// Zpožděné vlastní rozvozy zahrnují už přesně pět minut po slíbeném doručení.
 declare(strict_types=1);
 // Zobrazeni osob sdili aktualni HR zdroj; jmena pro parovani s Restii zustavaji bez titulu.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
@@ -1068,7 +1069,7 @@ function cb_denni_report_restia_summary(mysqli $conn, int $idPob, array $workday
                 COUNT(DISTINCT CASE WHEN " . $ownCourierCondition . " AND ca.cas_doruc IS NULL THEN o.id_obj ELSE NULL END) AS own_deliveries_without_confirmation,
                 COUNT(DISTINCT CASE WHEN " . $notCanceled . " AND d.nazev = 'delivery' AND COALESCE(ok.provider, '') = '' THEN o.id_obj ELSE NULL END) AS delivery_orders_without_courier,
                 COUNT(DISTINCT CASE WHEN " . $notCanceled . " AND " . $woltDriveCondition . " THEN o.id_obj ELSE NULL END) AS woltdrive_count,
-                COUNT(DISTINCT CASE WHEN " . $notCanceled . " AND " . $ownCourierCondition . " AND ca.cas_slib IS NOT NULL AND ca.cas_doruc IS NOT NULL AND TIMESTAMPDIFF(MINUTE, ca.cas_slib, ca.cas_doruc) > 5 THEN o.id_obj ELSE NULL END) AS delay_count,
+                COUNT(DISTINCT CASE WHEN " . $notCanceled . " AND " . $ownCourierCondition . " AND ca.cas_slib IS NOT NULL AND ca.cas_doruc IS NOT NULL AND TIMESTAMPDIFF(MINUTE, ca.cas_slib, ca.cas_doruc) >= 5 THEN o.id_obj ELSE NULL END) AS delay_count,
                 COUNT(DISTINCT CASE WHEN " . $notCanceled . " AND " . $woltDriveCondition . " AND ca.cas_slib IS NOT NULL AND ca.cas_doruc IS NOT NULL AND TIMESTAMPDIFF(MINUTE, ca.cas_slib, ca.cas_doruc) > 5 THEN o.id_obj ELSE NULL END) AS woltdrive_late
             FROM objednavky_restia o
             LEFT JOIN cis_obj_platforma cp ON cp.id_platforma = o.id_platforma

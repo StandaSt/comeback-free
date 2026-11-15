@@ -1,7 +1,11 @@
 <?php
 // mobil/mobil_overeni.php * Verze: V11 * Aktualizace: 12.09.2026
 declare(strict_types=1);
-// Zobrazovane jmeno nacita spolecny HR zdroj; rozhodovani 2FA se touto upravou nemeni.
+// Schvaluje přihlášení pouze prokázaným registrovaným prohlížečem; samotný QR token nestačí.
+// Neověřenému telefonu ihned nabídne novou registraci, kterou musí nezávisle povolit odkaz z evidovaného e-mailu.
+// Existující registraci nezaměňuje za neověřený prohlížeč: nabídne schválení notifikací nebo výslovnou obnovu.
+// Odesílání e-mailu oznámí ihned a další kliknutí do dokončení požadavku zablokuje.
+// Schválení se dokončí až po návratu vydané cookie z telefonu; chybu uložení nezamění za úspěch.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
 
 /*
@@ -13,7 +17,8 @@ require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
  * Ucel souboru:
  * - nacist 2FA pozadavek podle tokenu
  * - zobrazit udaje o prihlaseni a tlacitka pro rozhodnuti
- * - pri schvaleni ulozit cookie duveryhodneho zarizeni
+ * - ověřit důkaz zařízení nebo oddělené tajemství doručené registrovanému push odběru
+ * - cizí zařízení odmítnout a upozornit administrátora
  * - pri stejne prihlasovaci session dokoncit login a otevrit IS
  *
  * Poznamka:
@@ -25,6 +30,13 @@ require_once __DIR__ . '/../../common/lib/app.php';
 require_once __DIR__ . '/../../common/lib/system.php';
 require_once __DIR__ . '/../../common/config/secrets.php';
 require_once __DIR__ . '/../../common/lib/duveryhodne_zarizeni.php';
+require_once __DIR__ . '/../../common/lib/prihlaseni_zabezpeceni.php';
+require_once __DIR__ . '/../../common/lib/ochrana_crf.php';
+require_once __DIR__ . '/../../common/lib/parovani_zarizeni.php';
+header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Frame-Options: DENY');
+header('X-Robots-Tag: noindex, nofollow');
 /* Limit pro odpocet v UI. Rozhodujici expirace je ulozena v databazi. */
 $limitSecPhp = 60;
 if (defined('CB_2FA_LIMIT_SEC')) {
@@ -51,12 +63,12 @@ function h1(string $s): string
 /* Nacte radek 2FA z databaze podle tokenu. */
 function cb_fetch_2fa(string $token): ?array
 {
-    if ($token === '') {
+    if (preg_match('/\A[a-f0-9]{64}\z/D', $token) !== 1 || !cb_prihlaseni_schema(db())) {
         return null;
     }
 
     $stmt = db()->prepare('
-        SELECT id, id_user, stav, ip, prohlizec, vytvoreno, vyprsi, id_zarizeni, TIMESTAMPDIFF(SECOND, NOW(), vyprsi) AS zbyva_sec
+        SELECT id, id_user, stav, ip, prohlizec, vytvoreno, vyprsi, id_zarizeni, zarizeni_token_hash, TIMESTAMPDIFF(SECOND, NOW(), vyprsi) AS zbyva_sec
         FROM push_login_2fa
         WHERE token=?
         LIMIT 1
@@ -68,7 +80,7 @@ function cb_fetch_2fa(string $token): ?array
     $stmt->bind_param('s', $token);
     $stmt->execute();
 
-    $stmt->bind_result($id, $idUser, $stav, $ip, $prohlizec, $vytvoreno, $vyprsi, $idZarizeni, $zbyvaSec);
+    $stmt->bind_result($id, $idUser, $stav, $ip, $prohlizec, $vytvoreno, $vyprsi, $idZarizeni, $deliveryHash, $zbyvaSec);
     $ok = $stmt->fetch();
     $stmt->close();
 
@@ -85,6 +97,8 @@ function cb_fetch_2fa(string $token): ?array
         'vytvoreno' => (string)$vytvoreno,
         'vyprsi' => (string)$vyprsi,
         'id_zarizeni' => (int)($idZarizeni ?? 0),
+        'token' => $token,
+        'zarizeni_token_hash' => (string)$deliveryHash,
         'zbyva_sec' => (int)$zbyvaSec,
     ];
 }
@@ -128,36 +142,72 @@ function cb_fetch_user_info(int $idUser): array
 /* Zapise rozhodnuti pouze do platne cekajici 2FA vyzvy. */
 function cb_set_2fa_decision(string $token, string $decision): bool
 {
-    if ($token === '') {
-        return false;
-    }
-    if ($decision !== 'ok' && $decision !== 'ne') {
-        return false;
-    }
+    return cb_crf_platny() && cb_2fa_rozhodni(db(), $token, $decision, (array)($_SESSION['cb_2fa_doruceni'] ?? []));
+}
 
-    $stmt = db()->prepare("UPDATE push_login_2fa SET stav=?, rozhodnuto=NOW() WHERE token=? AND stav='ceka' AND vyprsi > NOW()");
-    if (!$stmt) {
-        return false;
+// Tajemství z notifikace zůstane pouze v session; po ověření ihned zmizí z adresního řádku.
+$row = cb_fetch_2fa($token);
+if (is_array($row) && isset($_GET['d'])) {
+    $secret = is_string($_GET['d']) ? $_GET['d'] : '';
+    if ($row['stav'] === 'ceka' && (int)$row['zbyva_sec'] > 0 && cb_2fa_doruceni_platne($row, $secret)) {
+        $_SESSION['cb_2fa_doruceni'] = ['uzivatel'=>$row['id_user'], 'zarizeni'=>$row['id_zarizeni'],
+            'vyzva'=>hash('sha256',$token), 'doruceni'=>$row['zarizeni_token_hash'], 'do'=>time()+(int)$row['zbyva_sec']];
     }
-
-    $stmt->bind_param('ss', $decision, $token);
-    $stmt->execute();
-    $changed = ($stmt->affected_rows > 0);
-    $stmt->close();
-
-    return $changed;
+    header('Location: ' . cb_module_url('provoz') . 'mobil/mobil_overeni.php?t=' . rawurlencode($token), true, 303);
+    exit;
+}
+$authorizedDevice = is_array($row) && cb_2fa_zarizeni_opravnene($row,
+    cb_duveryhodne_zarizeni_cookie_id(db(), (int)$row['id_user']), (array)($_SESSION['cb_2fa_doruceni'] ?? []));
+if (is_array($row) && !$authorizedDevice && $row['stav'] === 'ceka' && (int)$row['zbyva_sec'] > 0) {
+    cb_2fa_cizi_zarizeni_oznamit(db(), $row);
+    http_response_code(403);
+}
+$registrationSent='';$registrationError='';
+// Tlačítko obnovy neposkytuje žádnou důvěru telefonu; jen po CRF kontrole vyžádá odkaz do již evidované schránky.
+if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['cb_action']??'')==='registrace_email_qr') {
+    try {
+        if (!cb_crf_platny()) throw new RuntimeException('Platnost stránky vypršela. Obnovte ji a zkuste to znovu.');
+        if (!is_array($row)) throw new RuntimeException('Tento odkaz už není platný. Zahajte novou registraci e-mailem a heslem.');
+        $registrationSent=cb_parovani_email_z_vyzvy(db(),$row,($_POST['zmena_telefonu']??'')==='1');
+        http_response_code(200);
+    } catch(Throwable $error) {
+        $registrationError=$error instanceof RuntimeException && !($error instanceof mysqli_sql_exception)
+            ? $error->getMessage() : 'E-mail se nepodařilo odeslat. Zkuste to znovu nebo kontaktujte správce IS.';
+        http_response_code(200);
+    }
 }
 
 /* Zpracuje rozhodnuti odeslane tlacitkem. */
 $didPost = (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST');
 $decision = '';
 $decisionSaved = false;
+$cookieError = '';
+$restoringDevice = $authorizedDevice && is_array($row)
+    && cb_duveryhodne_zarizeni_cookie_id(db(),(int)$row['id_user']) !== (int)$row['id_zarizeni'];
 
-if ($didPost) {
+// Jde o dokončení předchozího výslovného POSTu, svázané s touto session i výzvou; samotný GET nic neschválí.
+if (!$didPost && ($_GET['potvrdit']??'')==='1' && is_array($row) && $row['stav']==='ceka') {
+    $decisionSaved = cb_2fa_potvrzeni_dokonci(db(),$row,(array)($_SESSION['cb_2fa_doruceni']??[]),$confirmationReason);
+    $decision = 'ok';
+    if (!$decisionSaved) $cookieError = $confirmationReason==='ulozeni' ? cb_duveryhodne_zarizeni_chyba_ulozeni()
+        : 'Omlouváme se, platnost tohoto potvrzení skončila nebo už bylo vyřízené. Přihlaste se prosím znovu. Telefon zůstává zaregistrovaný, registraci neopakujte.';
+    $authorizedDevice = cb_2fa_zarizeni_opravnene($row,
+        cb_duveryhodne_zarizeni_cookie_id(db(),(int)$row['id_user']),(array)($_SESSION['cb_2fa_doruceni']??[]));
+}
+
+if ($didPost && $authorizedDevice) {
     $decision = (string)($_POST['decision'] ?? '');
     $decision = trim($decision);
 
-    if ($decision === 'ok' || $decision === 'ne') {
+    if (!cb_crf_platny()) {
+        $cookieError='Omlouváme se, platnost této stránky vypršela. Přihlaste se prosím znovu. Telefon zůstává zaregistrovaný, registraci neopakujte.';
+    } elseif ($decision === 'ok') {
+        if (cb_2fa_potvrzeni_priprav(db(),$row,(array)($_SESSION['cb_2fa_doruceni']??[]))) {
+            header('Location: '.cb_module_url('provoz').'mobil/mobil_overeni.php?t='.rawurlencode($token).'&potvrdit=1',true,303);
+            exit;
+        }
+        $cookieError = cb_duveryhodne_zarizeni_chyba_ulozeni();
+    } elseif ($decision === 'ne') {
         $decisionSaved = cb_set_2fa_decision($token, $decision);
     }
 }
@@ -171,11 +221,7 @@ $zbyvaSec = is_array($row) ? (int)($row['zbyva_sec'] ?? 0) : 0;
 $idUser = is_array($row) ? (int)($row['id_user'] ?? 0) : 0;
 $idZarizeni = is_array($row) ? (int)($row['id_zarizeni'] ?? 0) : 0;
 
-if ($decisionSaved && $decision === 'ok' && $idUser > 0 && $idZarizeni > 0) {
-    cb_duveryhodne_zarizeni_uloz_cookie(db(), $idUser, $idZarizeni);
-}
-
-$userInfo = cb_fetch_user_info($idUser);
+$userInfo = $authorizedDevice ? cb_fetch_user_info($idUser) : ['cele_jmeno'=>'','email'=>''];
 $celeJmeno = (string)($userInfo['cele_jmeno'] ?? '');
 $email = (string)($userInfo['email'] ?? '');
 
@@ -199,9 +245,17 @@ $kdyRozhodnuto = date('j. n. Y \v H:i') . ' hod.';
 /* Texty do UI podle stavu */
 $title = 'Schválení přihlášení';
 $info = '';
+$hasRegistration = $idUser > 0 && cb_duveryhodne_zarizeni_aktivni_id(db(),$idUser) > 0;
 
-if (!is_array($row)) {
-    $info = 'Neplatný nebo neznámý požadavek.';
+if (is_array($row) && !$authorizedDevice && $hasRegistration) {
+    $title = 'Máte registrované zařízení';
+    $info = 'Omlouváme se za komplikace, tento prohlížeč teď nedokážeme rozpoznat. Váš telefon zůstává zaregistrovaný. Otevřete na něm aktuální přihlašovací notifikaci a potvrďte přihlášení. Při tom obnovíme jeho rozpoznání. Nová registrace není potřeba.';
+} elseif (is_array($row) && !$authorizedDevice) {
+    $title = 'Zaregistrujte tento telefon';
+    $info = 'Tento telefon zatím není ověřený. Zaregistrujte jej tlačítkem níže. Nejprve vám pošleme ověřovací odkaz do vašeho evidovaného e-mailu; potom na tomto telefonu povolíte oznámení a registraci dokončíte.';
+} elseif (!is_array($row)) {
+    $title = 'Začněte registraci telefonu';
+    $info = 'Původní odkaz už není platný. Tlačítkem níže otevřete registraci, ověříte svůj účet a připojíte vlastní telefon.';
 } else {
     if ($stav === 'ok') {
         $info = $sameLoginSession ? 'Přístup schválen – vstupuji do IS…' : 'Přístup byl povolen';
@@ -213,9 +267,16 @@ if (!is_array($row)) {
         $info = 'Rozhodni o přístupu do IS.';
     }
 }
+if ($registrationSent!=='') {
+    $title='Otevřete ověřovací e-mail';
+    $info='Pokračujte na tomto telefonu odkazem z e-mailu. Potom vám nabídneme nastavení oznámení a dokončení registrace.';
+}
 
 /* Rozhodovani je povolene jen v okne platnosti. */
-$canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
+$canDecide = ($cookieError==='' && $authorizedDevice && is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
+if ($cookieError!=='') {$title='Rozpoznání telefonu se nepodařilo dokončit';$info=$cookieError;}
+// Neověřenému telefonu se nesmí nabídnout vstup ani text potvrzující stav cizího přihlášení.
+if (!$authorizedDevice) { $sameLoginSession = false; $stav = ''; }
 
 ?>
 <!doctype html>
@@ -230,6 +291,11 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
     .modal{
       width:min(315px, 100%);
     }
+    /* Obnova má jeden čitelný sloupec; velké logo nesmí stlačit pokyny vedle sebe. */
+    .registration-recovery .modal-head{display:block;}
+    .registration-recovery .modal-logo{width:44px;height:44px;margin-bottom:10px;}
+    .registration-recovery .modal-title{font-size:24px;line-height:1.2;}
+    .registration-recovery .modal-sub{font-size:15px;line-height:1.5;}
     .modal-logo{
       display:flex;
       align-items:center;
@@ -385,10 +451,11 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
 </head>
 <body class="modal-page">
 
-  <div class="modal<?= $stav === 'ne' ? ' login-denied-modal' : '' ?>" role="dialog" aria-modal="true" aria-label="Schválení přihlášení">
+  <div class="modal<?= !$authorizedDevice ? ' registration-recovery' : '' ?><?= $stav === 'ne' ? ' login-denied-modal' : '' ?>" role="dialog" aria-modal="true" aria-label="Schválení přihlášení">
 
     <?php if ($canDecide) { ?>
       <form method="post">
+        <input type="hidden" name="cb_crf" value="<?= h1(cb_crf_token()) ?>">
         <input type="hidden" name="decision" value="ne">
         <button type="submit" class="modal-x" aria-label="Zavřít">×</button>
       </form>
@@ -410,7 +477,33 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
       </div>
     </div>
 
-    <?php if ($canDecide) { ?>
+    <?php if ($cookieError!=='') { ?>
+      <p class="warn-box" role="alert">Přihlášení nebylo schváleno. Registraci telefonu prosím neopakujte.</p>
+      <a class="modal-btn" href="<?= h1(cb_root_url('')) ?>">Zpět k přihlášení</a>
+    <?php } elseif (!$authorizedDevice) { ?>
+      <?php if ($registrationSent!==''): ?>
+        <div class="approve-box" role="status">
+          <p>Ověřovací odkaz jsme odeslali na:</p><p class="approve-email"><?= h1($registrationSent) ?></p>
+          <p><strong>Otevřete tuto schránku na tomto telefonu a klepněte na „Povolit registraci telefonu“.</strong> Odkaz platí 15 minut. Potom se otevře registrace s návodem pro váš telefon.</p>
+          <p>Pokud adresu nepoznáváte nebo do schránky nemáte přístup, kontaktujte správce IS.</p>
+        </div>
+      <?php else: ?>
+        <?php if ($registrationError!==''): ?><p class="warn-box" role="alert"><?= h1($registrationError) ?></p><?php endif; ?>
+        <?php if (is_array($row) && in_array($row['stav'],['ceka','exp'],true)): ?>
+          <?php if ($hasRegistration): ?><details><summary>Používáte nový telefon?</summary><p>Tato volba slouží pouze k výměně telefonu. Pro obnovení rozpoznání současného telefonu otevřete přihlašovací notifikaci.</p><?php endif; ?>
+          <form method="post" id="cbChangeMobileForm">
+            <input type="hidden" name="zmena_telefonu" value="<?= $hasRegistration ? '1' : '0' ?>">
+            <input type="hidden" name="cb_action" value="registrace_email_qr">
+            <input type="hidden" name="cb_crf" value="<?= h1(cb_crf_token()) ?>">
+            <button class="modal-btn<?= $hasRegistration ? '' : ' primary' ?>" type="submit"><?= $hasRegistration ? 'Mám nový telefon' : 'Zaregistrovat tento telefon' ?></button>
+          </form>
+          <p>Odešleme pouze ověřovací e-mail. Dosavadní telefon se tím neodpojí.</p>
+          <?php if ($hasRegistration): ?></details><?php endif; ?>
+        <?php endif; ?>
+        <a class="modal-btn" href="<?= h1(cb_root_url($hasRegistration ? '' : '?registrace_telefonu=1')) ?>"><?= $hasRegistration ? 'Zpět k přihlášení' : 'Začít novou registraci e-mailem a heslem' ?></a>
+      <?php endif; ?>
+    <?php } elseif ($canDecide) { ?>
+      <?php if ($restoringDevice): ?><p class="approve-box" role="status">Omlouváme se za komplikace s rozpoznáním telefonu. Potvrzením přihlášení ho teď obnovíme. Telefon zůstává zaregistrovaný, nová registrace není potřeba.</p><?php endif; ?>
       <div class="approval-layout">
         <div class="approval-details">
           <div class="approve-box">
@@ -434,6 +527,7 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
           <div class="approve-time" id="countTxt">Na rozhodnutí zbývá: --:-- min.</div>
 
           <form method="post">
+        <input type="hidden" name="cb_crf" value="<?= h1(cb_crf_token()) ?>">
             <input type="hidden" name="decision" value="ok">
             <button class="modal-btn btn-ok" type="submit">Ano, jsem to já</button>
           </form>
@@ -441,6 +535,7 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
           <div class="modal-spacer"></div>
 
           <form method="post">
+        <input type="hidden" name="cb_crf" value="<?= h1(cb_crf_token()) ?>">
             <input type="hidden" name="decision" value="ne">
             <button class="modal-btn btn-danger" type="submit">Zamítnout přístup</button>
           </form>
@@ -469,6 +564,17 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
 <script>
 (function(){
   /* Ucel funkce: Ridit schvaleni 2FA na mobilu a dokoncit prihlaseni. */
+  var changeForm = document.getElementById('cbChangeMobileForm');
+  /* SMTP může trvat několik sekund; opakovaný submit nesmí vyvolat další žádost. */
+  if (changeForm) changeForm.addEventListener('submit', function(event){
+    if (changeForm.dataset.sending === '1') { event.preventDefault(); return; }
+    changeForm.dataset.sending = '1';
+    changeForm.setAttribute('aria-busy', 'true');
+    var button = changeForm.querySelector('button[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = 'Odesílám ověřovací e-mail…'; }
+    var close = document.getElementById('btnX');
+    if (close) close.disabled = true;
+  });
   var rowOk = <?= json_encode(is_array($row), JSON_UNESCAPED_UNICODE) ?>;
   if (!rowOk) {
     var btnClose0 = document.getElementById('btnClose');
@@ -501,7 +607,7 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
     })
       .then(function(response){ return response.json(); })
       .then(function(result){
-        if (result && result.ok === true && (result.stav === 'ok' || result.stav === 'exp')) {
+        if (result && result.ok === true && result.stav === 'ok') {
           location.replace(<?= json_encode($targetUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>);
           return;
         }
@@ -510,7 +616,7 @@ $canDecide = (is_array($row) && $stav === 'ceka' && $zbyvaSec > 0);
       .catch(function(){
         vstupBezi = false;
         if (approvalInfo) {
-          approvalInfo.textContent = 'Přístup je schválen. Klepněte na „Vstoupit do IS“.';
+          approvalInfo.textContent = 'Omlouváme se, vstup do IS se nepodařilo dokončit. Klepněte na „Vstoupit do IS“ a zkuste dokončení znovu. Registraci telefonu neopakujte.';
         }
       });
   }

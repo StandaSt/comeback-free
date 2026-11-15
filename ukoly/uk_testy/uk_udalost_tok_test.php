@@ -1,0 +1,58 @@
+<?php
+/* Skutecne sluzby udalosti proti pametovemu adapteru: prava, soubeh, vyjimky a audit rollback. */
+declare(strict_types=1);
+if(PHP_SAPI!=='cli')exit;
+require __DIR__.'/uk_udalost_test_pamet.php';
+$n=0;
+function verify(bool $ok,string $name): void{global $n;$n++;if(!$ok)throw new RuntimeException('SELHALO '.$name);echo 'OK '.$name."\n";}
+function denied(callable $fn,string $name): void{try{$fn();verify(false,$name);}catch(DomainException){verify(true,$name);}}
+$db=new mysqli();$d=['nazev'=>'Porada','popis'=>'Podklady','datum_od'=>'2026-11-10','datum_do'=>'2026-11-10','cas_od'=>'10:00','cas_do'=>'11:00','prijemci'=>[2],'opakovani'=>'tydne','interval'=>1,'dny'=>[2],'klient_id'=>str_repeat('a',30)];
+$id=uk_udalost_vytvorit($db,1,$d);verify($id===1&&count($db->targets[1])===1,'Vytvoreni serie a pevnych ucastniku');
+verify(uk_udalost_vytvorit($db,1,$d)===$id&&count($db->events)===1,'Opakovany POST nevytvori duplicitu');
+denied(fn()=>uk_udalost_vytvorit($db,99,$d),'Zakaz kalendare plati na serveru');
+denied(fn()=>uk_udalost_vytvorit($db,1,array_replace($d,['prijemci'=>[98]])),'Pozvanka neobejde zakaz vztahu levelu');
+$v='2026-11-17 10:00:00';$change=array_replace($d,['udalost'=>1,'verze'=>1,'vyskyt'=>$v,'rozsah'=>'jeden','datum_od'=>'2026-11-18','datum_do'=>'2026-11-18','opakovani'=>'zadne','nazev'=>'Presunuta porada']);
+denied(fn()=>uk_udalost_upravit($db,2,$change),'Ucastnik nemuze menit cizi serii');
+uk_udalost_upravit($db,1,$change);$e=uk_udalost_vyskyt($db,$db->events[1],$v);
+verify($e['zacatek']==='2026-11-18 10:00:00'&&$e['vyskyt']===$v,'Presun zachova identitu konkretniho vyskytu');
+verify(uk_udalost_vyskyt($db,$db->events[1],'2026-11-24 10:00:00')['nazev']==='Porada','Jiny vyskyt zustane beze zmeny');
+denied(fn()=>uk_udalost_upravit($db,1,$change),'Zastarala verze neprepise novou zmenu');
+denied(fn()=>uk_udalost_upravit($db,1,array_replace($change,['verze'=>2,'vyskyt'=>'2026-11-19 10:00:00'])),'Podvrzeny vyskyt mimo pravidlo se odmitne');
+uk_udalost_odpovedet($db,2,['udalost'=>1,'vyskyt'=>$v,'otisk'=>uk_udalost_otisk($e),'reakce'=>'potvrzeno']);
+verify(uk_udalost_reakce_nacist($db,$e)[0]['reakce']==='potvrzeno','Potvrzeni se ulozi pro konkretni termin');
+verify(uk_udalost_reakce_nacist($db,uk_udalost_vyskyt($db,$db->events[1],'2026-11-24 10:00:00'))[0]['reakce']==='ceka','Potvrzeni neplati automaticky pro celou serii');
+denied(fn()=>uk_udalost_odpovedet($db,3,['udalost'=>1,'vyskyt'=>$v,'reakce'=>'potvrzeno']),'Neucastnik nemuze potvrdit ucast');
+denied(fn()=>uk_udalost_odpovedet($db,2,['udalost'=>1,'vyskyt'=>$v,'otisk'=>str_repeat('0',64),'reakce'=>'potvrzeno']),'Stary otisk neodsouhlasi zmenene zadani');
+$db->failAudit=true;$before=$db->events;
+try{uk_udalost_upravit($db,1,array_replace($change,['verze'=>2]),true);verify(false,'Audit rollback');}catch(RuntimeException){verify($db->events===$before,'Selhani auditu vrati verzi i zruseni');}$db->failAudit=false;
+uk_udalost_upravit($db,1,array_replace($change,['verze'=>2]),true);verify(uk_udalost_vyskyt($db,$db->events[1],$v)===null,'Zruseni pouze vybraneho vyskytu');
+$split=array_replace($d,['udalost'=>1,'verze'=>3,'vyskyt'=>'2026-11-24 10:00:00','rozsah'=>'dalsi','datum_od'=>'2026-11-24','datum_do'=>'2026-11-24','nazev'=>'Nova cast']);
+$db->personal['1:2']=[['udalost'=>1,'uzivatel'=>2,'predstih_minut'=>30]];
+$next=uk_udalost_upravit($db,1,$split);verify($next===2&&uk_udalost_vyskyt($db,$db->events[1],'2026-11-24 10:00:00')===null,'Budouci cast vytvori novou serii a uzavre puvodni');
+verify($db->personal['2:2'][0]['predstih_minut']===30,'Rozdeleni serie zachova osobni upozorneni ucastnika');
+verify(uk_udalost_vyskyt($db,$db->events[1],'2026-11-10 10:00:00')!==null,'Rozdeleni zachova predchozi vyskyty');
+$all=array_replace($split,['udalost'=>2,'verze'=>1,'vyskyt'=>'2026-11-24 10:00:00','rozsah'=>'vse']);uk_udalost_upravit($db,1,$all,true);verify($db->events[2]['zruseno']===1,'Zruseni cele serie nema zadne dalsi vyskyty');
+$private=array_replace($d,['klient_id'=>str_repeat('b',30),'soukrome'=>1]);$pid=uk_udalost_vytvorit($db,1,$private);$p=uk_udalost_vyskyt($db,$db->events[$pid],'2026-11-10 10:00:00');
+verify($p['prijemci']===[]&&!uk_udalost_viditelna($db,2,$p),'Soukroma serie nema ucastniky ani cizi viditelnost');
+$db->extended=false;
+denied(fn()=>uk_udalost_vytvorit($db,1,$d),'Pred importem SQL se opakovani bezpecne odmitne');
+$legacy=array_replace($d,['opakovani'=>'zadne','klient_id'=>str_repeat('c',30)]);verify(uk_udalost_vytvorit($db,1,$legacy)>0,'Jednorazova udalost funguje pred importem SQL');
+uk_event_load('uk_udalost_pripominky.php');
+$db=new mysqli();$id=uk_udalost_vytvorit($db,1,$d);$now=new DateTimeImmutable('2026-11-10 09:50:00',new DateTimeZone('Europe/Prague'));
+uk_udalost_pripominky($db,$now);$count=count($db->jobs);uk_udalost_pripominky($db,$now);
+verify($count===2&&count($db->jobs)===2,'Fronta ma jednu pripominku na autora a ucastnika bez duplicit');
+$job=array_values(array_filter($db->jobs,static fn($j)=>$j['uzivatel']===2))[0];
+verify(uk_udalost_job($db,$job,$now)!==null,'Aktualni autorizovana pripominka muze byt odeslana');
+$db->globals[2]=[['uzivatel'=>2,'pripominky'=>0,'pripominka_hodin'=>24]];
+verify(uk_udalost_job($db,$job,$now)===null,'Vypnuti pripominek zastavi i jiz zarazenou zpravu');unset($db->globals[2]);
+$db->personal['1:2']=[['udalost'=>1,'uzivatel'=>2,'predstih_minut'=>0]];
+verify(uk_udalost_job($db,$job,$now)===null,'Zmena vlastniho predstihu zastavi puvodni cekajici zpravu');unset($db->personal['1:2']);
+$db->events[1]['nazev']='Nove zadani';verify(uk_udalost_job($db,$job,$now)===null,'Zmeneny obsah nevygeneruje zastarale upozorneni');$db->events[1]['nazev']='Porada';
+$db->targets[1]=[];verify(uk_udalost_job($db,$job,$now)===null,'Odebrany ucastnik neobdrzi cekajici pripominku');
+$db->targets[1]=[['udalost'=>1,'uzivatel'=>2,'reakce'=>'ceka','poznamka'=>null]];$db->events[1]['zruseno']=1;
+verify(uk_udalost_job($db,$job,$now)===null,'Zrusena serie neodesle cekajici pripominku');
+$db=new mysqli();uk_udalost_vytvorit($db,1,$d);
+uk_udalost_upravit($db,1,array_replace($change,['verze'=>1,'soukrome'=>1,'nazev'=>'Soukromy obsah']));
+uk_udalost_upravit($db,1,array_replace($change,['verze'=>2,'rozsah'=>'vse']),true);
+$notice=end($db->notifications);verify(array_values($notice[0])===[2]&&$notice[3]==='Porada','Zruseni serie oznami vsem puvodnim ucastnikum bez prozrazeni soukrome vyjimky');
+echo 'Celkem '.$n." kontrol; zadna skutecna DB nebyla otevrena.\n";

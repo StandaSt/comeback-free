@@ -1,4 +1,4 @@
-/* E-mail: klient s hromadnym prectenim vyberu, pocty bez nul, jednim hlasenim chyby a zamkem operaci. */
+/* E-mail: synchronizace dostupnosti zprav, viditelne vyrizeni a preposlani; predani spolecne zpravy do Ukolu pres overeny dialog. */
 (function () {
   'use strict';
   let root = null, nav = null, state = null, account = 0, aggregate = false, folder = 'INBOX', folders = [], special = {};
@@ -101,6 +101,7 @@
         const error=new Error(payload.error || payload.err || 'Server IS nevrátil platnou odpověď na poštovní operaci.');
         error.emPublic=true;error.emDetail=payload.error_detail || '';error.emLogged=payload.error_logged ?? !!payload.error_detail;
         error.emValidation=payload.validation===true;error.emReason=payload.reason || '';
+        if(error.emReason==='message_missing')removeMissingRows([data]);
         // Serverem obslouzena chyba (vcetne fatalni) uz ma vlastni zaznam; klient ji znovu nehlasi.
         error.emHandled=payload.error_handled===true;error.emMoveIncomplete=payload.move_incomplete===true;
         error.emKind='response';throw error;
@@ -119,6 +120,29 @@
       error.emStatus=responseStatus;error.emContext=errorContext;if(!error.emValidation)showError(error,action);throw error;
     }
     finally {measure?.end(measureStatus,measureBytes);ownDiagnosticGroup?.end(measureStatus);}
+  }
+  // Cela reference brani zamene shodnych UID v ruznych slozkach nebo po zmene UIDVALIDITY.
+  function sameMessage(a,b) {
+    return !!a && !!b && a.account===Number(b.account) && a.folder===b.folder && a.validity===Number(b.validity) && a.uid===Number(b.uid);
+  }
+  // Po zanikle zprave nesmi zustat cizi obsah ani aktivni akce nad starou referenci.
+  function showMissingMessage() {
+    selected=null;messageSequence++;clearAttachment();clearMailFrames(node('[data-em-reader]'));
+    root.classList.remove('em-reader-max');
+    root.querySelectorAll('[data-em-toolbar] button').forEach(b=>{b.disabled=true;});
+    const reader=node('[data-em-reader]');reader.replaceChildren();
+    const info=document.createElement('div');info.className='em-empty';info.setAttribute('role','alert');
+    info.textContent='Zprávu nelze zobrazit. Již není v této složce; mohla být přesunuta jiným uživatelem nebo odstraněna. Obnovte seznam zpráv.';reader.append(info);
+    notice(info.textContent,false,true);
+  }
+  // Stare UID vyradime i z pameti navstivenych prehledu, aby se dalsi minutova kontrola neopakovala.
+  function removeMissingRows(refs) {
+    if(!refs.length)return;
+    const removed=messages.filter(m=>refs.some(r=>sameMessage(m,r)));
+    messages=messages.filter(m=>!refs.some(r=>sameMessage(m,r)));total=Math.max(0,total-removed.length);
+    invalidateMailCache([...new Set(refs.map(r=>Number(r.account)))]);listCache=null;
+    if(refs.some(r=>sameMessage(selected,r)))showMissingMessage();
+    renderList();
   }
 
   // Jednotny detail patri i do otevreneho formulare; technicka odpoved se nikdy neinterpretuje jako HTML.
@@ -223,10 +247,16 @@
           if(seq!==listSequence || !root?.isConnected)return;
           const snapshot=aggregate?listCache?.sources.find(s=>s.account.id===first.account)?.snapshot:listCache?.snapshot;
           if(snapshot?.max_uid && result.uidnext>snapshot.max_uid+1)hasNew=true;
+          removeMissingRows(rows.filter(m=>(result.missing || []).includes(m.uid)));
           for(const fresh of result.rows) {
+            for(const m of messages)if(sameMessage(m,fresh))Object.assign(m,fresh);
             for(const cache of viewCaches.values()) {
               const cached=[...Array.from(cache.pages.values()).flatMap(p=>p.messages),...Array.from(cache.rows?.values() || [])];
               for(const m of cached)if(m.account===fresh.account && m.uid===fresh.uid && m.folder===fresh.folder && m.validity===fresh.validity)Object.assign(m,fresh);
+            }
+            // Pracovni stav v detailu obnovime bez opetovneho stahovani tela a vlozenych obrazku.
+            if(sameMessage(selected,fresh)){
+              Object.assign(selected,fresh);const status=node('.em-work-status');if(status)status.innerHTML=workMarkup(selected.work);
             }
           }
         }catch { /* Docasny vypadek nesmaze jiz nactenou postu; prava nadale hlida API. */ }
@@ -235,8 +265,18 @@
     await Promise.all(Array.from({length:Math.min(2,tasks.length)},worker));
     if(root?.isConnected && state && seq===listSequence){renderList();if(hasNew)notice('Máte nové zprávy. Načtěte je tlačítkem Obnovit.');}
   }
+  // Text rozlisuje bezne vyrizeni posty od prubehu a kontroly navazaneho ukolu.
   function workText(work) {
-    return ({nove:'Nové',resi:'Řeší ' + (work?.jmeno || 'uživatel'),odpovezeno:'Odpovězeno',vyrizeno:'Vyřízeno bez odpovědi'})[work?.stav] || 'Nové';
+    if(work?.ukol){const t=work.ukol;return ({nabidnuto:'Předáno k přijetí',namitka:'Čeká na rozhodnutí',resi:'Řeší',hotovo:'Hotovo — čeká na kontrolu',uzavreno:'Vyřešeno'})[t.stav]+' · '+(t.prijemci||t.odpovedny_jmeno||'')+' · úkol #'+t.id;}
+    return ({nove:'Nové',resi:'Řeší ' + (work?.jmeno || 'uživatel'),odpovezeno:'Odpovězeno',vyrizeno:'Vyřízeno'})[work?.stav] || 'Nové';
+  }
+  // Odpoved ani ukol cekajici na kontrolu nenahrazuji vyslovne vyrizeni.
+  function workDone(work) {
+    return work?.ukol?work.ukol.stav==='uzavreno':work?.stav==='vyrizeno';
+  }
+  // Seznam pouziva jen ikonu s tooltipem; detail zachovava take srozumitelny text.
+  function workMarkup(work, iconOnly=false) {
+    return workDone(work)?'<span class="em-done" title="Vyřízeno" aria-label="Vyřízeno"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 3 3 7-7"/></svg>'+(iconOnly?'':'Vyřízeno')+'</span>':(iconOnly?'':esc(workText(work)));
   }
 
   // Ve vyberu firemnich schranek setrime misto domenou; skutecna adresa uctu zustava zachovana.
@@ -594,10 +634,11 @@
   }
   // Cekani a prazdny hotovy vysledek maji odlisny text; rozpracovany souhrn zatim nelze strankovat.
   function renderList() {
-    // Nazev akce vychazi ze skutecne slozky seznamu a otevrene zpravy.
+    // Stavy odpovedi, preposlani a vyrizeni sdileji ikony pred predmetem; pracovni prubeh ukolu zustava pod nim.
     node('[data-em-action="bulk_trash"]').textContent=!aggregate && folder===special.trash?'Smazat':'Do koše';
     node('[data-em-action="trash"]').textContent=selected && selected.folder===special.trash?'Smazat':'♲ Do koše';
-    node('[data-em-list]').innerHTML=messages.map((m,i) => `<div class="em-message-row${m.seen?'':' is-unseen'}${selected && selected.account===m.account && selected.uid===m.uid?' is-selected':''}" role="listitem"><input type="checkbox" data-em-check="${i}" aria-label="Vybrat ${esc(m.subject)}"><button data-em-message="${i}"><span class="em-message-top"><span class="em-sender">${esc(label(m.from))}</span><time>${esc(m.date?new Date(m.date).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'')}</time></span><span class="em-subject">${m.answered?'↶ ':''}${m.flagged?'⚑ ':''}${esc(m.subject || '(bez předmětu)')}</span>${Number(m.attachment_count)>0?'<span class="em-attachment-count" aria-label="Počet příloh: '+Number(m.attachment_count)+'"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9-9"/></svg><small>'+Number(m.attachment_count)+'</small></span>':''}${aggregate?'<span class="em-mailbox-label">'+esc(m.mailbox)+'</span>':''}${m.shared && m.work?.stav!=='nove'?'<span class="em-work-label">'+esc(workText(m.work))+'</span>':''}</button></div>`).join('') || '<div class="em-empty">'+(listLoading?(appliedSearch?'Hledám zprávy…':'Načítám zprávy…'):'Ve vybraném přehledu nejsou žádné zprávy.')+'</div>';
+    node('[data-em-list]').innerHTML=messages.map((m,i) => `<div class="em-message-row${m.seen?'':' is-unseen'}${selected && selected.account===m.account && selected.uid===m.uid?' is-selected':''}" role="listitem"><input type="checkbox" data-em-check="${i}" aria-label="Vybrat ${esc(m.subject)}"><button data-em-message="${i}"><span class="em-message-top"><span class="em-sender">${esc(label(m.from))}</span><time>${esc(m.date?new Date(m.date).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'')}</time></span><span class="em-subject">${m.shared?workMarkup(m.work,true):''}${m.answered || (m.shared && m.work?.stav==='odpovezeno')?'<span class="em-answered" title="Odpovězeno" aria-label="Odpovězeno"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17A8 8 0 1 0 6 7L3 10m0-6v6h6"/></svg></span> ':''}${m.forwarded?'<span class="em-forwarded" title="Přeposláno" aria-label="Přeposláno"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M11 1 20 9 11 17v-5H1V6h10Z"/></svg></span> ':''}${m.flagged?'⚑ ':''}${esc(m.subject || '(bez předmětu)')}</span>${Number(m.attachment_count)>0?'<span class="em-attachment-count" aria-label="Počet příloh: '+Number(m.attachment_count)+'"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9-9"/></svg><small>'+Number(m.attachment_count)+'</small></span>':''}${aggregate?'<span class="em-mailbox-label">'+esc(m.mailbox)+'</span>':''}${m.shared && m.work?.stav!=='nove' && (m.work?.stav!=='odpovezeno' || m.work?.ukol) && !workDone(m.work)?'<span class="em-work-label">'+workMarkup(m.work)+'</span>':''}</button></div>`).join('') || '<div class="em-empty">'+(listLoading?(appliedSearch?'Hledám zprávy…':'Načítám zprávy…'):'Ve vybraném přehledu nejsou žádné zprávy.')+'</div>';
+    window.CB_TOOLTIP?.init(node('[data-em-list]'));
     pageControls();
   }
   // Neplatny nebo uz nahrazeny radek nesmi otevrit jinou zpravu ani cist vlastnosti undefined.
@@ -610,7 +651,9 @@
   async function openMessageCore(row, remote = false, diagnosticGroup = null) {
     const seq=++messageSequence;
     notice('Načítám zprávu…');
-    const result=await api('message',{...ref(row),remote:remote?1:0,encoding:row.encoding?.selected || 'auto'},false,null,null,diagnosticGroup);
+    let result;
+    try {result=await api('message',{...ref(row),remote:remote?1:0,encoding:row.encoding?.selected || 'auto'},false,null,null,diagnosticGroup);}
+    catch(error){if(seq===messageSequence && error.emReason==='message_missing')showMissingMessage();throw error;}
     if (seq!==messageSequence) {diagnosticGroup?.outcome('superseded');return;}
     if(!selected || selected.account!==result.message.account || selected.folder!==result.message.folder || selected.uid!==result.message.uid)root.classList.remove('em-reader-max');
     selected=result.message; selected.images_visible=remote; renderMessage(); renderList();
@@ -644,7 +687,7 @@
       <div class="em-message-addresses"><p><b>Od:</b> ${esc(label(m.from))}</p><p><b>Komu:</b> ${esc(label(m.to))}</p>${m.cc?.length?'<p><b>Kopie:</b> '+esc(label(m.cc))+'</p>':''}</div>
       <div class="em-message-actions"><button data-em-action="back">‹ Seznam</button><button data-em-action="move">Přesunout</button>${m.folder===special.drafts?'<button data-em-action="edit_draft">Upravit koncept</button>':''}
       <span class="em-message-mailbox" title="${esc(m.mailbox)}"><b>Schránka:</b><span>${esc(m.mailbox)}</span></span><button data-em-action="original" title="Stáhnout originál zprávy ve formátu .eml">Originál (.eml)</button><label class="em-message-encoding">Kódování <select data-em-encoding>${[['auto','Automaticky'],['UTF-8','UTF-8'],['Windows-1250','Windows-1250'],['ISO-8859-2','ISO-8859-2'],['repair_utf8','Obnovit poškozenou češtinu']].map(([v,t])=>`<option value="${v}"${(m.encoding?.selected || 'auto')===v?' selected':''}>${t}</option>`).join('')}</select></label>${imageButton}${!m.shared?'<button class="em-max" data-em-action="max" title="Zvětšit prostor pro zprávu">Max</button>':''}</div>
-      ${m.shared?'<div class="em-work"><span>'+esc(workText(m.work))+'</span><button data-em-action="claim">Převzít</button><button data-em-action="done">Vyřízeno bez odpovědi</button><button data-em-action="release">Vrátit k řešení</button><button class="em-max" data-em-action="max" title="Zvětšit prostor pro zprávu">Max</button></div>':''}
+      ${m.shared?'<div class="em-work"><span class="em-work-status">'+workMarkup(m.work)+'</span><button data-em-action="claim">Převzít</button><button data-em-action="done">'+(m.work?.ukol?'Hotovo — ke kontrole':'Vyřízeno')+'</button><button data-em-action="release">Vrátit k řešení</button>'+(m.work?.ukoly_dostupne&&!m.work?.ukol?'<button data-em-action="task_assign">Předat k řešení</button>':'')+''+(m.work?.ukol?'<button data-em-action="task_open">Otevřít úkol</button>':'')+'<button class="em-max" data-em-action="max" title="Zvětšit prostor pro zprávu">Max</button></div>':''}
       </header><div class="em-attachments"></div>`;
     renderMessageAttachments(m);window.CB_TOOLTIP?.init(node('[data-em-reader] .em-message-header'));
     if (m.html) {
@@ -1133,8 +1176,18 @@
     if(compose!==attempt || !state)return;
     compose=null;dirty=false;node('[data-em-compose]').close();clearMailFrames(node('[data-em-quote-preview]'));
     notice(result.work_saved===false?'Zpráva odeslána a uložena. Stav vyřízení se nepodařilo aktualizovat; obnovte seznam.':'Zpráva odeslána a uložena do Odeslaných.',result.work_saved===false);
-    if(attempt.source && selected?.shared && result.work_saved!==false){selected.work={...selected.work,stav:'odpovezeno'};renderMessage();}
-    if(attempt.source)messages.forEach(m=>{if(selected && m.account===selected.account && m.uid===selected.uid){m.answered=true;if(result.work_saved!==false)m.work=selected.work;}});
+    // Priznak ukazeme jen po potvrzenem ulozeni na serveru, a vzdy na skutecne zdrojove zprave.
+    if(attempt.source){
+      invalidateMailCache([Number(attempt.source.account)]);
+      if(result.work_saved!==false){
+        const reply=['reply','reply_all'].includes(attempt.kind),forward=attempt.kind==='forward';
+        for(const m of [...messages,...(selected?[selected]:[])])if(sameMessage(m,attempt.source)){
+          if(reply)m.answered=true;if(forward)m.forwarded=true;
+          if(m.shared)m.work={...m.work,stav:forward?'nove':'odpovezeno',...(forward?{resitel:null,zamceno:0}:{})};
+        }
+        if(sameMessage(selected,attempt.source))renderMessage();
+      }
+    }
     renderList();
   }
   // Ztracena HTTP odpoved vyzaduje nejprve kontrolu. Zruseni bezpecneho pokusu blokuje i jeho opozdeny upload.
@@ -1435,8 +1488,14 @@
     if (name==='unread' || name==='flag') {
       await api(name==='unread'?'read':'flag',{...ref(selected),value:name==='unread'?false:!selected.flagged},true); return loadList();
     }
+    // Integrace pouziva oddeleny dialog a overenou referenci vybrane zpravy.
+    if(name==='task_assign'){const m=await import(new URL('./em_js/em_ukoly.js',new URL(root.dataset.api,location.href)).href);return m.predat(api,ref(selected),async result=>{selected.work=result.work;renderMessage();});}
+    if(name==='task_open'){const url=new URL('../index.php',new URL(root.dataset.api,location.href));url.search=new URLSearchParams({m:'ukoly',page:'detail',id:selected.work.ukol.id});window.location.assign(url);return;}
     if (['claim','release','done'].includes(name)) {
-      const result=await api(name,ref(selected),true); selected.work=result.work; renderMessage(); await loadList();
+      const result=await api(name,ref(selected),true); selected.work=result.work;
+      // Zmenu vyrizeni ukazeme ihned bez noveho stahovani hlavicek cele stranky.
+      for(const m of messages)if(sameMessage(m,selected))m.work=result.work;
+      renderMessage();renderList();
     }
   }
 
@@ -1457,7 +1516,7 @@
     window.CB_TOOLTIP?.init(root.querySelector('.em-list-toolbar'));
     const list=document.querySelector('.obal_main > .blok_menu .blok_menu_list') || document.querySelector('.blok_menu .blok_menu_list');
     if (list) {nav=document.createElement('li'); nav.className='em-navigation'; list.replaceChildren(nav);}
-    run(loadState);
+    run(async()=>{await loadState();const q=new URL(location.href).searchParams;const target=Number(q.get('uk_account'));if(target&&state?.accounts?.some(a=>a.id===target)){account=target;aggregate=false;await loadAccount();folder=q.get('uk_folder')||'INBOX';folderNavigation();await openMessage({account:target,folder,validity:Number(q.get('uk_validity')),uid:Number(q.get('uk_uid'))});}});
   }
   document.addEventListener('click',event=>{
     const option=event.target.closest?.('[data-em-recipient-option]');

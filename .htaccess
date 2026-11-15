@@ -1,7 +1,12 @@
-# .htaccess * Root Comeback
+# Smeruje vstupy IS, sjednocuje domenu bez www a chrani neverejne soubory.
 
 RewriteEngine On
 DirectoryIndex index.php
+
+# Odkazy, Service Worker i opravneni oznameni musi pouzivat stejny origin.
+# Zachovej cestu, query i metodu; pravidlo musi platit take pro existujici PHP soubory.
+RewriteCond %{HTTP_HOST} ^www\.comebacks\.cz(?::[0-9]+)?$ [NC]
+RewriteRule ^ https://comebacks.cz%{REQUEST_URI} [R=308,L,NE]
 
 # Produkce musi bezet pres HTTPS kvuli Service Workeru a Web Push.
 # Localhost zustava bez presmerovani kvuli lokalnimu XAMPP vyvoji.

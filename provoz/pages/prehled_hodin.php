@@ -1,5 +1,5 @@
 <?php
-// Zobrazuje hodiny a odkazy na exporty pouze s pravy na Provoz a Prehled hodin.
+// Zobrazuje hodiny, exporty a čtecí porovnání s Google reporty pouze s právy na Provoz a Přehled hodin.
 declare(strict_types=1);
 // Overeni relace a prav pred nactenim dat chrani i prime otevreni souboru.
 require_once __DIR__ . '/../../common/lib/session_boot.php';
@@ -65,6 +65,19 @@ $psError = (string)$psData['error'];
 $psMonthLabel = (string)$psData['monthLabel'];
 $psSlotLabels = (array)$psData['slotLabels'];
 
+// Porovnání používá stejné období a filtry; samostatně čte oba zdroje bez přepisu hodin.
+$psCompareGoogle = (string)($_GET['ps_google'] ?? '') === '1';
+$psComparison = [];
+$psComparisonError = '';
+if ($psCompareGoogle && $psError === '') {
+    require_once __DIR__ . '/../lib/prehled_hodin_porovnani.php';
+    try {
+        $psComparison = ps_hodiny_porovnani_nacti(db(), (int)($_SESSION['cb_user']['id_user'] ?? 0), $psData);
+    } catch (Throwable $error) {
+        $psComparisonError = cb_chyba_uzivatel($error, ['module' => 'PROVOZ', 'action' => 'Porovnání hodin s Google reporty']);
+    }
+}
+
 $psPages = max(1, (int)ceil($psTotal / $psPer));
 if ($psPage > $psPages) {
     $psPage = $psPages;
@@ -98,10 +111,12 @@ if ((int)$tabKonfig['enable_filters'] === 1) {
     }
 }
 
+// Odkazy tabulky vedou na hlavni vstup IS, nikoli na neexistujici index modulu.
 $psBuildUrl = static function (array $extra = []) use ($psBaseParams, $psQueryDefaults): string {
-    return cb_url_query('index.php', array_merge($psBaseParams, $extra), $psQueryDefaults);
+    $params = cb_clean_query_array(array_merge($psBaseParams, $extra), $psQueryDefaults);
+    return cb_root_url('index.php') . '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
 };
-$psResetUrl = cb_url_query('index.php', ['m' => 'provoz', 'page' => 'prehled_hodin'], $psQueryDefaults);
+$psResetUrl = cb_root_url('index.php') . '?m=provoz&page=prehled_hodin';
 
 $psExportParams = [];
 if ((int)$tabKonfig['enable_sort'] === 1) {
@@ -130,6 +145,7 @@ $psExportXlsxUrl = cb_root_url('provoz/lib/export_prehled_smen_xlsx.php') . $psE
       <input type="hidden" name="m" value="provoz">
       <input type="hidden" name="page" value="prehled_hodin">
       <input type="hidden" name="ps_p" value="1">
+      <?php if ($psCompareGoogle): ?><input type="hidden" name="ps_google" value="1"><?php endif; ?>
       <?php if ((int)$tabKonfig['enable_sort'] === 1): ?>
         <input type="hidden" name="ps_sort" value="<?= h($psSort) ?>">
         <input type="hidden" name="ps_dir" value="<?= h($psDir) ?>">
@@ -140,10 +156,18 @@ $psExportXlsxUrl = cb_root_url('provoz/lib/export_prehled_smen_xlsx.php') . $psE
           Přehled za <strong><?= h($psMonthLabel) ?></strong>, celkem: <strong><?= h(ps_num($psFilteredHours)) ?></strong> hodin
         </div>
         <div class="displ_flex ai_stred gap_8">
-          <button type="button" class="card_btn cursor_ruka ram_btn bg_bila zaobleni_6 vyska_24 card_btn_primary displ_inline_flex" data-ps-export-open="psExportModal">Export</button>
+          <?php if ($psCompareGoogle): ?>
+            <a class="card_btn" href="<?= h($psBuildUrl()) ?>">Zpět na Přehled hodin</a>
+          <?php else: ?>
+            <button type="button" data-ps-google-compare class="card_btn head_task_btn ps-hours-btn">Porovnej s Google reporty</button>
+          <?php endif; ?>
+          <?php if (!$psCompareGoogle): ?><button type="button" class="card_btn head_task_btn ps-hours-btn" data-ps-export-open="psExportModal">Export</button><?php endif; ?>
         </div>
       </div>
 
+      <?php if ($psCompareGoogle): ?>
+        <?php require __DIR__ . '/../includes/prehled_hodin_porovnani.php'; ?>
+      <?php else: ?>
       <div class="table-wrap">
         <table class="card-max-table is-compact">
           <colgroup>
@@ -246,7 +270,7 @@ $psExportXlsxUrl = cb_root_url('provoz/lib/export_prehled_smen_xlsx.php') . $psE
                   <td class="txt_r" style="white-space:nowrap;"><?= h(ps_num_or_dash((float)$row['vikend'])) ?></td>
                   <td class="txt_r" style="white-space:nowrap;"><?= ps_num_with_info((float)$row['svatek'], $svatekTitle) ?></td>
                   <td class="txt_r" style="white-space:nowrap;">
-                    <button type="button" class="card_btn cursor_ruka ram_btn bg_bila zaobleni_6 vyska_24 card_btn_primary displ_inline_flex" data-row-detail-toggle="<?= $detailId ?>" aria-expanded="false">
+                    <button type="button" class="card_btn head_task_btn ps-hours-btn" data-row-detail-toggle="<?= $detailId ?>" aria-expanded="false">
                       detail
                     </button>
                   </td>
@@ -359,6 +383,7 @@ $psExportXlsxUrl = cb_root_url('provoz/lib/export_prehled_smen_xlsx.php') . $psE
           <a class="icon-btn<?= $nextDisabled ? ' disabled' : '' ?>" href="<?= $nextDisabled ? '#' : h($psBuildUrl(['ps_p' => (string)$psPages])) ?>">»</a>
         </div>
       </div>
+      <?php endif; ?>
     </form>
     <?php require __DIR__ . '/../modaly/modal_prehled_smen_export.php'; ?>
   <?php endif; ?>

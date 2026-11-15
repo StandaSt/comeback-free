@@ -1,14 +1,14 @@
 <?php
-/* Ucel souboru: Spolecny detail podpisu, casti a upozorneni importovaneho dokumentu pro seznam i kartu osoby. */
+/* Ucel souboru: Spolecny detail podpisu, casti a upozorneni importovaneho dokumentu; tabulka karty muze podpis zobrazit samostatne. */
 declare(strict_types=1);
 
-/** Vykresli pouze metadata importu; vsechen obsah escapuje a PDF otevira pres chraneny handler. */
-function hr_document_import_detail(array $document, string $openUrl): void
+/** Vykresli escapovana metadata; samostatny sloupec podpisu zabranuje jeho opakovani v podrobnostech. */
+function hr_document_import_detail(array $document, string $openUrl, bool $showSignature = true): void
 {
     $meta = $document['import_meta'] ?? [];
     if ($meta === []) { return; }
     $signature = (string)($meta['stav_podpisu'] ?? '');
-    if ($signature !== '') { echo '<p>'.h($signature).'</p>'; }
+    if ($showSignature && $signature !== '') { echo '<p>'.h($signature).'</p>'; }
     $warnings = (array)($meta['upozorneni'] ?? []);
     if ($warnings !== []) {
         echo '<details><summary>Upozornění / nutné dořešit</summary><ul>';

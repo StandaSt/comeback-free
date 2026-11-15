@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Omezeny prihlasovaci krok PIN a soubezne push potvrzeni; pocatecni PIN nikdy neotevre IS pred zmenou. */
+/* Ověřuje a eviduje vstup PINem či push; počáteční PIN neotevře IS před změnou a registraci telefonu nemění. */
 require_once __DIR__ . '/login_pin.php';
 
 /** Kazdy krok overuje znovu aktivitu osoby i nezmenene heslo a PIN z doby zalozeni vyzvy. */
@@ -21,6 +21,7 @@ function cb_pin_overena_osoba(mysqli $db): array
 /** Overeni dovoluje bud pouze zmenu pocatecniho PINu, nebo standardni dokonceni prihlaseni. */
 function cb_pin_po_overeni(mysqli $db, array $user, bool $zmenaNutna): void
 {
+    $_SESSION['cb_login_metoda']=$_SESSION['cb_pin_metoda']??'heslo_pin';
     cb_pin_push_uklid($db);
     unset($_SESSION['cb_pin_ceka']['push_token']);
     if ($zmenaNutna) {
@@ -65,8 +66,15 @@ function cb_pin_push_vstup(): void
             $state = 'exp';
             unset($_SESSION['cb_pin_ceka']['push_token']);
         } elseif ($state === 'ok') {
+            require_once __DIR__ . '/prihlaseni_zabezpeceni.php';
+            if (!cb_2fa_schvaleni_platne(db(), (string)$pending['push_token'], (int)$pending['id_user'])) {
+                unset($_SESSION['cb_pin_ceka']['push_token']);
+                echo json_encode(['ok'=>true,'stav'=>'exp']);
+                exit;
+            }
             $user = cb_pin_overena_osoba(db());
             $settings = cb_pin_nastaveni(db(), (int)$pending['id_user']);
+            $_SESSION['cb_pin_metoda']='heslo_schvaleni_telefonem';
             cb_pin_po_overeni(db(), $user, cb_pin_pocatecni($settings ?? []));
         } else {
             $state = 'ceka';
@@ -122,6 +130,7 @@ function cb_pin_vstup(): void
                     cb_pin_over(db(), $id, '', $new, (string)$pending['pin_otisk'], true);
                     cb_pin_po_overeni(db(), $user, false);
                 } else {
+                    $_SESSION['cb_pin_metoda']='heslo_pin';
                     $result = cb_pin_over(db(), $id, (string)($_POST['pin'] ?? ''), null, (string)$pending['pin_otisk']);
                     cb_pin_po_overeni(db(), $user, $result['zmena_nutna']);
                 }

@@ -2,7 +2,9 @@
 // lib/sesn_kontrola.php * Verze: V2 * Aktualizace: 18.07.2026
 /* Overuje vazbu a platnost prihlaseni; pri jeho zruseni odstrani i prebrani prav a odemceni e-mailovych schranek.
  * Kazde prihlaseni overuje samostatne; pocet soubeznych prihlaseni uzivatele neni omezen.
- * Zruseni identity odstrani i rozpracovanou vyzvu PIN; novy otevreny PIN zablokuje stare prihlaseni do jeho zmeny.
+ * Zrušení identity odstraní PIN, důkaz doručení 2FA i dočasné e-mailové oprávnění k párování.
+ * Úklid přihlašovací session nikdy nemaže registraci telefonu; zahodí jen jednorázové důkazy této session.
+ * Po bezpečnostním přechodu vyžaduje nové přihlášení; stará relace mohla vzniknout neověřeným QR.
  * Platnost končí po šesti hodinách bez skutečné akce; heartbeat ji neprodlužuje.
  * Duvody zamitnuti zaznamenava bez prihlasovacich tajemstvi do neverejneho diagnostickeho logu. */
 // Neplatná session uchovává také konec konkrétního loginu pro stav v přehledu.
@@ -109,6 +111,11 @@ if (!function_exists('cb_session_validate_after_login')) {
         if (empty($_SESSION['login_ok'])) {
             return true;
         }
+        // Staré plné relace nelze zpětně rozlišit podle toho, který telefon je schválil.
+        if ((int)($_SESSION['cb_auth_policy'] ?? 0) !== 2) {
+            cb_session_log_rejection('authentication_policy_changed');
+            return false;
+        }
 
         if (!cb_pc_request_matches_session()) {
             cb_session_reject_replaced_request();
@@ -194,6 +201,10 @@ if (!function_exists('cb_session_forget_auth')) {
         unset($_SESSION['cb_auth_ok']);
         unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava']);
         unset($_SESSION['cb_2fa_token']);
+        unset($_SESSION['cb_2fa_doruceni'], $_SESSION['cb_parovani_overeno'], $_SESSION['cb_parovani_pokus']);
+        unset($_SESSION['cb_registrace_prokazana'],$_SESSION['cb_registrace_cookie'],$_SESSION['cb_zarizeni_potvrzeni'],$_SESSION['cb_2fa_potvrzeni_cookie']);
+        unset($_SESSION['cb_login_metoda'],$_SESSION['cb_pin_metoda']);
+        unset($_SESSION['cb_auth_policy']);
         unset($_SESSION['cb_user']);
         unset($_SESSION['cb_token']);
         unset($_SESSION['cb_user_profile']);

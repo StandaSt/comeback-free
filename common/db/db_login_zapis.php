@@ -11,7 +11,7 @@ declare(strict_types=1);
  *
  * Důležité:
  * - tenhle soubor NEVOLÁ Směny (API)
- * - bere jen data z PHP runtime (IP, User-Agent)
+ * - IP a User-Agent bere z PHP runtime; dobrovolnou diagnostiku prohlížeče z ověřeného formátu v session
  *
  * Návratová hodnota:
  * - vrací id_login (AUTO_INCREMENT) z tabulky user_login
@@ -20,10 +20,11 @@ declare(strict_types=1);
  * - uloží $_SESSION['cb_id_login'] = id_login
  *
  * Poznámka:
- * - screen_w/screen_h/is_touch zatím neplníme (zůstává NULL),
- *   ale sloupce jsou připravené pro budoucí doplnění.
+ * - rozměry a dotyk jsou pouze diagnostika, nikdy důkaz registrovaného telefonu
+ * - každou podrobnost ukládá do vlastního dostupného sloupce user_spy, bez JSON
  */
 
+require_once __DIR__ . '/../lib/zarizeni_diagnostika.php';
 if (!function_exists('cb_db_insert_login_and_spy')) {
 
     /**
@@ -31,7 +32,7 @@ if (!function_exists('cb_db_insert_login_and_spy')) {
      *
      * Co ukládáme:
      * - user_login: id_user, kdy (auto), akce=1, duvod=2, ip; souběžná přihlášení jsou povolena všem
-     * - user_spy:  id_login (FK), id_user, user_agent (+ do budoucna screen/touch)
+     * - user_spy: id_login (FK), id_user, user_agent, dostupné rozměry, dotyk a volitelné podrobnosti zařízení
      *
      * Vrací:
      * - id_login z tabulky user_login (AUTO_INCREMENT)
@@ -75,12 +76,24 @@ if (!function_exists('cb_db_insert_login_and_spy')) {
         // AUTO_INCREMENT z user_login
         $idLogin = (int)$conn->insert_id;
 
-        // 2) user_spy (zatím jen UA; screen_w/screen_h/is_touch zůstanou NULL)
-        $stmt = $conn->prepare(
-            'INSERT INTO user_spy (id_login, id_user, user_agent, screen_w, screen_h, is_touch)
-             VALUES (?,?,?,NULL,NULL,NULL)'
-        );
-        $stmt->bind_param('iis', $idLogin, $idUser, $ua);
+        // Klientská data popisují pouze prohlížeč přihlašované session, nikoli telefon schvalující přihlášení.
+        $device = cb_zarizeni_diagnostika_ze_session();
+        $screenW = $device['screen_w'] ?? null;
+        $screenH = $device['screen_h'] ?? null;
+        $touch = $device['is_touch'] ?? null;
+        // Jediný zápis zachová základní diagnostiku i před spuštěním volitelného SQL.
+        $columns = ['id_login','id_user','user_agent','screen_w','screen_h','is_touch'];
+        $values = [$idLogin,$idUser,$ua,$screenW,$screenH,$touch];
+        $types = 'iisiii';
+        // Názvy pocházejí pouze z pevné mapy na serveru; neznámé hodnoty zůstanou NULL.
+        foreach (cb_zarizeni_diagnostika_schema($conn) as $key=>[$column,$type]) {
+            $columns[] = $column;
+            $value = $device[$key] ?? null;
+            $values[] = $value === '' ? null : $value;
+            $types .= $type;
+        }
+        $stmt = $conn->prepare('INSERT INTO user_spy (`'.implode('`,`',$columns).'`) VALUES ('.implode(',',array_fill(0,count($columns),'?')).')');
+        $stmt->bind_param($types, ...$values);
         $stmt->execute();
         $stmt->close();
 

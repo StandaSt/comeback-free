@@ -1,4 +1,4 @@
-/* Co-Link: adresar kolegu a sdilene filtry osob pro vyber prijemcu. */
+/* Co-Link: adresář kolegů s kompaktními rozbalovacími filtry a sdíleným filtrováním příjemců beze změny pravidel výběru. */
 (window.CoLinkParts ||= Object.create(null)).adresar=function(ctx){
   'use strict';
   const {$,state}=ctx;
@@ -18,13 +18,17 @@
 
   // Nacte povolene kontakty a ciselniky pro vyber pristupu.
   async function contacts(){const d=await api('lide');state.people=d.lide;state.slots=d.sloty;state.functions=d.funkce;state.branches=d.pobocky||[];}
-  // Filtry sdili adresar a vyber clenu; adresar muze vlozit hledani pred skupinu do jednoho radku.
+  // Adresář schová volby do details, výběr členů je ponechá rozbalené; obě místa používají stejné OR/AND filtrování.
   function peopleFilters(parent,changed,searchField=null){
-    const groupArea=searchField?node('div',undefined,'directory-group-filter'):parent;
+    let filterHost=parent,summary=null;
     if(searchField){
       const row=node('div',undefined,'directory-groups-row');searchField.classList.add('directory-search');
-      row.append(searchField,groupArea);parent.append(row);
+      const details=node('details',undefined,'directory-filter-panel');summary=node('summary');
+      filterHost=node('div',undefined,'directory-filter-body');details.append(summary,filterHost);
+      row.append(searchField,details);parent.append(row);
     }
+    const groupArea=searchField?node('div',undefined,'directory-group-filter'):parent;
+    if(searchField)filterHost.append(groupArea);
     groupArea.append(node('p','Skupina','section-label'));
     const groups=node('div',undefined,'recipient-filters'),groupInputs=new Map();
     const groupTips={manager:'Ve skupině jsou všichni manažeři.\nNepište jim zbytečnosti, díky.',vedouci:'Skupina zahrnuje restaurant manažery, jejich zástupce i vedoucí směn.'};
@@ -37,15 +41,19 @@
       }
     }
     window.CB_TOOLTIP?.init(groups);
-    const allGroups=check(groups,'Všichni',true);groupArea.append(groups);parent.append(node('p','MAIN pobočky','section-label'));
+    const allGroups=check(groups,'Všichni',true);groupArea.append(groups);filterHost.append(node('p','MAIN pobočky','section-label'));
     const branches=node('div',undefined,'recipient-filters'),branchInputs=new Map();
     for(const branch of state.branches)branchInputs.set(Number(branch.id),check(branches,branch.nazev));
-    const allBranches=check(branches,'Všechny pobočky',true);parent.append(branches);
-    for(const input of groupInputs.values())input.addEventListener('change',()=>{allGroups.checked=![...groupInputs.values()].some(i=>i.checked);changed();});
-    allGroups.addEventListener('change',()=>{for(const input of groupInputs.values())input.checked=false;allGroups.checked=true;changed();});
-    for(const input of branchInputs.values())input.addEventListener('change',()=>{allBranches.checked=![...branchInputs.values()].some(i=>i.checked);changed();});
-    allBranches.addEventListener('change',()=>{for(const input of branchInputs.values())input.checked=false;allBranches.checked=true;changed();});
-    return ()=>({groups:[...groupInputs].filter(([,i])=>i.checked).map(([id])=>id),branches:[...branchInputs].filter(([,i])=>i.checked).map(([id])=>id)});
+    const allBranches=check(branches,'Všechny pobočky',true);filterHost.append(branches);
+    // Souhrn neztratí informaci o aktivních filtrech po zavření; zavření nikdy nemění zaškrtnuté volby.
+    const selection=()=>({groups:[...groupInputs].filter(([,i])=>i.checked).map(([id])=>id),branches:[...branchInputs].filter(([,i])=>i.checked).map(([id])=>id)});
+    const updateSummary=()=>{if(!summary)return;const selected=selection(),count=selected.groups.length+selected.branches.length;summary.textContent=count?'Filtry · '+count:'Filtry';summary.classList.toggle('is-active',count>0);};
+    const notify=()=>{updateSummary();changed();};
+    for(const input of groupInputs.values())input.addEventListener('change',()=>{allGroups.checked=![...groupInputs.values()].some(i=>i.checked);notify();});
+    allGroups.addEventListener('change',()=>{for(const input of groupInputs.values())input.checked=false;allGroups.checked=true;notify();});
+    for(const input of branchInputs.values())input.addEventListener('change',()=>{allBranches.checked=![...branchInputs.values()].some(i=>i.checked);notify();});
+    allBranches.addEventListener('change',()=>{for(const input of branchInputs.values())input.checked=false;allBranches.checked=true;notify();});
+    updateSummary();return selection;
   }
   // Uvnitr bloku plati OR; mezi skupinou a pobockou plati AND.
   function personMatches(person,filters){return (!filters.groups.length||(person.skupiny||[]).some(g=>filters.groups.includes(g)))&&(!filters.branches.length||(person.pobocky||[]).some(id=>filters.branches.includes(Number(id))));}
@@ -66,7 +74,7 @@
     const area=$('messages');area.replaceChildren(node('p','Načítám kolegy…','hint'));
     await contacts();if(state.view!=='directory')return;
     area.replaceChildren();
-    const controls=node('div',undefined,'directory-controls'),search=field(controls,'Hledat podle jména','','search');search.placeholder='Jméno kolegy…';search.autocomplete='off';
+    const controls=node('div',undefined,'directory-controls'),search=field(controls,'','','search');search.setAttribute('aria-label','Hledat podle jména');search.placeholder='Jméno kolegy…';search.autocomplete='off';
     const filters=peopleFilters(controls,()=>render(),search.closest('.field'));
     const count=node('p',undefined,'recipient-summary'),cards=node('div',undefined,'directory-grid');area.append(controls,count,cards);
     // Karty ukazuji jen firemni zarazeni a pobocky, nikoli soukrome udaje z HR.

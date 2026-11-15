@@ -1,4 +1,5 @@
 <?php
+// Směruje požadavky Provozu; selhání Restie vrací jako stav bez přerušení práce v IS.
 // Veřejný starý logger nesmí potvrdit operaci do nové evidence.
 // lib/request_dispatch.php * Verze: V2 * Aktualizace: 06.05.2026
 declare(strict_types=1);
@@ -191,10 +192,22 @@ if ($cbIsRestiaTrigger) {
     $manualOrdersRefresh = ((string)($_SERVER['HTTP_X_COMEBACK_RESTIA_ORDERS_REFRESH'] ?? '') === '1');
     $minimalniIntervalSekund = $manualOrdersRefresh ? 30 : 120;
 
-    require_once __DIR__ . '/restia_online_kontrola.php';
     $completed = false;
-    if (function_exists('cb_restia_online_kontrola')) {
-        $completed = cb_restia_online_kontrola($forceRestia, $minimalniIntervalSekund);
+    try {
+        require_once __DIR__ . '/restia_online_kontrola.php';
+        if (function_exists('cb_restia_online_kontrola')) {
+            $completed = cb_restia_online_kontrola($forceRestia, $minimalniIntervalSekund);
+        }
+    } catch (Throwable $error) {
+        // Import si ponechá vlastní evidenci chyby; web pokračuje s dosud uloženými daty.
+        error_log('Aktualizace dat z Restie selhala: ' . $error->getMessage());
+        echo json_encode([
+            'ok' => false,
+            'completed' => 0,
+            'active' => 0,
+            'error' => 'Selhala aktualizace dat z Restie.',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     $stateAfter = $readState($db, $stateSql);

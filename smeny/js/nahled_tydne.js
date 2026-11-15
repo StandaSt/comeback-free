@@ -1,4 +1,4 @@
-/* Účel: Ovládá pouze otevření, zavření a přepnutí čtecího náhledu týdne; funguje i po částečné navigaci IS. */
+/* Účel: Ovládá náhled týdne a rozlišuje čtecí vstup od potvrzení zveřejnění; samotné otevření ani zavření nic neukládá. Funguje i po částečné navigaci IS. */
 (function () {
   'use strict';
   // Panely i ovladače hledáme jen uvnitř konkrétního dialogu, nikoli napříč jinými týdny.
@@ -11,7 +11,7 @@
       panel.hidden=panel.dataset.smenyPreviewPanel!==value;
     });
   }
-  // Delegace přežije výměnu stránky a žádný ovladač nevolá submit ani síťový požadavek.
+  // Delegace preklopi pouze rezim dialogu; zapis odesle az zelene potvrzovaci tlacitko.
   document.addEventListener('click',function (event) {
     var target=event.target instanceof Element ? event.target : null;
     if (!target) return;
@@ -19,6 +19,11 @@
     if (opener) {
       var dialog=document.getElementById(opener.getAttribute('aria-controls'));
       if (!(dialog instanceof HTMLDialogElement) || !dialog.hasAttribute('data-smeny-week-preview') || dialog.open) return;
+      var publish=opener.hasAttribute('data-smeny-preview-publish');
+      var heading=dialog.querySelector('[data-smeny-preview-title]');
+      var form=dialog.querySelector('[data-smeny-preview-publish-form]');
+      if (heading) heading.textContent=publish?'Přehled týdne před zveřejněním':'Náhled týdne';
+      if (form) form.hidden=!publish;
       dialog.showModal();
       if (window.CB_TOOLTIP) window.CB_TOOLTIP.init(dialog);
       return;

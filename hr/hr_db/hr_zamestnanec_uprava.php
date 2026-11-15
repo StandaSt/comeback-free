@@ -9,6 +9,7 @@ require_once __DIR__ . '/../hr_lib/hr_audit.php';
  * Pohlavi overuje proti ciselniku a uklada jeho ID, vcetne volby Neuvedeno (0).
  * Cil ulozeni musi spadat do jednotneho osobniho rozsahu HR.
  * Hlavní telefon přijímá mezinárodní předvolbu, česká čísla zachovává jako devět číslic.
+ * ŘP skupiny B vyžaduje platné datum; nové osobní verze zachovávají číslo průkazu a ostatní skupiny.
  */
 require_once __DIR__ . '/hr_zamestnanci_pristup.php';
 require_once __DIR__ . '/../hr_lib/telefon.php';
@@ -38,6 +39,8 @@ function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, i
     $poznamka = trim((string)($data['poznamka'] ?? ''));
     $telefon = hr_telefon_sestav((string)($data['telefon_predvolba'] ?? '+420'), (string)($data['telefon'] ?? ''));
     $email = trim((string)($data['email'] ?? ''));
+    $ridicskyPrukazB = (string)($data['ridicsky_prukaz_b'] ?? '') === '1';
+    $ridicskyPrukazDatum = hr_employee_license_date((string)($data['ridicsky_prukaz_platnost_do'] ?? ''), $ridicskyPrukazB);
 
     if ($jmeno === '' || $prijmeni === '') {
         throw new CbUserVisibleException('Vyplňte jméno a příjmení.');
@@ -89,6 +92,22 @@ function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, i
         $currentPersonal = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
+        // Checkbox mění pouze přesnou skupinu B; například B1 či BE zůstávají samostatné.
+        $puvodniSkupiny = trim((string)($currentPersonal['ridicsky_prukaz_skupiny'] ?? ''));
+        $skupiny = preg_split('/[\s,;\/]+/u', $puvodniSkupiny, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $melB = count(array_filter($skupiny, static fn(string $skupina): bool => strcasecmp($skupina, 'B') === 0)) > 0;
+        if ($ridicskyPrukazB !== $melB) {
+            $skupiny = array_values(array_filter($skupiny, static fn(string $skupina): bool => strcasecmp($skupina, 'B') !== 0));
+            if ($ridicskyPrukazB) $skupiny[] = 'B';
+            $ridicskyPrukazSkupiny = $skupiny !== [] ? implode(', ', $skupiny) : null;
+        } else {
+            $ridicskyPrukazSkupiny = $puvodniSkupiny !== '' ? $puvodniSkupiny : null;
+        }
+        // Společnou platnost ostatních skupin nevymažeme odškrtnutím samotné skupiny B.
+        $ridicskyPrukazPlatnost = $ridicskyPrukazB ? $ridicskyPrukazDatum
+            : ($ridicskyPrukazSkupiny !== null ? ($currentPersonal['ridicsky_prukaz_platnost_do'] ?? null) : null);
+        $ridicskyPrukazCislo = $currentPersonal['ridicsky_prukaz_cislo'] ?? null;
+
         $samePersonal = is_array($currentPersonal)
             && trim((string)($currentPersonal['titul_pred'] ?? '')) === $titulPred
             && trim((string)$currentPersonal['jmeno']) === $jmeno
@@ -103,7 +122,9 @@ function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, i
             && trim((string)($currentPersonal['statni_obcanstvi'] ?? '')) === $statniObcanstvi
             && (int)($currentPersonal['zdr_poj'] ?? 0) === $zdrPoj
             && (int)($currentPersonal['pohlavi'] ?? -1) === $pohlavi
-            && trim((string)($currentPersonal['poznamka'] ?? '')) === $poznamka;
+            && trim((string)($currentPersonal['poznamka'] ?? '')) === $poznamka
+            && trim((string)($currentPersonal['ridicsky_prukaz_skupiny'] ?? '')) === (string)$ridicskyPrukazSkupiny
+            && (string)($currentPersonal['ridicsky_prukaz_platnost_do'] ?? '') === (string)$ridicskyPrukazPlatnost;
 
         if (!$samePersonal) {
             if (is_array($currentPersonal)) {
@@ -122,9 +143,9 @@ function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, i
             $statniObcanstviDb = $statniObcanstvi !== '' ? $statniObcanstvi : null;
             $zdrPojDb = $zdrPoj > 0 ? $zdrPoj : null;
             $pohlaviDb = $pohlavi;
-            $stmt = $db->prepare('INSERT INTO hr_osobni_udaje (id_person, titul_pred, jmeno, druhe_jmeno, prijmeni, rodne_prijmeni, titul_za, foto, datum_narozeni, rodne_cislo, cislo_obcanskeho_prukazu, zdr_poj, statni_obcanstvi, misto_narozeni, pohlavi, poznamka, id_user_zadal, vytvoreno, platny) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)');
-            $types = 'i' . str_repeat('s', 10) . 'i' . str_repeat('s', 2) . 'isi';
-            $stmt->bind_param($types, $idPerson, $titulPred, $jmeno, $druheJmeno, $prijmeni, $rodnePrijmeni, $titulZa, $foto, $datumNarozeniDb, $rodneCisloDb, $cisloObcanskehoPrukazuDb, $zdrPojDb, $statniObcanstviDb, $mistoNarozeniDb, $pohlaviDb, $poznamka, $zadalUser);
+            $stmt = $db->prepare('INSERT INTO hr_osobni_udaje (id_person, titul_pred, jmeno, druhe_jmeno, prijmeni, rodne_prijmeni, titul_za, foto, datum_narozeni, rodne_cislo, cislo_obcanskeho_prukazu, zdr_poj, statni_obcanstvi, misto_narozeni, pohlavi, poznamka, id_user_zadal, ridicsky_prukaz_cislo, ridicsky_prukaz_skupiny, ridicsky_prukaz_platnost_do, vytvoreno, platny) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)');
+            $types = 'i' . str_repeat('s', 10) . 'i' . str_repeat('s', 2) . 'isisss';
+            $stmt->bind_param($types, $idPerson, $titulPred, $jmeno, $druheJmeno, $prijmeni, $rodnePrijmeni, $titulZa, $foto, $datumNarozeniDb, $rodneCisloDb, $cisloObcanskehoPrukazuDb, $zdrPojDb, $statniObcanstviDb, $mistoNarozeniDb, $pohlaviDb, $poznamka, $zadalUser, $ridicskyPrukazCislo, $ridicskyPrukazSkupiny, $ridicskyPrukazPlatnost);
             $stmt->execute();
             $stmt->close();
         }
@@ -197,6 +218,20 @@ function hr_update_employee_bank_account(mysqli $db, int $idPerson, array $data,
     if ($account['cislo_uctu'] === '') { return; }
     $hlavni = 1; $stmt = $db->prepare('INSERT INTO hr_bankovni_ucet (id_person, cislo_uctu, kod_banky, iban, hlavni, id_user_zadal, zadano, zmena, platny) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)');
     $stmt->bind_param('isssii', $idPerson, $account['cislo_uctu'], $account['kod_banky'], $account['iban'], $hlavni, $zadalUser); $stmt->execute(); $stmt->close();
+}
+
+/** Ověří skutečné datum platnosti ŘP; evidovat lze i již prošlý doklad. */
+function hr_employee_license_date(string $value, bool $required): ?string
+{
+    if (!$required) return null;
+    $value = preg_replace('/\s+/u', '', trim($value));
+    $date = DateTimeImmutable::createFromFormat('!j.n.Y', $value);
+    $errors = DateTimeImmutable::getLastErrors();
+    if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+        || !preg_match('/^\d{1,2}\.\d{1,2}\.\d{4}$/D', $value) || (int)$date->format('Y') < 1000) {
+        throw new CbUserVisibleException('U ŘP sk. B vyplňte platné datum platnosti do ve formátu DD.MM.RRRR.');
+    }
+    return $date->format('Y-m-d');
 }
 
 function hr_employee_parse_birth_date(string $value): string

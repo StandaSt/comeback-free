@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Účel: Spravuje výhradní zámek plánování pobočky. Hlídá aktivitu, bezpečné uvolnění a expiraci; změny vlastnictví audituje bez logování každého heartbeat. */
+/* Účel: Spravuje výhradní zámek plánování pobočky podle přihlášené osoby napříč relacemi. Hlídá aktivitu, výslovné uvolnění a expiraci; token rozlišuje jednotlivá získání zámku, nikoli prohlížeče. */
 
 /** Provede parametrizované SQL; transakci řídí dispatcher celé uživatelské akce. */
 function cb_smeny_planovani_sql(mysqli $db, string $sql, string $types = '', array $params = []): mysqli_stmt
@@ -22,11 +22,10 @@ function cb_smeny_planovani_zamek_nacist(mysqli $db, int $idBranch): ?array
     return $row;
 }
 
-/** Zámek vlastní přihlášená relace a osoba; samotné stejné ID osoby nestačí. */
+/** Vlastníkem je osoba; další relace stejného člověka nepotřebuje vlastní token v session. */
 function cb_smeny_planovani_zamek_vlastni(?array $lock, int $idBranch, int $idPerson): bool
 {
-    $token = (string)($_SESSION['smeny_zamky'][$idBranch] ?? '');
-    return $lock !== null && (int)$lock['id_person'] === $idPerson && $token !== '' && hash_equals((string)$lock['token'], $token);
+    return $idBranch > 0 && $idPerson > 0 && $lock !== null && (int)$lock['id_person'] === $idPerson;
 }
 
 /** Volat až po zamčení rodičovské pobočky, které serializuje i dosud neexistující zámek. */
@@ -49,11 +48,11 @@ function cb_smeny_planovani_zamek_overit(mysqli $db, int $idBranch, int $idPerso
         // Interní odmítnutí přesměruje na přehled; nezobrazuje se ani neukládá jako uživatelská hláška.
         throw new CbUserVisibleException('Neplatný zámek plánování.',409);
     }
-    // Obnova vychází z poslední skutečné aktivity, nikoliv z běhu časovače prohlížeče.
-    if ($renew) cb_smeny_planovani_sql($db, 'UPDATE smeny_zamek SET platny_do=DATE_ADD(NOW(),INTERVAL ? SECOND) WHERE id_pob=?', 'ii', [max(1,min(1200,$remaining)),$idBranch])->close();
+    // Méně aktivní karta nesmí zkrátit platnost prodlouženou stejným člověkem v jiném prohlížeči.
+    if ($renew) cb_smeny_planovani_sql($db, 'UPDATE smeny_zamek SET platny_do=GREATEST(platny_do,DATE_ADD(NOW(),INTERVAL ? SECOND)) WHERE id_pob=?', 'ii', [max(1,min(1200,$remaining)),$idBranch])->close();
 }
 
-/** Aktivita a odchod pracují pouze se zámkem vlastněným relací, nikdy nepřevezmou propadlý zámek. */
+/** Aktivita ověřuje osobu i aktuální získání zámku; odchod jedné karty společný zámek neruší. */
 function cb_smeny_planovani_zamek_pozadavek(mysqli $db, array $branches): bool
 {
     $action = (string)($_POST['action'] ?? '');
@@ -68,27 +67,21 @@ function cb_smeny_planovani_zamek_pozadavek(mysqli $db, array $branches): bool
         $branch = (int)($_POST['id_pob'] ?? 0);
         $person = cb_smeny_sablony_id_person($db);
         $token = (string)($_POST['zamek_token'] ?? '');
-        if (!isset($branches[$branch]) || $person <= 0 || $token === '' || !hash_equals((string)($_SESSION['smeny_zamky'][$branch] ?? ''),$token)) {
+        if (!isset($branches[$branch]) || $person <= 0 || $token === '') {
             http_response_code(409); echo json_encode(['ok'=>false]); return true;
         }
+        // Starší načtený JavaScript ještě posílá odchod; nesmí tím ukončit práci jiné karty téže osoby.
+        if ($action === 'smeny_plan_zamek_odchod') { echo json_encode(['ok'=>true]); return true; }
         $db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $db->begin_transaction(); $transaction = true;
-        // Stejný rodičovský zámek jako při převzetí brání souběhu odchodu a nového plánovače.
+        // Stejný rodičovský zámek jako při převzetí brání souběhu ověření a nového plánovače.
         cb_smeny_planovani_sql($db,'SELECT id_pob FROM pobocka WHERE id_pob=? FOR UPDATE','i',[$branch])->close();
-        if ($action === 'smeny_plan_zamek_odchod') {
-            // Opožděný odchod nikdy nesmaže novější token ani zámek jiné osoby.
-            $removed=cb_smeny_planovani_sql($db,'DELETE FROM smeny_zamek WHERE id_pob=? AND id_person=? AND token=?','iis',[$branch,$person,$token]);
-            $changed=$removed->affected_rows; $removed->close();
-            if($changed>0) cb_smeny_audit_zapis($db,$person,'zamek_odchod','pobocka',$branch,null,null);
-            unset($_SESSION['smeny_zamky'][$branch]);
-        } else {
-            $active = cb_smeny_planovani_sql($db,'SELECT id_person FROM hr_person WHERE id_person=? AND aktivni=1','i',[$person]);
-            $isActive = $active->get_result()->fetch_assoc() !== null; $active->close();
-            if (!$isActive) throw new CbUserVisibleException('Plánovač již není aktivní v HR.');
-            $idle = max(0,(int)($_POST['necinost_ms'] ?? 0));
-            if ($idle >= 1200000) throw new CbUserVisibleException('Plánování bylo ukončeno pro nečinnost.');
-            cb_smeny_planovani_zamek_overit($db,$branch,$person,$token,1200-(int)ceil($idle/1000),$action === 'smeny_plan_zamek_aktivita');
-        }
+        $active = cb_smeny_planovani_sql($db,'SELECT id_person FROM hr_person WHERE id_person=? AND aktivni=1','i',[$person]);
+        $isActive = $active->get_result()->fetch_assoc() !== null; $active->close();
+        if (!$isActive) throw new CbUserVisibleException('Plánovač již není aktivní v HR.');
+        $idle = max(0,(int)($_POST['necinost_ms'] ?? 0));
+        if ($idle >= 1200000) throw new CbUserVisibleException('Plánování bylo ukončeno pro nečinnost.');
+        cb_smeny_planovani_zamek_overit($db,$branch,$person,$token,1200-(int)ceil($idle/1000),$action === 'smeny_plan_zamek_aktivita');
         $db->commit(); $transaction = false;
         echo json_encode(['ok'=>true]);
     } catch (Throwable $e) {

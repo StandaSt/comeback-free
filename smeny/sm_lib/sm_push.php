@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Doručí stručná uložená oznámení směn přes stávající společný Web Push; podrobnosti otevře autorizovaný modál. Selhání nezruší zveřejněný rozpis. */
+/* Doručí a audituje oznámení směn přes společný Web Push; výpadek nemění registraci telefonu ani zveřejněný rozpis. */
 
 /** Odešle jednu zprávu na zařízení zaměstnance a vrátí stav doručení; nic automaticky neopakuje. */
 function cb_smeny_push_odeslat(array $notice): string
@@ -9,8 +9,8 @@ function cb_smeny_push_odeslat(array $notice): string
     $user=(int)($notice['id_user']??0);
     if($user<=0)return 'bez_zarizeni';
     $devices=cb_push_load_devices($user);
-    if($devices===[])return 'bez_zarizeni';
-    if(!cb_push_has_vendor())throw new RuntimeException('Chybí knihovna Web Push.');
+    if($devices===[]){cb_push_audit_try_insert($user,null,'smeny','fail',null,'Není uložen použitelný odběr oznámení.');return 'bez_zarizeni';}
+    if(!cb_push_priprava_ok($user,'smeny'))throw new RuntimeException('Oznámení směn nemá připravený transport Web Push.');
     require_once cb_push_vendor_autoload();
     $push=new Minishlink\WebPush\WebPush(['VAPID'=>['subject'=>(string)CB_VAPID_SUBJECT,'publicKey'=>(string)CB_VAPID_PUBLIC,'privateKey'=>(string)CB_VAPID_PRIVATE]],[],10);
     $content=json_decode($notice['obsah'],true,512,JSON_THROW_ON_ERROR);

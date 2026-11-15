@@ -1,4 +1,4 @@
-/* Co-Link: vyhradni registrace jeho workeru a odberu oznameni; odber ani worker 2FA nemeni. */
+/* Co-Link spravuje jen vlastní worker a odběr; pozorované oprávnění předává do oddělené historie, registraci IS nemění. */
 (() => {
   'use strict';
   // Koren aplikace vychazi ze stranky, aby fungovaly nove i puvodni adresy skriptu.
@@ -33,18 +33,23 @@
     const r=await active(await prepare());
     const key=Uint8Array.from(atob(vapid.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
     const subscription=await r.pushManager.getSubscription()||await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-    await save(subscription.toJSON());
+    await save({...subscription.toJSON(),permission});
   }
   // Stav se zobrazuje u tlacitka; uspech potvrzujeme az po ulozeni odberu serverem.
-  function show(container,vapid,save){
+  function show(container,vapid,save,observe=async()=>{}){
     const box=document.createElement('div'),status=document.createElement('p'),button=document.createElement('button');
     status.className='hint';status.setAttribute('role','status');status.textContent='Pro upozornění na nové zprávy povolte oznámení na tomto zařízení. Přidání ikony na plochu je samostatný krok.';
     button.type='button';button.className='primary';button.textContent='Povolit oznámení';box.append(status,button);container.append(box);
+    observe('Notification'in window?Notification.permission:'unsupported').catch(()=>{status.textContent='Stav oznámení se nepodařilo zaznamenat.';});
     button.addEventListener('click',async()=>{
       button.disabled=true;
       try{await enable(vapid,save);status.textContent='Oznámení Co-Linku jsou na tomto zařízení zaregistrována.';button.hidden=true;}
       catch(e){status.textContent=e.message||'Oznámení se nepodařilo zaregistrovat. Zkuste to znovu.';}
-      finally{button.disabled=false;}
+      finally{
+        button.disabled=false;
+        try{await observe('Notification'in window?Notification.permission:'unsupported');}
+        catch(_){status.textContent='Stav oznámení se nepodařilo zaznamenat. Zkuste to znovu.';}
+      }
     });
   }
   window.CoPush={prepare,show};

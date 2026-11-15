@@ -7,7 +7,7 @@ require_once __DIR__.'/hr_casove_zmeny.php';
 require_once __DIR__.'/hr_pracovni_vztah_pravidla.php';
 require_once __DIR__.'/hr_dokumenty_upload.php';
 
-// Ucel pracovist: Pri ukonceni osoby uzavre mista vykonu prace i mnozinu MAIN, puvodni povolene pobocky zustavaji archivem.
+// Společná místa a MAIN se uzavírají až podle konce všech platných vztahů osoby.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 
 /*
@@ -17,6 +17,7 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
  * Novy vztah nevyzaduje predchozi vztah; prekryv HPP uzavre az po potvrzeni presnych intervalu.
  * Ulozeni ponechava kartu v editaci; odchod do jine zalozky ji ukonci.
  * Ukonceni potvrzuje i nepovinne dokumenty v jedne transakci s auditem.
+ * Ukončení jedné smlouvy zachová přiřazení pro ostatní vztahy a oznámí, které dále trvají.
  */
 require_once __DIR__ . '/../hr_db/hr_zamestnanci_pristup.php';
 
@@ -388,6 +389,13 @@ function hr_post_pracovni_pomer_ukoncit(mysqli $db, int $zadalUser): void
         $documents=hr_dokumenty_vyber($idPerson,$zadalUser,'hr_pracovni_pomer_ukoncit',0);
         hr_audit_transaction_begin($db);
         cb_hr_osobu_zamkni($db,$idPerson);
+        // Vztahy čteme až pod zámkem osoby, aby souběžné ukončení rozhodovalo nad aktuálními smlouvami.
+        $vztahyPred = hr_fetch_employee_work_relations($db, $idPerson);
+        $ukoncovany = null;
+        foreach ($vztahyPred as $vztah) {
+            if ((int)$vztah['id_pracovni_vztah'] === $idVztah) $ukoncovany = $vztah;
+        }
+        if ($ukoncovany === null) throw new CbUserVisibleException('Pracovní vztah již není platný. Obnovte kartu zaměstnance.');
         $stmt = $db->prepare('INSERT INTO hr_pracovni_ukonceni (id_pracovni_vztah, id_pracovni_ukonceni_typ, datum_oznameni, datum_ukonceni, poznamka, id_user_zadal, vytvoreno) VALUES (?, ?, ?, ?, ?, ?, NOW())');
         $stmt->bind_param('iisssi', $idVztah, $idTyp, $datumOznameni, $datumUkonceni, $poznamka, $zadalUser);
         $stmt->execute();
@@ -396,28 +404,46 @@ function hr_post_pracovni_pomer_ukoncit(mysqli $db, int $zadalUser): void
         $stmt->bind_param('si', $datumUkonceni, $idVztah);
         $stmt->execute();
         $stmt->close();
-        // Ukoncime jen presahujici prirazeni; budouci plan po konci pomeru zrusime.
-        foreach (['hr_misto_vykonu_prace','hr_pracoviste_main'] as $tabulka) {
+        $vztahyPo = hr_fetch_employee_work_relations($db, $idPerson);
+        $konecPrirazeni = hr_pracovni_konec_prirazeni($vztahyPo);
+        // MAIN a místo patří osobě, nikoli jedné smlouvě; otevřená i budoucí smlouva je musí zachovat.
+        foreach ($konecPrirazeni === null ? [] : ['hr_misto_vykonu_prace','hr_pracoviste_main'] as $tabulka) {
             $stmt = $db->prepare("UPDATE {$tabulka} SET platny=0,zruseno=NOW() WHERE id_person=? AND platny=1 AND platnost_od>?");
-            $stmt->bind_param('is', $idPerson, $datumUkonceni);
+            $stmt->bind_param('is', $idPerson, $konecPrirazeni);
             $stmt->execute();
             $stmt->close();
             $stmt = $db->prepare("UPDATE {$tabulka} SET platnost_do=? WHERE id_person=? AND platny=1 AND zruseno IS NULL AND (platnost_do IS NULL OR platnost_do>?)");
-            $stmt->bind_param('sis', $datumUkonceni, $idPerson, $datumUkonceni);
+            $stmt->bind_param('sis', $konecPrirazeni, $idPerson, $konecPrirazeni);
             $stmt->execute();
             $stmt->close();
         }
         hr_casovy_stav_obnovit($db,$idPerson,$zadalUser);
+        // Výsledek odlišuje konec vybrané smlouvy od skutečné aktivity zaměstnance dnes.
+        $stavOsoby = hr_casovy_stav_snimnout($db, $idPerson);
+        $dnes = cb_hr_den();
+        $pokracuji = array_values(array_filter($vztahyPo, static fn(array $v): bool =>
+            (int)$v['id_pracovni_vztah'] !== $idVztah && $v['datum_nastupu'] <= $dnes
+            && (empty($v['datum_ukonceni']) || $v['datum_ukonceni'] >= $dnes)));
+        $message = 'Pracovní vztah ' . $ukoncovany['vztah'] . ' byl ukončen k ' . hr_format_date($datumUkonceni) . '.';
+        if ((int)$stavOsoby['aktivni'] !== 1) {
+            $message .= ' Zaměstnanec je neaktivní.';
+        } elseif ($pokracuji !== []) {
+            $message .= ' Zaměstnanec zůstává aktivní — pokračuje ' . implode(', ', array_unique(array_column($pokracuji, 'vztah'))) . '.';
+        } elseif ($datumUkonceni >= $dnes) {
+            $message .= ' Zaměstnanec zůstává aktivní do dne ukončení včetně.';
+        } else {
+            $message .= ' Zaměstnanec již nemá aktuální pracovní vztah.';
+        }
         if ($documents) {
             $documentType=$db->query("SELECT id_dokument_typ FROM hr_cis_dokument_typ WHERE kod_souboru='ukonceni_vztahu' AND aktivni=1")->fetch_assoc();
             hr_dokumenty_uloz($db,$idPerson,$zadalUser,$documents,(int)($documentType['id_dokument_typ']??0),$documentPaths);
         }
         hr_audit_transaction_commit($db);
         // Soubory potvrdime az s auditem; jeho selhani se tak vrati do stejneho catch jako chyba DB.
-        hr_audit_dokoncit($db,true,'Ukončení pracovního poměru bylo uloženo.');
+        hr_audit_dokoncit($db,true,$message);
         hr_dokumenty_potvrd($documents);
         $documentPaths=[];
-        hr_audit_form_finish(hr_pracovni_pomer_url($idPerson), true, 'Ukončení pracovního poměru bylo uloženo.');
+        hr_audit_form_finish(hr_pracovni_pomer_url($idPerson), true, $message);
     } catch (Throwable $e) {
         try { hr_audit_transaction_rollback($db); } catch (Throwable $ignored) {}
         hr_dokumenty_vrat_soubory($documentPaths);

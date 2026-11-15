@@ -1,4 +1,5 @@
 // js/rozbalovaci_detail.js * Verze: V6 * Aktualizace: 04.06.2026
+// Rozbaluje detail řádků; směr dolů nepřesouvá stránku a ponechává ostatní detaily otevřené, aby řádky neposkakovaly.
 'use strict';
 
 (function () {
@@ -124,7 +125,9 @@
     const opening = Array.from(rows).some(function (row) {
       return row instanceof HTMLElement && row.hidden;
     });
-    if (opening) {
+    // Porovnání hodin roste pod řádkem; zavření jiného detailu nad ním by zvolený řádek posunulo nahoru.
+    const down = toggle.getAttribute('data-row-detail-direction') === 'down';
+    if (opening && !down) {
       closeOtherDetails(null, toggle);
     }
 
@@ -135,7 +138,7 @@
     });
     setToggleOpen(toggle, opening);
 
-    if (opening) {
+    if (opening && !down) {
       adjustViewport(rows, toggle);
     }
   }, true);

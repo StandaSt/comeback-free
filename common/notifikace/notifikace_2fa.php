@@ -1,7 +1,8 @@
 <?php
-// Odesila Web Push, vyrazuje zanikle odbery a pripravuje detail chyb; E-mail zobrazuje bezpecny souhrn i primo v push.
+// Odesílá Web Push jen na platné odběry; neplatný transport nesmí zrušit registraci telefonu ani jeho rozpoznání.
 declare(strict_types=1);
 require_once __DIR__ . '/../lib/push_odber.php';
+require_once __DIR__ . '/../lib/zarizeni_historie.php';
 
 /*
  * Web Push – odeslání notifikace (server -> mobil)
@@ -12,11 +13,11 @@ require_once __DIR__ . '/../lib/push_odber.php';
  *
  * Závislosti:
  * - composer balík minishlink/web-push (vendor/autoload.php)
- * - tabulka push_zarizeni (subscription uložená z mobilu)
+ * - neměnná registrace push_zarizeni a samostatné verze zarizeni_push_odber
  * - tabulka push_login_2fa (pro token a stav)
  *
  * Poznámky:
- * - log odeslání zapisuje do push_audit (pokud existuje)
+ * - výsledek odeslání povinně zapisuje do push_audit a historie zařízení
  * - pokud není žádné aktivní zařízení, vrátí false (bez chyby)
  */
 /** Doplni k ceste od korene webu protokol a host; cilovy modul se uz nesmi odvozovat od odesilatele. */
@@ -52,6 +53,7 @@ function cb_push_vendor_autoload(): string
     return '';
 }
 
+/** Povinně uloží výsledek a známý bezpečný důvod transportu; chyba evidence nesmí zmizet potichu. */
 function cb_push_audit_try_insert(
     int $idUser,
     ?int $idZarizeni,
@@ -60,6 +62,7 @@ function cb_push_audit_try_insert(
     ?int $httpStatus,
     ?string $chyba
 ): void {
+    $chyba=$chyba===null?null:cb_zarizeni_bezpecny_duvod($chyba);
     try {
         $conn = db();
 
@@ -70,7 +73,7 @@ function cb_push_audit_try_insert(
         ');
 
         if (!$stmt) {
-            return;
+            throw new RuntimeException('Nelze připravit audit doručení.');
         }
 
         $stmt->bind_param(
@@ -85,21 +88,37 @@ function cb_push_audit_try_insert(
 
         $stmt->execute();
         $stmt->close();
+        cb_zarizeni_push_vysledek($conn,'is',$idUser,1,(int)$idZarizeni,$stav==='ok',$httpStatus,$chyba);
     } catch (Throwable $e) {
-        // audit nesmí shodit login
+        // Transport nezruší registraci ani při výpadku DB; závada evidence nezmizí potichu.
+        error_log('Push audit nelze uložit: '.get_class($e).'; user='.$idUser.'; device='.(int)$idZarizeni.'; http='.(int)$httpStatus);
+        throw $e;
     }
 }
 
+/** Chybějící konfigurace nebo knihovna je dohledatelný výsledek, nikoli tiché false bez důvodu. */
+function cb_push_priprava_ok(int $user, string $type): bool
+{
+    $reason='';
+    if(!defined('CB_VAPID_PUBLIC')||!defined('CB_VAPID_PRIVATE')||!defined('CB_VAPID_SUBJECT')
+        ||trim((string)CB_VAPID_PUBLIC)===''||trim((string)CB_VAPID_PRIVATE)===''||trim((string)CB_VAPID_SUBJECT)==='')$reason='Chybí konfigurace VAPID.';
+    elseif(!cb_push_has_vendor())$reason='Chybí knihovna Web Push.';
+    if($reason==='')return true;
+    cb_push_audit_try_insert($user,null,$type,'fail',null,$reason);return false;
+}
+
+/** Načte jen potvrzené registrace s aktuální samostatnou verzí odběru, bez změny jejich stavu. */
 function cb_push_load_devices(int $idUser): array
 {
     $out = [];
 
     $conn = db();
     $stmt = $conn->prepare('
-        SELECT id, endpoint, klic_public, klic_auth, nazev
-        FROM push_zarizeni
-        WHERE id_user=? AND aktivni=1
-        ORDER BY id ASC
+        SELECT z.id, o.endpoint, o.klic_public, o.klic_auth, z.nazev
+        FROM push_zarizeni z
+        JOIN zarizeni_push_odber o ON o.id=(SELECT MAX(p.id) FROM zarizeni_push_odber p WHERE p.aplikace=\'is\' AND p.id_zarizeni=z.id AND p.stav=\'aktivni\')
+        WHERE z.id_user=? AND z.aktivni=1 AND z.overeni_stav=\'potvrzena\'
+        ORDER BY z.id ASC
     ');
     if (!$stmt) {
         return [];
@@ -124,25 +143,26 @@ function cb_push_load_devices(int $idUser): array
     return $out;
 }
 
-/** Posle uzivateli uplny tokenizovany odkaz na schvaleni konkretniho prihlaseni. */
+/** Oddělené tajemství dostane pouze registrovaný odběr; odkaz v QR je nikdy neobsahuje. */
 function cb_push_send_2fa(int $idUser, string $token2fa): bool
 {
     if ($idUser <= 0 || $token2fa === '') {
         return false;
     }
 
-    if (!defined('CB_VAPID_PUBLIC') || !defined('CB_VAPID_PRIVATE') || !defined('CB_VAPID_SUBJECT')) {
-        return false;
-    }
-
-    if (!cb_push_has_vendor()) {
-        return false;
-    }
+    if(!cb_push_priprava_ok($idUser,'2fa_login'))return false;
 
     require_once cb_push_vendor_autoload();
 
-    $devices = cb_push_load_devices($idUser);
+    require_once __DIR__ . '/../lib/prihlaseni_zabezpeceni.php';
+    if (!cb_prihlaseni_schema(db())) return false;
+    $stmt = db()->prepare("SELECT id_zarizeni FROM push_login_2fa WHERE token=? AND id_user=? AND stav='ceka' AND vyprsi>NOW() LIMIT 1");
+    $stmt->bind_param('si', $token2fa, $idUser); $stmt->execute(); $challenge = $stmt->get_result()->fetch_assoc(); $stmt->close();
+    if (!$challenge) return false;
+    $expectedDevice = (int)$challenge['id_zarizeni'];
+    $devices = array_values(array_filter(cb_push_load_devices($idUser), static fn(array $d): bool => (int)$d['id'] === $expectedDevice));
     if (count($devices) === 0) {
+        cb_push_audit_try_insert($idUser,$expectedDevice,'2fa_login','fail',null,'Pro tuto potvrzenou registraci není uložen použitelný odběr push.');
         return false;
     }
 
@@ -156,7 +176,14 @@ function cb_push_send_2fa(int $idUser, string $token2fa): bool
 
     $webPush = new Minishlink\WebPush\WebPush($auth);
 
-    $url = cb_push_url_abs(cb_module_url('provoz') . 'mobil/mobil_overeni.php?t=' . rawurlencode($token2fa));
+    $secret = bin2hex(random_bytes(32)); $secretHash = hash('sha256', $secret);
+    $stmt = db()->prepare("UPDATE push_login_2fa SET zarizeni_token_hash=? WHERE token=? AND id_user=? AND id_zarizeni=? AND stav='ceka' AND vyprsi>NOW()");
+    $stmt->bind_param('ssii', $secretHash, $token2fa, $idUser, $expectedDevice); $stmt->execute(); $prepared = $stmt->affected_rows === 1; $stmt->close();
+    if (!$prepared) return false;
+    // Produkční modulový helper vrací absolutní URL; kanonický host proto spojujeme pouze s pevnou cestou.
+    $approvalQuery = 'mobil/mobil_overeni.php?t=' . rawurlencode($token2fa) . '&d=' . rawurlencode($secret);
+    $url = ($GLOBALS['PROSTREDI'] ?? '') === 'SERVER'
+        ? 'https://comebacks.cz/provoz/' . $approvalQuery : cb_push_url_abs(cb_module_url('provoz') . $approvalQuery);
 
     $payloadArr = [
         'type' => '2FA_LOGIN',
@@ -168,6 +195,7 @@ function cb_push_send_2fa(int $idUser, string $token2fa): bool
 
     $payload = json_encode($payloadArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
+    $delivered = false;
     foreach ($devices as $d) {
 
         $sub = Minishlink\WebPush\Subscription::create([
@@ -187,6 +215,8 @@ function cb_push_send_2fa(int $idUser, string $token2fa): bool
                 $ok = $report->isSuccess();
                 if (!$ok) {
                     $stav = 'fail';
+                } else {
+                    $delivered = true;
                 }
 
                 $code = $report->getResponse() ? $report->getResponse()->getStatusCode() : null;
@@ -219,7 +249,7 @@ function cb_push_send_2fa(int $idUser, string $token2fa): bool
             $httpStatus,
             $chyba
         );
-        // QR zaloha zustava platna; dalsi push uz zanikly odber nepouzije.
+        // Zpětně kompatibilní volání už nic neruší; chyba patří pouze do historie doručení.
         try {
             cb_push_odber_vyrad_zanikly(db(), $idUser, (int)$d['id'], $d['endpoint'], $httpStatus);
         } catch (Throwable $error) {
@@ -227,7 +257,7 @@ function cb_push_send_2fa(int $idUser, string $token2fa): bool
         }
     }
 
-    return true;
+    return $delivered;
 }
 
 /** Upozorni administratora na neuspesny login; kliknuti vede na hlavni vstup IS. */
@@ -242,18 +272,13 @@ function cb_push_send_bad_login_admin(string $email, ?string $ip, int $adminUser
         return false;
     }
 
-    if (!defined('CB_VAPID_PUBLIC') || !defined('CB_VAPID_PRIVATE') || !defined('CB_VAPID_SUBJECT')) {
-        return false;
-    }
-
-    if (!cb_push_has_vendor()) {
-        return false;
-    }
+    if(!cb_push_priprava_ok($adminUserId,'bad_login_admin'))return false;
 
     require_once cb_push_vendor_autoload();
 
     $devices = cb_push_load_devices($adminUserId);
     if (count($devices) === 0) {
+        cb_push_audit_try_insert($adminUserId,null,'bad_login_admin','fail',null,'Není uložen použitelný odběr push.');
         return false;
     }
 
@@ -384,18 +409,13 @@ function cb_push_send_error_admin(
         return false;
     }
 
-    if (!defined('CB_VAPID_PUBLIC') || !defined('CB_VAPID_PRIVATE') || !defined('CB_VAPID_SUBJECT')) {
-        return false;
-    }
-
-    if (!cb_push_has_vendor()) {
-        return false;
-    }
+    if(!cb_push_priprava_ok($adminUserId,'system_error_admin'))return false;
 
     require_once cb_push_vendor_autoload();
 
     $devices = cb_push_load_devices($adminUserId);
     if (count($devices) === 0) {
+        cb_push_audit_try_insert($adminUserId,null,'system_error_admin','fail',null,'Není uložen použitelný odběr push.');
         return false;
     }
 
@@ -558,18 +578,13 @@ function cb_push_send_first_entry_admin(string $fullName, int $adminUserId = 1):
         return false;
     }
 
-    if (!defined('CB_VAPID_PUBLIC') || !defined('CB_VAPID_PRIVATE') || !defined('CB_VAPID_SUBJECT')) {
-        return false;
-    }
-
-    if (!cb_push_has_vendor()) {
-        return false;
-    }
+    if(!cb_push_priprava_ok($adminUserId,'first_entry_admin'))return false;
 
     require_once cb_push_vendor_autoload();
 
     $devices = cb_push_load_devices($adminUserId);
     if (count($devices) === 0) {
+        cb_push_audit_try_insert($adminUserId,null,'first_entry_admin','fail',null,'Není uložen použitelný odběr push.');
         return false;
     }
 

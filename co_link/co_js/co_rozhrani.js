@@ -1,4 +1,4 @@
-/* Co-Link: sdilene prvky rozhrani, formulare, upozorneni s moznosti vratit akci a jeden pristupny dialog. */
+/* Co-Link: sdilene prvky rozhrani, formulare, upozorneni vcetne chyb a moznosti vratit akci a jeden pristupny dialog. */
 (window.CoLinkParts ||= Object.create(null)).rozhrani=function(ctx){
   'use strict';
   const {$}=ctx;
@@ -20,8 +20,8 @@
   function button(text,fn,cls){const b=node('button',text,cls);b.type='button';b.addEventListener('click',()=>Promise.resolve().then(fn).catch(fail));return b;}
   // Prevede chybu akce na srozumitelnou zpravu.
   function fail(e){notice(e?.message||'Akci se nepodařilo dokončit.');}
-  // Zobrazi docasnou zpravu bez blokovani prace.
-  function notice(text,undo=null){(dialog?.open?dialog:document.body).append($('notice'));$('notice').textContent=text;if(undo)$('notice').append(button('Vrátit',async()=>{$('notice').hidden=true;await undo();}));$('notice').hidden=false;clearTimeout(ctx.noticeTimer);ctx.noticeTimer=setTimeout(()=>$('notice').hidden=true,7000);}
+  // Chybova bublina sdili zivotni cyklus s beznym upozornenim; dalsi zprava vzdy obnovi svuj vlastni vzhled.
+  function notice(text,undo=null,tone=''){(dialog?.open?dialog:document.body).append($('notice'));$('notice').classList.toggle('is-error',tone==='error');$('notice').textContent=text;if(undo)$('notice').append(button('Vrátit',async()=>{$('notice').hidden=true;await undo();}));$('notice').hidden=false;clearTimeout(ctx.noticeTimer);ctx.noticeTimer=setTimeout(()=>$('notice').hidden=true,7000);}
   // Zobrazi cas zpravy v ceskem formatu.
   function date(value){return value?new Date(value.replace(' ','T')).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'';}
   // Prevede velikost prilohy na citelne jednotky.

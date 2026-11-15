@@ -13,6 +13,7 @@ require_once __DIR__.'/../../common/lib/hr_casova_platnost.php';
  * Karta spojuje audit vsech zmen a starsi historie podle zapisu; ucinnost zachovava v detailech.
  * Kontrola kompletnosti respektuje nepovinnou MAIN u Personal managera.
  * Prehled shrnuje dnes platne benefity osoby i pri vice soubeznych pracovnich vztazich.
+ * Detail načítá také evidované skupiny řidičského průkazu a datum jeho platnosti.
  */
 
 require_once __DIR__ . '/hr_zamestnanci_pristup.php';
@@ -676,6 +677,8 @@ function hr_fetch_employee(mysqli $db, int $id): ?array
             ou.datum_narozeni,
             ou.rodne_cislo,
             ou.cislo_obcanskeho_prukazu,
+            ou.ridicsky_prukaz_skupiny,
+            ou.ridicsky_prukaz_platnost_do,
             ou.pohlavi,
             ou.zdr_poj,
             ou.statni_obcanstvi,

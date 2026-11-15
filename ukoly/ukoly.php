@@ -5,6 +5,7 @@ declare(strict_types=1);
  * Modulový vstup Úkoly.
  * Sem nepatří SQL dotazy, HTML bloky, AJAX handlery ani pomocné funkce.
  * Soubor má pouze připravit modul, předat akce dispatcheru, vybrat stránku/pohled a načíst modulový layout.
+ * Po rucni migraci predava pracovni plochu Co-Tymu; puvodni kalendar i jeho sprava zustavaji oddelene.
  */
 
 require_once __DIR__ . '/../common/lib/session_boot.php';
@@ -26,6 +27,9 @@ if (empty($_SESSION['login_ok'])) {
     exit;
 }
 
+require_once __DIR__.'/uk_lib/uk_tym_auth.php';
+$ukTymMode=uk_tym_schema(db())&&!in_array((string)($_GET['page']??''),['kalendar','sprava','uprava_profilu'],true);
+
 
 $ukMenuItems = cb_ukoly_pages();
 $ukCurrentPage = cb_ukoly_current_page($ukMenuItems);
@@ -37,15 +41,10 @@ $ukPageTitle = $ukCurrentPage['title'];
     <?php require __DIR__ . '/uk_includes/uk_menu.php'; ?>
 <?php endif; ?>
 
-<?php if ($ukPage === 'uprava_profilu'): ?>
+<?php if ($ukTymMode): ?>
+    <?php $db=db();$actor=uk_tym_auth($db);require __DIR__.'/uk_includes/uk_tym_modul.php'; ?>
+<?php elseif ($ukPage === 'uprava_profilu'): ?>
     <?php require __DIR__ . '/../common/pages/uprava_profilu.php'; ?>
 <?php else: ?>
-<section class="pp ukoly_content" data-module="ukoly" data-page="<?= h($ukPage) ?>">
-    <header class="pp_header">
-        <h1><?= h($ukPageTitle) ?></h1>
-    </header>
-    <div class="ukoly_placeholder">
-        <p class="ukoly_placeholder_text">Modul je připravený pro další doplnění obsahu.</p>
-    </div>
-</section>
+<?php require __DIR__.'/uk_includes/uk_obsah.php'; ?>
 <?php endif; ?>

@@ -8,6 +8,7 @@
  * Na uzkem mobilu sdili puvodni prepinace rozbalovaci nabidku; prava i osobni stitky zustavaji stejne.
  * Mobilní Směny používají úspornou lištu; návrat do IS znovu zpřístupní celou hlavičku.
  * HelpDesk odděluje štítek všech neuzavřených tiketů od červeného počtu nových nepřečtených tiketů.
+ * Pracovni modul ukoly se navenek jmenuje Co-Tym; technicky klic zustava stejny.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/../lib/priprava_hlavicky.php';
@@ -59,7 +60,7 @@ $cbHeaderMaintenanceActive = $cbLoginOk
         <a class="head_module_link head_module_link--smeny<?= $cbCurrentModule === 'smeny' ? ' is-active' : '' ?><?= !$cbHeaderModuleAllowed['smeny'] ? ' is-disabled' : '' ?>" href="<?= h(cb_root_url('')) ?>" data-cb-module-link="1" data-cb-module="smeny" data-cb-module-disabled="<?= $cbHeaderModuleAllowed['smeny'] ? '0' : '1' ?>" data-cb-tooltip-warning="<?= $cbHeaderModuleAllowed['smeny'] ? '0' : '1' ?>" aria-disabled="<?= $cbHeaderModuleAllowed['smeny'] ? 'false' : 'true' ?>"<?= !$cbHeaderModuleAllowed['smeny'] ? ' title="' . h($cbHeaderModuleDeniedText) . '"' : '' ?>><span class="head_module_name">Směny</span><span class="head_module_tags" data-cb-header-tags="smeny"></span></a>
 
       <button type="button" class="head_task_btn head_task_btn--todo<?= $cbCurrentModule === 'ukoly' ? ' is-active' : '' ?><?= !$cbHeaderModuleAllowed['ukoly'] ? ' is-disabled' : '' ?>" data-cb-module-link="1" data-cb-module="ukoly" data-cb-module-disabled="<?= $cbHeaderModuleAllowed['ukoly'] ? '0' : '1' ?>" data-cb-tooltip-warning="<?= $cbHeaderModuleAllowed['ukoly'] ? '0' : '1' ?>" aria-disabled="<?= $cbHeaderModuleAllowed['ukoly'] ? 'false' : 'true' ?>"<?= !$cbHeaderModuleAllowed['ukoly'] ? ' title="' . h($cbHeaderModuleDeniedText) . '"' : '' ?>>
-        <span class="head_module_name">Úkoly</span>
+        <span class="head_module_name">Co-Tým</span>
         <span class="head_module_tags" data-cb-header-tags="ukoly"></span>
       </button>
       <button type="button" class="head_task_btn head_task_btn--helpdesk<?= !$cbHeaderModuleAllowed['helpdesk'] ? ' is-disabled' : '' ?>" data-cb-module-link="1" data-cb-module="helpdesk" data-cb-module-disabled="<?= $cbHeaderModuleAllowed['helpdesk'] ? '0' : '1' ?>" data-cb-tooltip-warning="<?= $cbHeaderModuleAllowed['helpdesk'] ? '0' : '1' ?>" aria-disabled="<?= $cbHeaderModuleAllowed['helpdesk'] ? 'false' : 'true' ?>"<?= !$cbHeaderModuleAllowed['helpdesk'] ? ' title="' . h($cbHeaderModuleDeniedText) . '"' : '' ?>>

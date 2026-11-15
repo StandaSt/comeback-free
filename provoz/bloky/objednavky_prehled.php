@@ -7,6 +7,7 @@ declare(strict_types=1);
  * Pobočky mají dvousloupcový seznam: jednotlivé volby podle ID a hromadné volby oblastí.
  * Viditelné datumy a částky formátuje cb_format(); do data-* atributů a URL
  * zůstávají původní technické hodnoty.
+ * Poslední sloupec zobrazuje kurýra uloženého u objednávky v Restii.
  */
 
 require_once __DIR__ . '/../db/db_objednavky_prehled.php';
@@ -131,6 +132,7 @@ $lastRow = (int)$data['last_row'];
                         <th><select class="provoz_objednavky_filter filter-input" name="obj_f[platba]" aria-label="Filtrovat platbu"><option value="">Vše</option><?php foreach ($filterOptions['platba'] as $option): ?><option value="<?= h($option) ?>"<?= $option === $filters['platba'] ? ' selected' : '' ?>><?= h($option) ?></option><?php endforeach; ?></select></th>
                         <th><input class="provoz_objednavky_filter filter-input" type="search" name="obj_f[zakaznik]" value="<?= h($filters['zakaznik']) ?>"></th>
                         <th><input class="provoz_objednavky_filter filter-input" type="search" name="obj_f[cena]" value="<?= h($filters['cena']) ?>"></th>
+                        <th><input class="provoz_objednavky_filter filter-input" type="search" name="obj_f[kuryr]" value="<?= h($filters['kuryr']) ?>" aria-label="Filtrovat kurýra"></th>
                     </tr>
                     <tr>
                         <th><?= cb_provoz_objednavky_order_link('cislo', 'Objednávka', $sort, $dir, $activeFilters, $perPage) ?></th>
@@ -141,12 +143,13 @@ $lastRow = (int)$data['last_row'];
                         <th><?= cb_provoz_objednavky_order_link('platba', 'Platba', $sort, $dir, $activeFilters, $perPage) ?></th>
                         <th><?= cb_provoz_objednavky_order_link('zakaznik', 'Zákazník', $sort, $dir, $activeFilters, $perPage) ?></th>
                         <th><?= cb_provoz_objednavky_order_link('cena', 'Cena', $sort, $dir, $activeFilters, $perPage) ?></th>
+                        <th><?= cb_provoz_objednavky_order_link('kuryr', 'Kurýr', $sort, $dir, $activeFilters, $perPage) ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if ($rows === []): ?>
                         <tr>
-                            <td class="provoz_objednavky_empty" colspan="8">Žádné objednávky pro zvolené období.</td>
+                            <td class="provoz_objednavky_empty" colspan="9">Žádné objednávky pro zvolené období.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($rows as $row): ?>
@@ -167,9 +170,10 @@ $lastRow = (int)$data['last_row'];
                                 <td><?= h((string)($row['platba_nazev'] ?? '')) ?></td>
                                 <td><?= h((string)($row['zakaznik_jmeno'] ?? '')) ?></td>
                                 <td class="provoz_objednavky_num"><?= h(cb_format('p', $row['cena_celk'] ?? 0)) ?></td>
+                                <td><?= h(trim((string)($row['kuryr_jmeno'] ?? '')) ?: '—') ?></td>
                             </tr>
                             <tr id="<?= h($objednavkyDetailId) ?>" data-provoz-objednavky-detail hidden>
-                                <td colspan="8" class="zr_storno_detail_cell">
+                                <td colspan="9" class="zr_storno_detail_cell">
                                     <?php if ((array)($row['polozky'] ?? []) === []): ?>
                                         <span class="txt_seda">Položky objednávky nejsou dostupné.</span>
                                     <?php else: ?>

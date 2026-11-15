@@ -1,0 +1,42 @@
+/* Kompaktni okamzite filtry kalendare a modal s vlastni pripominkou a sloupcovymi checkboxy ucastniku. */
+[data-uk-kalendar] [hidden]{display:none!important}
+[data-uk-kalendar] .uk-calendar-nav{gap:6px;margin-bottom:8px;flex-wrap:nowrap}
+[data-uk-kalendar] .uk-calendar-nav form{gap:5px;flex-wrap:nowrap;min-width:0}
+[data-uk-kalendar] .uk-calendar-nav select,[data-uk-kalendar] .uk-calendar-nav input{width:auto;min-height:30px;max-width:100%;padding:4px 6px;font:inherit}
+[data-uk-kalendar] .uk-calendar-nav [name=mesic_cislo]{width:112px;flex:none}
+[data-uk-kalendar] .uk-calendar-nav [name=rok]{width:82px;flex:none}
+[data-uk-kalendar] .uk-calendar-nav [name=osoba]{width:145px;flex:none}
+[data-uk-kalendar] .uk-calendar-nav>a,[data-uk-kalendar] .uk-calendar-nav>span{display:grid;place-items:center;min-width:28px;min-height:30px;text-decoration:none}
+[data-uk-kalendar] .uk-calendar-nav [aria-disabled=true]{opacity:.35}
+@media(max-width:480px){[data-uk-kalendar] .uk-calendar-nav{gap:3px;align-items:flex-start}[data-uk-kalendar] .uk-calendar-nav form{display:grid;grid-template-columns:112px 82px;gap:5px}[data-uk-kalendar] .uk-calendar-nav [name=osoba]{grid-column:1/-1;width:100%}[data-uk-kalendar] .uk-calendar-nav> a,[data-uk-kalendar] .uk-calendar-nav>span{min-height:36px}[data-uk-kalendar] .uk-calendar-nav select,[data-uk-kalendar] .uk-calendar-nav input{min-height:36px}}
+[data-uk-kalendar] .uk-month button{min-height:44px;padding:6px;display:flex;justify-content:space-between;align-items:flex-start;border-radius:5px;text-align:left}
+[data-uk-kalendar] .uk-month button[aria-pressed="true"]{outline:2px solid var(--cb-accent,#9251db);outline-offset:-2px;background:#9251db22}
+[data-uk-kalendar] .uk-month button.is-today{font-weight:700;border-color:var(--cb-accent,#9251db)}
+.uk-calendar-day-head,.uk-calendar-event-head{display:flex;gap:10px;justify-content:space-between;align-items:center}
+.uk-calendar-day-head h2,.uk-calendar-event-head h3{margin:0;overflow-wrap:anywhere}
+.uk-calendar-day-head{margin:14px 0 7px}.uk-calendar-time{margin:5px 0;opacity:.8}
+.uk-calendar-event .uk-form{max-width:550px}.uk-calendar-event details{margin:4px 0}
+.uk-event-dialog{width:min(620px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--cb-border,#888);border-radius:8px;background:var(--cb-bg-panel,#edf1f4);color:var(--cb-text,#172633);overflow:auto}
+.uk-event-dialog::backdrop{background:#10203170}
+.uk-event-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;position:sticky;top:0;z-index:2;background:var(--cb-bg-panel,#edf1f4);border-bottom:1px solid #8885}
+.uk-event-dialog-head h2{font-size:var(--cb-font-16,16px);margin:0}
+.uk-event-dialog-head button{font:inherit;font-size:22px;min-width:36px;min-height:36px;border:0;background:transparent;color:inherit;cursor:pointer}
+.uk-event-dialog .uk-form{margin:0;padding:12px 14px;gap:9px;max-width:none}
+.uk-event-dialog .uk-fields{gap:10px}.uk-event-dialog label{font-size:var(--cb-font-14,14px)}
+.uk-event-dialog .uk-weekdays{display:flex;gap:10px;flex-wrap:wrap}
+.uk-event-dialog .uk-event-dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;position:sticky;bottom:-12px;padding:10px 0 3px;background:var(--cb-bg-panel,#edf1f4);border-top:1px solid #8885}
+.uk-event-dialog [data-uk-event-cancel]{margin-right:auto}
+.uk-event-dialog select[multiple]{min-height:90px;max-height:150px}
+.uk-event-dialog select,.uk-event-dialog input:not([type=checkbox]):not([type=hidden]){min-width:0;width:100%}
+.uk-event-dialog button:disabled{opacity:.6;cursor:wait}
+.uk-event-dialog .uk-participant-picker{margin:0;padding:7px 9px;min-width:0}
+.uk-event-dialog .uk-participant-filters{display:flex;flex-wrap:wrap;gap:5px 12px}
+.uk-event-dialog .uk-participant-filters .uk-check{margin:0;white-space:nowrap}
+.uk-event-dialog .uk-participant-count{font-size:var(--cb-font-12,12px);opacity:.75;min-height:18px;margin:5px 0}
+.uk-event-dialog .uk-participant-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 8px;max-height:190px;overflow:auto;overscroll-behavior:contain;align-content:start}
+.uk-event-dialog .uk-participant-grid .uk-participant-person{margin:0;padding:5px 2px;gap:5px!important;min-width:0;align-items:flex-start}
+.uk-event-dialog .uk-participant-person input{flex:none;margin-top:2px}
+.uk-event-dialog .uk-participant-person span{overflow-wrap:anywhere;line-height:1.25}
+@media(max-width:600px){.uk-event-dialog .uk-participant-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:180px}}
+@media(max-width:360px){.uk-event-dialog .uk-participant-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.uk-event-dialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}.uk-event-dialog .uk-form{padding:10px}.uk-event-dialog .uk-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.uk-event-dialog input[type=date],.uk-event-dialog input[type=time]{min-width:0;width:100%}.uk-calendar-day-head h2{font-size:var(--cb-font-16,16px)}.uk-event-dialog .uk-event-dialog-actions{bottom:-10px}.uk-event-dialog [data-uk-event-cancel]{width:100%}}

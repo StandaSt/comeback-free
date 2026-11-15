@@ -1,4 +1,4 @@
-// Obnovuje bloky a online data; automatickou kontrolu reportů omezuje na 23:00–03:45, místní období zachovává pobočky.
+// Obnovuje jednotlivé bloky a online data; místní období i výběr poboček Top reportu zůstávají v jejich vlastním bloku.
 (function () {
   'use strict';
 
@@ -27,6 +27,8 @@
     if (blockName === '') {
       return Promise.resolve();
     }
+    // Filtr poboček neposíláme souběžně, aby starší odpověď nepřepsala novější výběr.
+    if (blockName === 'top_report' && block.classList.contains('is-loading')) return Promise.resolve();
 
     block.classList.add('is-loading');
 
@@ -35,6 +37,14 @@
     body.set('page', currentPage(block));
     body.set('block', blockName);
     body.set('source', String(changeSource || ''));
+    // Každá obnova Top reportu nese jeho současný filtr, včetně obnovy po změně období.
+    if (blockName === 'top_report') {
+      var topForm = block.querySelector('[data-top-branches]');
+      if (topForm) new FormData(topForm).forEach(function (value, key) { body.append(key, String(value)); });
+      var topPanel = topForm && topForm.querySelector('details');
+      if (topPanel && topPanel.open) body.set('top_panel_open', '1');
+      if (topForm) topForm.querySelectorAll('input,select').forEach(function (field) { field.disabled = true; });
+    }
     // Změna období zachová vyplněné místní filtry a řazení Objednávek.
     if (blockName === 'objednavky_prehled') {
       var form = block.querySelector('#provoz_objednavky_form');
@@ -75,6 +85,11 @@
       })
       .catch(function (err) {
         block.classList.remove('is-loading');
+        if (blockName === 'top_report') {
+          var topForm = block.querySelector('[data-top-branches]');
+          if (topForm) topForm.querySelectorAll('input,select').forEach(function (field) { field.disabled = false; });
+          window.alert('Výběr poboček se nepodařilo načíst. Zkus to znovu.');
+        }
         if (changeSource === 'obdobi_stranky') {
           window.alert('Období je uložené, ale data se nepodařilo obnovit. Obnovte stránku.');
         }

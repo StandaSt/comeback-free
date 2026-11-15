@@ -1,10 +1,12 @@
 /* Osobní připomínky jsou oddělené od přečtení a viditelné jen vlastníkovi. */
-/* Zobrazeni zprav, precteni a aktivnich vlaken; take indikace nedavne aktivity kolegu v navigaci. */
+/* Zobrazení zpráv, přečtení a vláken; levá stavová značka v seznamu vyhrazuje stejné místo i neaktivním kolegům. */
 
 /* Zvyraznujeme jen zaporny stav a vlakna, ktera uz obsahuji odpovedi. */
 .message-read-status .message-unread{color:#b42318;font-weight:700;}
 .message-tools button.has-replies{color:var(--ink);font-weight:700;text-decoration:underline;text-underline-offset:2px;}
-.conversation .co_link_online{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#18794e;margin-left:auto;}
+.conversation .co_link_online{width:16px;height:16px;flex:0 0 16px;display:grid;place-items:center;}
+.conversation .co_link_online::before{content:'';width:8px;height:8px;border-radius:50%;background:transparent;}
+.conversation .co_link_online.is-online::before{background:#00e85b;box-shadow:0 0 3px #00e85b80;}
 
 .search-row {
   padding:10px 24px;

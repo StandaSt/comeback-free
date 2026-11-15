@@ -1,7 +1,11 @@
 /*
  * Ucel souboru: Definuje vzhled vlastniho obsahu modulu Ukoly.
  * Velikosti pisma vychazeji z pevne typograficke skaly aplikace.
+ * Co-Tým má samostatné selektory; jeho CSS načítá společná hlavička přímo s vlastní verzí kvůli cache.
  */
+@import url('./uk_pracovni.css');
+@import url('./uk_sprava.css');
+@import url('./uk_kalendar.css');
 
 .ukoly_content{
     align-content:start;
