@@ -1,4 +1,5 @@
 <?php
+// Web Push zařazený s tiketem se spouští až po potvrzení transakce.
 // helpdesk/hl_ajax/hl_zprava_pridat.php * Verze: V1 * Aktualizace: 24.06.2026
 declare(strict_types=1);
 /* Účel: Ukládá reakci a případnou změnu stavu tiketu; obě činnosti potvrzuje společným transakčním zápisem. */
@@ -174,6 +175,7 @@ try {
     }
 
     $conn->commit();
+    cb_notifikace_po_commitu($conn);
 
     echo json_encode([
         'ok' => true,

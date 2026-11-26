@@ -1,7 +1,7 @@
 <?php
 /* Ucel: Samostatny doplnovaci HR import osobnich udaju, smluvnich podminek a historie.
  * Stejny planovac pro nahled i zapis chrani pozdejsi rucni zmeny, validuje hodnoty podle DB a zachovava neplatne zaznamy.
- * Nacteni nic nespousti; puvodni import dokumentu zustava samostatny.
+ * Zapis pripadneho presunu priloh je chraneny pred soubehem s jejich odstranenim.
  * Starsi texty pohlavi z manifestu prevadi na ID aktualniho HR ciselniku.
  * Pracovni sloty importuje jako rovnocenna prirazeni bez hlavni priority.
  */
@@ -548,6 +548,10 @@ function hru_entities(HrUdajePlanner $p, mysqli $db): void
 /** Simulace ma stejny postup jako zapis; zapis vyzaduje transakci a zamek proti soubehu. */
 function hru_run(mysqli $db, int $user, bool $write=false, ?callable $progress=null, ?string $expectedFingerprint=null, ?string $expectedPlanHash=null): array
 {
+    if ($write) {
+        require_once __DIR__.'/../../hr/hr_lib/hr_dokumenty_zamek.php';
+        $documentLock = hr_dokumenty_zamek();
+    }
     $plan=hru_manifest();
     if ($write && (!$expectedPlanHash || !hash_equals($expectedPlanHash,$plan['hash']))) throw new HrUdajeImportException('Importní plán se od náhledu změnil. Zopakujte kontrolu.');
     hru_schema($db); hru_sources($db,$plan,$progress);

@@ -1,4 +1,5 @@
 <?php
+// Web Push zařazený s tiketem se spouští až po potvrzení transakce.
 // helpdesk/hl_ajax/hl_stav_zmenit.php * Verze: V1 * Aktualizace: 20.06.2026
 declare(strict_types=1);
 /* Účel: Mění stav autorizovaného tiketu a společnou historií zachovává původní i novou číselníkovou hodnotu. */
@@ -99,6 +100,7 @@ try {
     }
 
     $conn->commit();
+    cb_notifikace_po_commitu($conn);
     echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     if (isset($conn)) { try { $conn->rollback(); } catch (Throwable $rollbackError) { error_log('Helpdesk: rollback stavu selhal.'); } }

@@ -1,5 +1,6 @@
 <?php
 // Zobrazi chybejici denni reporty a jediny skutecny duvod doruceni podle ulozenych roli prijemce.
+// Samostatný mobilní detail automaticky obnoví existující společný odběr oznámení IS.
 declare(strict_types=1);
 
 if (!function_exists('cb_nezadane_reporty_h')) {
@@ -153,6 +154,7 @@ foreach ([
     <?php } ?>
   </div>
 
+<?php require __DIR__.'/../../common/includes/push_obnova_skript.php'; ?>
 <script>
 (function(){
   var btnClose = document.getElementById('btnClose');

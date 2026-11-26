@@ -2,6 +2,7 @@
  * Ucel souboru: Globalni responzivni chovani prihlasene kostry IS.
  * Ridi zasouvaci menu a mobilni vyber puvodnich modulu v obou orientacich telefonu.
  * Do 600 px maji vsechny moduly stejnou hlavicku; sirsi mobilni Smeny zachovavaji uspornou listu.
+ * Modul může požádat o zavření menu po výběru ovládaném vlastním skriptem.
  */
 (function () {
   'use strict';
@@ -128,6 +129,8 @@
       setMenuOpen(false);
     }
   });
+
+  document.addEventListener('cb:menu-close', function () { setMenuOpen(false); });
 
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {

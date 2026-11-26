@@ -27,13 +27,14 @@ require_once __DIR__ . '/../../common/lib/obdobi_stranky.php';
         $conn = db();
         // Souhrn smí zahrnout jen povolené pobočky, i když uživatel nemá žádnou.
         $idUser = (int)($_SESSION['cb_user']['id_user'] ?? 0);
-        $allowedBranches = array_column(cb_db_user_pobocky($conn, $idUser), null, 'id_pob');
+        $allowedBranches = array_column(cb_db_user_pobocky($conn, $idUser, true), null, 'id_pob');
         $allowedBranchIds = array_map('intval', array_keys($allowedBranches));
         // Přebraná práva používají MAIN zdrojové osoby; nabídka nikdy nerozšiřuje povolený rozsah.
         $profile = cb_prebrani_prav_profil($idUser);
         $mainIds = $profile !== null ? array_map('intval', array_column($profile['main_pobocky'] ?? [], 'id_pob'))
             : cb_hr_main_ids($conn, $idUser);
-        $mainBranches = array_intersect_key($allowedBranches, array_flip($mainIds));
+        // Držitel 223 musí mít ve filtru všechny firemní pobočky i při jediné MAIN.
+        $mainBranches = cb_pobocky_223_firma($conn, $idUser) > 0 ? [] : array_intersect_key($allowedBranches, array_flip($mainIds));
         $branchMode = count($mainBranches) === 1 ? 'single' : 'multiple';
         $choices = $mainBranches !== [] ? $mainBranches : $allowedBranches;
         // Filtr žije jen v session a zvlášť pro zdroj práv. Změna období ani obnova ostatních bloků jej nemaže.

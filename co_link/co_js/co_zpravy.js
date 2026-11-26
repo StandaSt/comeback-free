@@ -1,4 +1,4 @@
-/* Co-Link: historie a akce zpráv včetně chráněných obrázků vložených přímo do textu. */
+/* Co-Link: historie, akce zpráv, označení přeposlaných kopií a chráněné obrázky vložené do textu. */
 (window.CoLinkParts ||= Object.create(null)).zpravy=function(ctx){
   'use strict';
   const {boot,$,state,embedded}=ctx;
@@ -48,6 +48,7 @@
       // Prvni cizi precteni je videt primo u vlastni zpravy; podrobny seznam zustava dostupny pod ni.
       if(mine&&!m.smazano){const status=node('span','Přečteno: ','message-read-status');status.append(node('span',m.prvni_precteni?date(m.prvni_precteni):'NE',m.prvni_precteni?'':'message-unread'));meta.append(status);}
       if(marked)meta.append(node('span','⚑ K vyřízení','task-label'));
+      if(m.preposlano_od&&!m.smazano)body.append(node('div','Přeposláno od '+m.preposlano_od,'co-forward-label'));
       const text=node('div',undefined,'message-text'+(m.smazano?' deleted':''));if(m.smazano)text.textContent='Zpráva byla smazána.';else textContent(text,m.text,m.prilohy);body.append(text);
       // Priloha vede pres chraneny vstup; klient nikdy nedostava primou cestu do uloziste.
       const attachments=node('div',undefined,'attachments');for(const f of m.prilohy.filter(f=>!CoText.imageIds(m.text).includes(Number(f.id)))){const a=node('a','↗ '+f.nazev,'attachment');a.href='co_ajax/co_priloha.php?id='+f.id;a.append(node('small',bytes(f.velikost)));attachments.append(a);}body.append(attachments);
@@ -59,10 +60,19 @@
         if(!archived&&!mine)tools.append(button('Reagovat',()=>reactionPanel(m)));
         // Pocet odpovedi pochazi ze serveru; prazdne vlakno zustava bez zvyrazneni.
         if(!m.rodic)tools.append(button(Number(m.odpovedi)?'Vlákno · '+m.odpovedi:'Vlákno',()=>openThread(Number(m.id)),Number(m.odpovedi)>0?'has-replies':''));
+        // Souřadnice kliknutí i tlačítko pro použití klávesnice předáváme přímo výběru.
+        const forward=node('button','Přeposlat');
+        forward.type='button';
+        forward.addEventListener('click',event=>ctx.forwardMessage(m,event).catch(ctx.fail));
+        tools.append(forward);
         if(state.ukoly)tools.append(button('Zadat úkol',()=>ctx.vytvoritUkol(m)));
         if(state.vyrizeni?.pripraveno)tools.append(button(marked?'Vyřízeno ✓':'Vyřídit později',()=>ctx.toggleReminder(m,!marked),'task-toggle'));
         tools.append(button(Number(m.precteno_pocet)?'Přečetli '+m.precteno_pocet:'Přečtení',()=>readers(m)));
-        if(m.lze_menit&&!archived){tools.append(button('Upravit',()=>editMessage(m)),button('Smazat',()=>deleteMessage(m)));}
+        if(m.lze_menit&&!archived){
+          // Kopie se zachovaným původním autorem se dá smazat podle běžných pravidel.
+          if(!m.preposlano_od)tools.append(button('Upravit',()=>editMessage(m)));
+          tools.append(button('Smazat',()=>deleteMessage(m)));
+        }
         body.append(tools);
       }
       article.append(body);box.append(article);

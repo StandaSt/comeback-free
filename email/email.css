@@ -1,4 +1,5 @@
-/* E-mail: kompaktni klient s viditelnym vyrizenim a preposlanim, nastaveni a mobilni sprava schranek. */
+/* E-mail: kompaktní klient a správa schránek; přehled přístupů dává prostor úplným důvodům bez zbytečně vysokých řádků. */
+/* Schránka a složka jsou viditelné v úzkém zobrazení; nabídka přílohy se vejde vedle jejího názvu. */
 /* Prilohy editoru tvori nizky radek jako v prijate poste; jen nedostatek sirky zalomi dalsi polozku. */
 .em-compose-files{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;}
 .em-compose-file{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0;font-size:11px;line-height:20px;}
@@ -67,17 +68,19 @@
 .em-attachment-count{grid-column:2;display:inline-flex;align-items:center;justify-self:end;gap:2px;margin-top:5px;color:#c52d36;line-height:17px;}
 .em-attachment-count svg{width:14px;height:14px;}
 .em-attachment-count small{font-size:10px;font-weight:700;}
-.em-mailbox-label{grid-column:1/-1;display:block;font-size:11px;color:#1483a4;margin-top:4px;}
 .em-work-label{grid-column:1/-1;font-size:11px;color:#736320;margin-left:4px;}
 /* Vyrazne SVG znacky v predmetu sdileji radek; vyznam zustava v tooltipu a pristupnem popisku. */
 .em-done{display:inline-flex;align-items:center;gap:3px;color:#078329;font-weight:700;}
 .em-done svg{width:14px;height:14px;flex-shrink:0;}
-.em-subject .em-done,.em-forwarded,.em-answered{display:inline-flex;align-items:center;justify-content:center;vertical-align:-4px;margin-right:3px;width:19px;height:18px;}
+.em-subject .em-done,.em-forwarded,.em-answered,.em-flagged{display:inline-flex;align-items:center;justify-content:center;vertical-align:-4px;margin-right:3px;width:19px;height:18px;}
 .em-subject .em-done svg{width:18px;height:18px;}
-.em-forwarded{color:#e00000;}
+/* Světlejší zelená šipka zůstává čitelná i ve vybraném řádku. */
+.em-forwarded{color:#279e48;}
 .em-forwarded svg{width:19px;height:18px;fill:currentColor;}
 .em-answered{color:#0064ed;}
 .em-answered svg{width:20px;height:20px;}
+.em-flagged{color:#c41d30;}
+.em-flagged svg{width:18px;height:18px;}
 .em-pages{display:flex;align-items:center;justify-content:space-between;min-height:36px;background:#fafafa;border-top:1px solid #ddd;flex-shrink:0;font-size:12px;}
 .em-pages{gap:3px;flex-wrap:wrap;padding:0 3px;}
 .em-pages>span{flex:1;text-align:center;white-space:nowrap;}
@@ -118,6 +121,8 @@
 .em-attachment-name{min-width:0;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .em-attachments button small{flex-shrink:0;font-size:10px;color:#687278;white-space:nowrap;}
 .em-client .em-attachments button:hover .em-attachment-name{text-decoration:underline;}
+.em-attachment-choice{position:fixed;inset:auto;margin:0;padding:3px;max-width:calc(100vw - 16px);border:1px solid #8aaeba;border-radius:5px;background:#fff;color:#244a58;box-shadow:0 4px 14px #14232c33;}
+.em-client .em-attachment-choice button{display:block;width:100%;min-height:36px;padding:6px 10px;text-align:left;white-space:nowrap;border-radius:3px;}
 .em-navigation{list-style:none;padding:0;display:flex;flex-direction:column;gap:2px;color:var(--cb-text-main,#30383c);font:13px Arial,sans-serif;}
 .em-navigation>button{padding:5px 8px;line-height:17px;}
 .em-navigation>button:not(.em-new){text-align:left;padding:2px 7px;line-height:17px;}
@@ -131,6 +136,8 @@
 /* Priblizne 26 px na slozku setri vysku menu pri zachovani stejne velikosti pisma. */
 .em-folders button{display:flex;align-items:center;justify-content:space-between;text-align:left;border-bottom:1px solid #e1e5e7;min-height:26px;padding:4px 7px;line-height:17px;gap:4px;}
 .em-folders button.is-active{background:#e7f6fc;color:#234756;}
+.em-folders button.is-drop-target{background:#c7ecf8;outline:2px solid #087b96;outline-offset:-2px;}
+.em-message-row button[draggable="true"]{cursor:grab;}
 .em-folders button span{min-width:0;overflow-wrap:anywhere;}
 .em-folders button b{font-size:11px;}
 .em-folder-actions{display:flex;flex-wrap:wrap;justify-content:space-between;}
@@ -164,18 +171,19 @@
 /* Dve volby zustavaji v jednom radku; prehled nezasahuje do neulozeneho vyberu roli a uzivatelu. */
 .em-admin-access-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;}
 .em-client .em-admin-access-actions button{border:1px solid #bdcbd3;border-radius:3px;padding:5px 9px;}
-.em-access-report{width:min(720px,calc(100vw - 16px));padding:14px;}
+.em-access-report{width:min(1080px,calc(100vw - 16px));padding:14px;}
 .em-access-report h2{font-size:18px;margin-bottom:8px;}
 .em-access-account{font-weight:bold;overflow-wrap:anywhere;}
 .em-access-report p{margin:6px 0;}
 .em-access-table{max-height:calc(100dvh - var(--em-dialog-top) - 230px);overflow:auto;}
-.em-access-table table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed;}
+.em-access-table table{width:100%;min-width:700px;border-collapse:collapse;font-size:13px;table-layout:fixed;}
 .em-access-table th,.em-access-table td{padding:6px 8px;border-bottom:1px solid #d5dde1;text-align:left;vertical-align:top;overflow-wrap:anywhere;}
 .em-access-table th{position:sticky;top:0;background:#eaf3f7;}
-.em-access-table th:first-child{width:34%;}
+/* Nejvíce šířky patří důvodům; jméno ani sloupec akce je nemají vytlačit do mnoha řádků. */
+.em-access-table th:first-child{width:20%;}.em-access-table th:nth-child(2){width:55%;}.em-access-table th:nth-child(3){width:15%;}.em-access-table th:nth-child(4){width:10%;}
 .em-access-table ul{margin:0;padding-left:16px;}
 .em-access-report .em-dialog-actions button{min-height:44px;}
-@media(max-width:480px){.em-access-table th,.em-access-table td{padding:5px 4px;font-size:12px;}.em-access-table th:first-child{width:35%;}.em-client .em-admin-access-actions button{min-height:44px;}}
+@media(max-width:480px){.em-access-table th,.em-access-table td{padding:5px 4px;font-size:12px;}.em-client .em-admin-access-actions button{min-height:44px;}}
 .em-admin-password{border-top:1px solid #d8e0e5;margin:10px 0;padding-top:8px;}
 /* Heslo a akce jsou vedle sebe; uzky mobil presune akci pod pole bez vodorovneho posuvu. */
 .em-admin-password h3{font-size:13px;margin:0 0 6px;overflow-wrap:anywhere;}
@@ -318,12 +326,17 @@
 .blok_hlavicka .head_module_link--email{grid-area:email;position:relative;width:44px;height:44px;min-height:44px;padding:0;align-self:center;justify-self:center;border:0;border-radius:10px;background:#248ca4;color:#fff;font:27px Arial,sans-serif;}
 .blok_hlavicka .head_module_link--email.is-active{box-shadow:0 0 0 2px #87c8d8;}
 .cb-context--email{--cb-module-accent:#168fae;--cb-module-soft:#e7f6fc;}
+.em-mail-context{display:none;}
 @media(max-width:899px){
  .blok_hlavicka.cb-has-email{--em-brand:44px;--em-update:100px;grid-template-areas:"logo menu_toggle provoz hr smeny todo helpdesk email" "logo menu_toggle provoz hr smeny todo helpdesk email";}
  .blok_hlavicka.cb-has-email.cb-has-colink{grid-template-areas:"logo menu_toggle provoz hr smeny todo helpdesk email colink" "logo menu_toggle provoz hr smeny todo helpdesk email colink";}
  .blok_hlavicka.cb-has-email.cb-maintenance-active{grid-template-areas:"logo menu_toggle provoz hr smeny todo helpdesk email update" "logo menu_toggle provoz hr smeny todo helpdesk email update";}
  .blok_hlavicka.cb-has-email.cb-has-colink.cb-maintenance-active{grid-template-areas:"logo menu_toggle provoz hr smeny todo helpdesk email colink update" "logo menu_toggle provoz hr smeny todo helpdesk email colink update";}
  .em-client{grid-template-columns:minmax(240px,36%) minmax(0,1fr);}
+ .em-client:has(.em-mail-context:not([hidden])){grid-template-rows:auto minmax(0,1fr);}
+ .em-client.em-has-error:has(.em-mail-context:not([hidden])){grid-template-rows:auto auto minmax(0,1fr);}
+ .em-mail-context{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-width:0;padding:6px 10px;border-bottom:1px solid #d8dcdf;background:#eef7fb;color:#244a58;font-size:13px;overflow-wrap:anywhere;}
+ .em-mail-context span{font-size:12px;}
 }
 @media(max-width:767px){.blok_hlavicka.cb-has-email{--em-logo:55px;--em-update:70px;}.em-client{grid-template-columns:1fr;}.em-client.em-has-message .em-list-panel{display:none;}.em-client:not(.em-has-message) .em-reader-panel{display:none;}.em-compose .em-address-pair{grid-template-columns:1fr;gap:0;}}
 

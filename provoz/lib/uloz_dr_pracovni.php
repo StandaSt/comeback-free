@@ -1,6 +1,6 @@
 <?php
 
-// Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
+// Rozsah míst výkonu práce doplňuje právo 223 pro všechny pobočky vlastní firmy.
 // Prubezne uklada rozpracovany report aktualniho i starsiho neodevzdaneho dne vcetne prestavky a prepocitava formular.
 declare(strict_types=1);
 // Pracovní verze nemůže vzniknout před první objednávkou ani pro neotevřenou pobočku.
@@ -76,6 +76,10 @@ if ($allowedResult instanceof mysqli_result) {
     $allowedResult->free();
 }
 $stmtAllowed->close();
+// Stejný firemní rozsah 223 musí platit i při přímém zápisu z formuláře.
+if (cb_pobocky_223_firma($conn, $currentUserId) > 0) {
+    $isAllowed = cb_pobocky_223_ma_pobocku($conn, $currentUserId, $idPob);
+}
 if (!$isAllowed) {
     $sendJson(403, ['ok' => false, 'err' => 'Pobocka neni povolena']);
 }

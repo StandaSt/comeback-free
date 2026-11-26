@@ -5,7 +5,7 @@ require_once __DIR__.'/../../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('co_link');
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Co-Link: ověřené HTTP akce včetně vlastní evidence oprávnění push; registraci telefonu IS nikdy nemění. */
+/* Co-Link: ověřené HTTP akce včetně přeposlání zprávy, obnovy vlastního odběru a diagnostiky. */
 require_once __DIR__ . '/../co_lib/co_data.php';
 require_once __DIR__ . '/../co_lib/co_vyrizeni.php';
 require_once __DIR__ . '/../co_lib/co_ukoly.php';
@@ -63,6 +63,12 @@ try {
     }
     $identity=co_identita();
     if(!$identity) co_chyba('Připojení vypršelo nebo bylo odvoláno. Připojte zařízení znovu přes IS.',401);
+    // Stejně jako identita: čtecí bootstrap vlastního workeru; všechny zápisy nadále ověřují původ i CSRF.
+    if($action==='push_boot'&&$method==='GET') {
+        echo json_encode(['ok'=>true,'registered'=>true,'csrf'=>$identity['csrf'],
+            'vapid'=>defined('CB_VAPID_PUBLIC')?(string)CB_VAPID_PUBLIC:''],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        exit;
+    }
     // Stejne udaje jako v HTML bootu. GET pouze overi existujici cookie; ostatni akce dale vyzaduji CSRF.
     if($action==='identita'&&$method==='GET') {
         echo json_encode(['ok'=>true,'identita'=>['id'=>(int)$identity['id_user'],'jmeno'=>$identity['jmeno'],'csrf'=>$identity['csrf']]],JSON_UNESCAPED_UNICODE);
@@ -103,6 +109,9 @@ try {
         case 'clenove':
             $out=co_konverzace_clenove($user,(int)($_GET['konverzace']??0)); break;
         case 'odeslat': $out=co_odeslat($user,$d); break;
+        case 'preposlat':
+            require_once __DIR__.'/../co_lib/co_preposlani.php';
+            $out=co_preposlat($user,$d); break;
         case 'upravit': case 'smazat': $out=co_men_zpravu($user,array_replace($d,['akce'=>$action])); break;
         case 'precteno':
             // Otevření potvrzuje celou konverzaci; starší klientský seznam zpráv už rozsah neomezuje.
@@ -133,6 +142,12 @@ try {
             co_zarizeni_odhlasit($identity['zarizeni'],$user); break;
         case 'push':
             co_zarizeni_push_ulozit($identity['zarizeni'],$d,$user); break;
+        case 'push_obnova':
+            require_once __DIR__.'/../../common/lib/push_obnova_dohled.php';
+            $device=(int)$identity['zarizeni'];
+            // Obnovu a hlášení vážeme na tutéž identitu, kterou už ověřil token Co-Linku.
+            $out=cb_push_obnova_merit(db(),'co_link',$user,1,$device,$d,
+                static fn()=>co_zarizeni_push_obnovit($device,$d,$user)); break;
         case 'push_opravneni':
             cb_zarizeni_opravneni(db(),'co_link',$user,1,(int)$identity['zarizeni'],(string)($d['permission']??'unknown')); break;
         case 'nastaveni':
@@ -147,8 +162,8 @@ try {
     }
     if($method==='POST') co_zarizeni_aktivitu_obnovit($identity['zarizeni']);
     $response=json_encode(['ok'=>true]+$out,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
-    // co_odeslat uz dokoncilo transakci; push se nesmi spustit pro neulozenou zpravu.
-    if($action==='odeslat') $pushMessage=(int)$out['id'];
+    // Síťové doručení smí začít až po uzavření transakce běžné nebo přeposlané zprávy.
+    if(in_array($action,['odeslat','preposlat'],true)) $pushMessage=(int)$out['id'];
     cb_diag_response(strlen($response));
     echo $response;
 } catch(DomainException $e) {

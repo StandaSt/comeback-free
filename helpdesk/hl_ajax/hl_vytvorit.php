@@ -1,4 +1,5 @@
 <?php
+// Web Push zařazený s tiketem se spouští až po potvrzení transakce.
 // Založí tiket ve zvolené oblasti v jedné transakci a při technickém selhání připraví konkrétní adminskou notifikaci.
 declare(strict_types=1);
 /* Účel: Zakládá tiket s první zprávou a přílohami; jejich činnost zapisuje společnou funkcí ve stejné transakci. */
@@ -156,6 +157,7 @@ try {
     cb_helpdesk_notifikace_adminum($conn, $idHelpdesk, $idZprava, $idUser, 'novy_pozadavek', 'Nový HelpDesk požadavek #' . (string)$idHelpdesk . ': ' . $predmet);
 
     $conn->commit();
+    cb_notifikace_po_commitu($conn);
 
     header('Location: ' . $redirectBase . '&hd=mine&created=' . (string)$idHelpdesk);
 } catch (Throwable $e) {

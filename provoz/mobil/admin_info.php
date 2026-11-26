@@ -1,5 +1,6 @@
 <?php
 // Verejny tokenizovany modal zobrazuje detail administratorske nebo systemove push zpravy bez prihlaseni do IS.
+// Registrovanému prohlížeči současně automaticky obnoví společný odběr všech oznámení IS.
 declare(strict_types=1);
 // Jmeno odesilatele zobrazi vcetne titulu jediny zdroj osobnich udaju.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
@@ -227,6 +228,7 @@ if (is_array($row) && (int)($row['id_odeslal'] ?? 0) > 0) {
     </div>
   </div>
 
+<?php require __DIR__.'/../../common/includes/push_obnova_skript.php'; ?>
 <script>
 (function(){
   var btnClose = document.getElementById('btnClose');

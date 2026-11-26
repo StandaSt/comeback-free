@@ -1,5 +1,5 @@
 <?php
-/* E-mail: konfigurace, šifrování, přístup ke schránkám včetně MAIN a tréninku; audit potvrzených operací také v nové evidenci činnosti. */
+/* E-mail: konfigurace, sifrovani a pristup podle prav a MAIN; odmitnute ID schranky zachovava pro evidenci zmen pristupu. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/lib/hr_pracoviste_main.php';
 require_once __DIR__.'/../common/lib/pobockove_pc.php';
@@ -80,8 +80,10 @@ function em_osoba(mysqli $db, ?int $userId=null): array
     $stmt->bind_param('i',$id); $stmt->execute(); $p=$stmt->get_result()->fetch_assoc();
     if (!$p) throw new EmailChyba('Chybí aktivní osoba v HR.');
     $function=cb_hr_funkce_osoby($db,(int)$p['id_person']);
-    $stmt=$db->prepare('SELECT COUNT(*) n FROM hr_slot s WHERE id_person=? AND '.cb_hr_ucinne_sql('s'));
-    $stmt->bind_param('i',$p['id_person']); $stmt->execute(); $slots=(int)$stmt->get_result()->fetch_assoc()['n'];
+    $stmt=$db->prepare('SELECT COUNT(*) n, COALESCE(SUM(s.id_slot=1),0) pizzari FROM hr_slot s WHERE id_person=? AND '.cb_hr_ucinne_sql('s'));
+    $stmt->bind_param('i',$p['id_person']); $stmt->execute(); $slotRow=$stmt->get_result()->fetch_assoc();$slots=(int)$slotRow['n'];
+    // Slot 1 označuje pizzaře; pro poštu přes MAIN rozhoduje dnešní platnost slotu, nikoli vedoucí role.
+    $p['branch_mail_pizzar']=(int)$slotRow['pizzari']>0;
     $p['manager']=($function['zarazeni']??'')==='manazerske' && $slots===0;
     $p['branch_user']=$slots>0 && ($function['zarazeni']??'')!=='manazerske';
     // Role se overuje primo pro osobu v HR, nikoli podle nazvu funkce nebo neaktualniho stavu prohlizece.
@@ -89,9 +91,9 @@ function em_osoba(mysqli $db, ?int $userId=null): array
     $stmt->bind_param('i',$p['id_person']); $stmt->execute();
     $p['branch_mail_roles']=array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC),'role','id_role');
     $p['branch_mail_role']=(bool)$p['branch_mail_roles'];
-    // Trenink cteme z dnes platne funkce, vcetne role ktera jeste nemusi byt v pristupovem profilu.
+    // Dnešní funkce doplní vedoucí roli nezávisle na tréninku; jeho příznak zůstává pouze pro popis osoby.
     $p['training']=!empty($function['v_treninku']);$p['function_role']=(int)($function['id_role']??0);
-    if($p['training'] && in_array($p['function_role'],[5,7],true)){
+    if(in_array($p['function_role'],[5,7],true)){
         $stmt=$db->prepare('SELECT id_role,role FROM cis_role WHERE id_role=? AND aktivni=1');
         $stmt->bind_param('i',$p['function_role']);$stmt->execute();
         foreach($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $role)$p['branch_mail_roles'][(int)$role['id_role']]=$role['role'];
@@ -145,25 +147,25 @@ function em_vidi_ucet(array $p, array $a, array $branches, bool $shared, ?array 
     return em_pristup_cesty($p,$a,$branches,$shared,$access)!==[];
 }
 
-/** Cteni posty i spravni prehled sdileji jedine rozhodnuti; soubezne platne duvody se neztrati za OR. */
+/** Čtení i správní přehled sdílejí stejné důvody přístupu; trénink dostupnost schránky neomezuje. */
 function em_pristup_cesty(array $p, array $a, array $branches, bool $shared, ?array $access=null): array
 {
     if ((int)$a['id_firma']!==(int)$p['id_firma']) return [];
     if ($a['typ']==='osobni') return $p['manager'] && (int)$a['id_user']===(int)$p['id_user']?['personal']:[];
     if(!in_array($a['typ'],['pobocka','info'],true))return [];
-    $main=$p['branch_user'] && !empty($p['branch_mail_role']) && $a['typ']==='pobocka' && (int)$a['id_pob']>0 && in_array((int)$a['id_pob'],$branches,true);
+    $main=$p['branch_user'] && !empty($p['branch_mail_pizzar']) && $a['typ']==='pobocka' && (int)$a['id_pob']>0 && in_array((int)$a['id_pob'],$branches,true);
     // Po ulozeni vlastniho seznamu uz pravo 801 ani sprava 802 nesmi tento seznam obejit.
     $out=[];
-    if($access!==null){if(!empty($access['granted']))$out[]='assigned';if(!empty($access['main']) && $main && (empty($p['training']) || !empty($access['training'])))$out[]='main';}
-    else{if($shared)$out[]='shared';if($main && empty($p['training']))$out[]='main';}
+    if($access!==null){if(!empty($access['granted']))$out[]='assigned';if(!empty($access['main']) && $main)$out[]='main';}
+    else{if($shared)$out[]='shared';if($main)$out[]='main';}
     return $out;
 }
 
-/** ID z prohlížeče samo o sobě přístup nikdy neuděluje. */
+/** ID z prohlizece pristup neudeli; pri odmitnuti zustava dohledatelne bez nacteni cizich metadat. */
 function em_ucet(mysqli $db, int $id): array
 {
     foreach (em_ucty($db) as $a) if ((int)$a['id']===$id) return $a;
-    throw new EmailChyba('K této schránce nemáte přístup.');
+    throw new EmailPristupOdebran($id);
 }
 
 /** Pobočková pošta nevyžaduje heslo od jednotlivců; osobní odemčení je vázané na login a revizi účtu. */
@@ -192,7 +194,7 @@ function em_audit(mysqli $db, int $account, string $action, string $object=''): 
     $id=match($action){'odeslani'=>58001,'koncept'=>58002,'read'=>58003,'flag'=>58004,'move'=>58005,'delete'=>58006,
         'folder_create'=>58007,'folder_rename'=>58008,'folder_delete'=>58009,'claim'=>58010,'done'=>58011,'release'=>58012,
         'pripojeni','osobni_pripojeni_spravcem','sdilena_pripojeni'=>58013,'osobni_odpojeni'=>58014,
-        'sdilena_zapnuti','sdilena_vypnuti','sdilena_uprava','shared_access'=>58015,default=>58016};
+        'sdilena_zapnuti','sdilena_vypnuti','sdilena_uprava','shared_access','shared_user_remove'=>58015,default=>58016};
     cb_cinnost_napojeni_operace('email',$id,15,$account);
 }
 

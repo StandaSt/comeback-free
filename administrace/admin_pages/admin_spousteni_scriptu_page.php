@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Ucel souboru: Rucni spousteni jednoucelovych skriptu; HR dokumenty a HR udaje maji samostatnou kontrolu, potvrzeni a prubeh. */
+/* Účel: Ruční spouštění importů, jejich kontrol a převodu historických reportů. */
 
 $adminScriptResult = $_SESSION['cb_admin_script_result'] ?? null;
 $adminScriptResultType = is_array($adminScriptResult) ? (string)($adminScriptResult['script'] ?? '') : '';

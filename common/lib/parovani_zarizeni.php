@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
-/* Řídí a trvale audituje párování ověřené HR e-mailem; výměna čeká i na potvrzení cookie nového telefonu. */
+/* Řídí ověřené přidání profilů a výslovnou výměnu telefonu; platné přístupy zachová až do potvrzení nové cookie. */
 require_once __DIR__ . '/login_email.php';
+require_once __DIR__.'/telefon_vstup.php';
 require_once __DIR__ . '/prihlaseni_zabezpeceni.php';
 require_once __DIR__.'/zarizeni_historie.php';
 
@@ -17,7 +18,7 @@ function cb_parovani_schema(mysqli $db): bool
     return $ready;
 }
 
-/** Oprávnění vydává výhradně spotřebovaný e-mailový odkaz a zaniká při změně identity nebo po půlhodině. */
+/** Oprávnění vydává výhradně spotřebovaný e-mailový odkaz a zaniká při změně identity nebo po skutečném termínu e-mailu. */
 function cb_parovani_overeno(array $user): bool
 {
     $grant = (array)($_SESSION['cb_parovani_overeno'] ?? []);
@@ -60,12 +61,21 @@ function cb_parovani_nacti(mysqli $db, int $id, int $user): ?array
 /** Refresh používá tentýž pokus; nový pokus vznikne jen jednou po ověření e-mailu nebo výslovném opakování. */
 function cb_parovani_priprav(mysqli $db, array $user, bool $novy = false): array
 {
-    if (!cb_parovani_schema($db)) throw new RuntimeException('Registrace zařízení čeká na přípravu zabezpečení správcem IS.');
+    if (!cb_parovani_schema($db) || !cb_telefon_schema($db) || !cb_telefon_profily_schema($db)) throw new RuntimeException('Registrace zařízení čeká na přípravu zabezpečení správcem IS.');
     if (!cb_parovani_overeno($user)) throw new RuntimeException('Nejprve potvrďte registraci odkazem z přihlašovacího e-mailu.');
-    $uid=(int)$user['id_user']; $pending=(array)($_SESSION['cb_parovani_pokus']??[]);
+    $uid=(int)$user['id_user'];
+    if(cb_telefon_cizi_vlastnik($db,$uid))throw new DomainException('Tento telefon je registrovaný jinému uživateli.');
+    // Ani návrat k rozpracovanému kroku nesmí použít oprávnění jiného účelu nebo již vyměněného telefonu.
+    $grant=(array)$_SESSION['cb_parovani_overeno'];
+    $grantChange=!empty($grant['zmena_telefonu']);$grantProfile=!empty($grant['pridani_profilu']);
+    $grantPhone=($grantChange || $grantProfile)?(int)($grant['nahrazuje_id']??0):0;
+    if(($grantChange && $grantProfile) || cb_duveryhodne_zarizeni_aktivni_id($db,$uid)!==$grantPhone)
+        throw new DomainException('Registrovaný telefon se od žádosti změnil. Vyžádejte si nový email.');
+    $pending=(array)($_SESSION['cb_parovani_pokus']??[]);
     if (!$novy && (int)($pending['user']??0)===$uid) {
         $r=cb_parovani_nacti($db,(int)($pending['id']??0),$uid);
-        if ($r) return $r+['token'=>(string)$pending['token']];
+        if ($r && (bool)$r['zmena_telefonu']===$grantChange && (bool)($r['pridani_profilu']??false)===$grantProfile
+            && (int)($r['nahrazuje_id']??0)===$grantPhone && $r['stav']!=='nahrazeno' && $r['stav']!=='zruseno' && (int)$r['zbyva_sec']>0) return $r+['token'=>(string)$pending['token']];
     }
     $db->begin_transaction();
     try {
@@ -79,12 +89,20 @@ function cb_parovani_priprav(mysqli $db, array $user, bool $novy = false): array
         $token=bin2hex(random_bytes(32));$identity=cb_login_email_identita($user);
         // Souhlas s výměnou pochází jen ze spotřebovaného e-mailu vyžádaného tlačítkem Změna telefonu.
         $change = !empty($_SESSION['cb_parovani_overeno']['zmena_telefonu']) ? 1 : 0;
-        $replace=$change?cb_duveryhodne_zarizeni_aktivni_id($db,$uid):0;
-        $stmt=$db->prepare("INSERT INTO push_parovani (id_user,token_hash,aktivni,vytvoreno,expirace,poradi,stav,duvod,identita_hash,zmena_telefonu,nahrazuje_id) VALUES (?,UNHEX(SHA2(?,256)),1,NOW(),NOW()+INTERVAL 15 MINUTE,?,'vytvoreno','vytvoreno',?,?,?)");
-        $stmt->bind_param('isisii',$uid,$token,$number,$identity,$change,$replace);$stmt->execute();$id=(int)$db->insert_id;$stmt->close();
-        cb_zarizeni_udalost($db,'is',$uid,1,null,$change?'vymena_telefonu_zahajena':'parovani_zahajeno','Ověřeno registračním e-mailem.',$uid,$id);
+        $profile=!empty($_SESSION['cb_parovani_overeno']['pridani_profilu']) ? 1 : 0;
+        if($change && $profile)throw new DomainException('Neplatný účel registrace.');
+        $replace=($change || $profile)?(int)($_SESSION['cb_parovani_overeno']['nahrazuje_id']??0):0;
+        $current=cb_duveryhodne_zarizeni_aktivni_id($db,$uid);
+        if($current!==$replace || (($change || $profile) && $replace<=0))throw new DomainException('Registrovaný telefon se od žádosti změnil. Vyžádejte si nový email.');
+        $deadline=(string)($_SESSION['cb_parovani_overeno']['platnost_do']??'');
+        if($deadline==='')throw new DomainException('Vyžádejte si nový registrační email.');
+        $proof=bin2hex(random_bytes(32));$proofHash=hash('sha256',$proof);
+        $stmt=$db->prepare("INSERT INTO push_parovani (id_user,token_hash,aktivni,vytvoreno,expirace,poradi,stav,duvod,identita_hash,zmena_telefonu,nahrazuje_id,prohlizec_hash,pridani_profilu) VALUES (?,UNHEX(SHA2(?,256)),1,NOW(),?,?,'vytvoreno','vytvoreno',?,?,?,?,?)");
+        $stmt->bind_param('issisiisi',$uid,$token,$deadline,$number,$identity,$change,$replace,$proofHash,$profile);$stmt->execute();$id=(int)$db->insert_id;$stmt->close();
+        cb_zarizeni_udalost($db,'is',$uid,1,null,$change?'vymena_telefonu_zahajena':($profile?'pridani_profilu_zahajeno':'parovani_zahajeno'),'Ověřeno registračním e-mailem.',$uid,$id);
         $db->commit();
         $_SESSION['cb_parovani_pokus']=['id'=>$id,'token'=>$token,'user'=>$uid];
+        $_SESSION['cb_registrace_cil']=['user'=>$uid,'pokus'=>hash('sha256',$token),'doklad'=>$proof];
         return cb_parovani_nacti($db,$id,$uid)+['token'=>$token];
     } catch(Throwable $error){$db->rollback();throw $error;}
 }
@@ -139,7 +157,8 @@ function cb_parovani_email_z_vyzvy(mysqli $db, array $row, bool $zmenaTelefonu =
     $user=cb_prvni_vstup_user($db,$uid);
     if (!$user || (int)$user['aktivni']!==1) throw new RuntimeException('Účet nemá povolený přístup do IS. Kontaktujte správce.');
     // Toto volá výslovné tlačítko pro změnu na schvalovací stránce telefonu.
-    return cb_login_email_odeslat($db,$user,'provoz',$zmenaTelefonu ? 'zmena_telefonu' : 'parovani');
+    if(cb_telefon_cizi_vlastnik($db,$uid))throw new DomainException('Tento telefon patří jinému uživateli.');
+    return cb_login_email_odeslat($db,$user,'provoz',$zmenaTelefonu ? 'zmena_telefonu' : 'parovani',(int)($row['id']??0));
 }
 
 /** Formuláře pro nový odkaz a opakování vycházejí z ověřeného serverového účtu, nikoli z klientského e-mailu. */
@@ -147,28 +166,7 @@ function cb_parovani_http(): void
 {
     $action=(string)($_POST['cb_action']??'');
     if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !in_array($action,['registrace_email','registrace_opakovat','zmena_telefonu_email','prihlaseni_email'],true)) return;
-    require_once __DIR__.'/prvni_vstup.php';require_once __DIR__.'/ochrana_crf.php';
-    try {
-        if (!cb_crf_platny()) throw new RuntimeException('Platnost formuláře vypršela. Přihlaste se znovu.');
-        if (empty($_SESSION['login_ok']) && empty($_SESSION['cb_auth_ok']) && empty($_SESSION['cb_2fa_token']) && empty($_SESSION['cb_pin_ceka'])) {
-            throw new RuntimeException('Přihlaste se znovu e-mailem a heslem.');
-        }
-        $uid=(int)($_SESSION['cb_local_login_user_id']??$_SESSION['cb_pin_ceka']['id_user']??$_SESSION['cb_user']['id_user']??0);
-        $user=cb_prvni_vstup_user(db(),$uid);
-        if (!$user || (int)$user['aktivni']!==1) throw new RuntimeException('Přihlaste se znovu e-mailem a heslem.');
-        if ($action==='registrace_opakovat') { cb_parovani_priprav(db(),$user,true); }
-        else {
-            $purpose = $action === 'zmena_telefonu_email' ? 'zmena_telefonu' : ($action === 'prihlaseni_email' ? 'login' : 'parovani');
-            if ($purpose === 'login') {
-                // Náhradní e-mail patří jen tomuto nedávnému pokusu po ověření hesla, nikoli libovolnému účtu ze session.
-                $challenge = (string)($_SESSION['cb_2fa_token'] ?? '');
-                $stmt=db()->prepare("SELECT id FROM push_login_2fa WHERE token=? AND id_user=? AND vytvoreno>=NOW()-INTERVAL 15 MINUTE AND stav IN ('ceka','exp') LIMIT 1");
-                $stmt->bind_param('si',$challenge,$uid);$stmt->execute();$valid=$stmt->get_result()->fetch_assoc();$stmt->close();
-                if (!$valid) throw new RuntimeException('Platnost přihlášení vypršela. Přihlaste se znovu.');
-            }
-            $sentEmail=cb_login_email_odeslat(db(),$user,'provoz',$purpose);cb_session_forget_auth();
-            $_SESSION['cb_login_email_odeslan']=['email'=>$sentEmail,'ucel'=>$purpose];
-        }
-    } catch(Throwable $error) { $_SESSION['cb_flash']=$error instanceof RuntimeException && !($error instanceof mysqli_sql_exception) ? $error->getMessage() : 'Ověření registrace nelze dokončit. Zkuste to později nebo kontaktujte správce IS.'; }
+    // Staré otevřené formuláře nesmějí používat univerzální zápisovou cestu. Nové obrazovky mají vlastní vstupy.
+    $_SESSION['cb_flash']='Použijte tlačítko na obnovené přihlašovací stránce.';
     header('Location: '.cb_login_url(),true,303);exit;
 }

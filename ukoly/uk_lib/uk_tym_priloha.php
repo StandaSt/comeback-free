@@ -2,6 +2,7 @@
 /* Co-Tym: soukrome prilohy s kontrolou MIME, vetve a aktualniho clenstvi pri kazdem stazeni. */
 declare(strict_types=1);
 require_once __DIR__.'/uk_tym_zapis.php';
+require_once __DIR__.'/uk_tym_oznameni.php';
 
 /** Neverejne uloziste je mimo www; databaze nikdy neobsahuje uzivatelem zvolenou cestu. */
 function uk_tym_prilohy_cesta(): string { return dirname(__DIR__,3).'/data/ukoly/prilohy'; }
@@ -21,6 +22,6 @@ function uk_tym_priloha_nahrat(mysqli $db,array $a,array $d,array $file): int
         if(!move_uploaded_file($file['tmp_name'],$path))throw new RuntimeException('Přílohu nelze uložit.');
         uk_sql($db,'INSERT INTO uk_priloha(zadani,autor,autor_typ,prideleni,nazev,soubor,mime,velikost) VALUES(?,?,?,?,?,?,?,?)',[(int)$t['id'],$a['id'],$a['typ'],$branch?:null,$name,$stored,$mime,(int)$size]);
         uk_tym_historie($db,(int)$t['id'],$a,'priloha',$name,[],$branch?:null);
-        uk_tym_oznamit($db,(int)$t['id'],'priloha','tym-priloha:'.$stored,$branch?:null);
+        uk_tym_oznamit_zmenu($db,$a,$c,'priloha',$branch?:null);
     });}catch(Throwable $e){if(is_file($path))unlink($path);throw $e;}
 }

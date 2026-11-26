@@ -3,10 +3,14 @@ declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
+// MT IS vazi jen zahrnute objednavky nad 4 minuty, storna bez dokonceni vynechava; Google zustava puvodni.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+// Právo 223 rozšiřuje přístup aktéra na všechny pobočky vlastní firmy.
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 
 require_once __DIR__ . '/pobocka_provoz.php';
+require_once __DIR__ . '/make_time.php';
 require_once __DIR__ . '/../../common/lib/obdobi_stranky.php';
 
 require_once __DIR__ . '/denni_report_data.php';
@@ -67,7 +71,8 @@ function cb_kontrola_reportu_branch(mysqli $conn, int $userId, int $requestedBra
         SELECT p.id_pob, p.nazev
         FROM hr_person hp
         INNER JOIN pobocka p ON p.id_pob = ? AND p.aktivni = 1 AND p.prvni_obj IS NOT NULL AND p.prvni_obj<=CURDATE()
-        WHERE hp.id_person = ? AND (EXISTS (SELECT 1 FROM ' . cb_hr_pracoviste_sql($conn) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = p.id_pob AND prac.platny = 1))
+        WHERE hp.id_person = ? AND (' . cb_pobocky_223_sql($conn, $userId) . ' OR EXISTS (SELECT 1 FROM ' . cb_hr_pracoviste_sql($conn) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = p.id_pob AND prac.platny = 1))
+          AND (' . cb_pobocky_223_sql($conn, $userId, 'p', true) . ')
         LIMIT 1
     ');
     if ($stmt === false) {
@@ -94,6 +99,9 @@ function cb_kontrola_reportu_branch(mysqli $conn, int $userId, int $requestedBra
  */
 function cb_kontrola_reportu_totals(mysqli $conn, int $branchId, string $from, string $to): array
 {
+    // Vahy pochazeji z objednavek; bezne ulozene MT nepotrebuje zadne vlastni sloupce ani kontrolu schematu.
+    $mtCount=cb_mt_sql_pocet();
+    $mtSql='SUM(ri.make_time_prumer_sec*'.$mtCount.')/NULLIF(SUM(CASE WHEN ri.make_time_prumer_sec IS NOT NULL THEN '.$mtCount.' ELSE 0 END),0)';
     $stmt = $conn->prepare('
         SELECT
             COUNT(r.id_reportu) AS reports_count,
@@ -124,8 +132,7 @@ function cb_kontrola_reportu_totals(mysqli $conn, int $branchId, string $from, s
             COALESCE(SUM(ri.woltdrive_pozde_nase_vina), 0) AS woltdrive_pozde_nase_vina,
             COALESCE(SUM(ri.woltdrive_zpozdene_ks), 0) AS woltdrive_zpozdene_ks,
             SUM(ri.trzba * ri.col_pomer) / NULLIF(SUM(ri.trzba), 0) AS col_pomer,
-            SUM(ri.make_time_prumer_sec * ri.objednavky_nezrusene_ks)
-                / NULLIF(SUM(ri.objednavky_nezrusene_ks), 0) AS make_time_prumer_sec
+            ' . $mtSql . ' AS make_time_prumer_sec
         FROM reporty_is r
         LEFT JOIN reporty_is_pokladna pk ON pk.id_reportu = r.id_reportu
         LEFT JOIN reporty_is_restia ri ON ri.id_reportu = r.id_reportu

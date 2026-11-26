@@ -33,7 +33,8 @@ function em_nastaveni_cti(mysqli $db): array
         $s->bind_param('i',$user); $s->execute(); $row=$s->get_result()->fetch_assoc();
         if ($row) {
             $order=json_decode((string)($row['poradi_schranek']??'[]'),true);
-            $preferences['account_order']=is_array($order)?array_values(array_filter($order,fn($id)=>is_int($id) && $id>=0)):[];
+            // Dříve uložená nula se při čtení přeskočí, ostatní schránky drží pořadí.
+            $preferences['account_order']=is_array($order)?array_values(array_filter($order,fn($id)=>is_int($id) && $id>0)):[];
             $preferences['show_images']=(bool)$row['zobrazovat_obrazky'];
             $preferences['confirm_delete']=(bool)$row['potvrzovat_mazani'];
         }
@@ -63,7 +64,6 @@ function em_volby_uloz(mysqli $db, array $data): array
         $value=$data[$key];
         if ($key==='account_order') {
             $available=array_map(fn($a)=>(int)$a['id'],array_filter(em_ucty($db),fn($a)=>$a['typ']!=='osobni'));
-            if (em_pravo(801) && $available) $available[]=0; // Nula oznacuje souhrn vsech dostupnych spolecnych schranek.
             $value=em_poradi_schranek_over($value,$available);
             $value=json_encode($value,JSON_THROW_ON_ERROR); $types.='s';
         } else {

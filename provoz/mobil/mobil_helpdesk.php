@@ -2,6 +2,7 @@
 // mobil/mobil_helpdesk.php * Verze: V1 * Aktualizace: 24.06.2026
 declare(strict_types=1);
 // Tokenizovany detail zobrazuje osoby z jednotneho HR zdroje vcetne titulu za jmenem.
+// Registrovanému prohlížeči automaticky obnoví společný odběr všech oznámení IS.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
 
 require_once __DIR__ . '/../../common/lib/session_boot.php';
@@ -335,6 +336,7 @@ if (is_array($row) && trim((string)($row['typ'] ?? '')) === 'admin_odpoved') {
     <button class="modal-btn" type="button" id="btnDone">Zavřít</button>
   </div>
 
+<?php require __DIR__.'/../../common/includes/push_obnova_skript.php'; ?>
 <script>
 (function(){
   function finish() {

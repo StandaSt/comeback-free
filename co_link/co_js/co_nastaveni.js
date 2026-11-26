@@ -1,4 +1,4 @@
-/* Co-Link: vlastní nastavení, QR a připojení; oprávnění push se eviduje odděleně a registraci IS nemění. */
+/* Co-Link: vlastní nastavení, QR a připojení; obnova oznámení zachová připojení i registraci telefonu IS. */
 (window.CoLinkParts ||= Object.create(null)).nastaveni=function(ctx){
   'use strict';
   const {boot,$,state}=ctx;
@@ -53,7 +53,7 @@
   // Po QR i z nastaveni otevirame jen nabidku; systemovou instalaci potvrzuje uzivatel tlacitkem.
   function install(){CoInstall.show(panel('Přidat na plochu'));}
   // Nabidne vlastni odber Co-Linku; obsluha tlacitka vyzada souhlas primo pri kliknuti.
-  function pushSetup(host=panel('Oznámení Co-Linku')){CoPush.show(host,boot.vapid,data=>api('push',data),permission=>api('push_opravneni',{permission}));}
+  function pushSetup(host=panel('Oznámení Co-Linku')){CoPush.show(host,boot.vapid,permission=>api('push_opravneni',{permission}));}
   // Otevre nabidku; o systemovy souhlas zada az jeji skutecne tlacitko.
   function enablePush(){pushSetup();}
   // Po QR jsou oznameni viditelna vedle samostatne nabidky instalace, zadna vyzva se nespousti sama.

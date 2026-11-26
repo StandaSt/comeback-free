@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: atomicky uloží zprávu, přílohy a připomínku; vložené obrázky ověří proti přílohám stejné zprávy. */
+/* Co-Link: společný transakční zápis běžných i přeposlaných zpráv, příloh, auditu a push fronty. */
 declare(strict_types=1);
 require_once __DIR__ . '/co_chyba.php';
 require_once __DIR__ . '/co_vyrizeni.php';
@@ -33,17 +33,22 @@ function co_odeslat(int $user, array $d): array
         }
         $parent = (int)($d['rodic'] ?? 0);
         co_zprava_rodic_overit($parent, $cid);
-        $id = co_zpravu_vlozit($cid, $user, $client, $parent ?: null, $text);
-        co_zprava_prilohy_pripojit($id, $files, $user);
-        // Kontrola je ve stejné transakci; cizí odkaz vrátí zpět i připojení příloh.
-        co_obrazky_overit($text, co_zpravy_prilohy_nacist([$id]));
-        if($remind)co_vyrizeni_vlozit($user,$id);
-        co_konverzace_cas_obnovit($cid);
-        co_zprava_push_pripravit($user, $cid, $id);
-        // Audit je součást stejné transakce; opakovaný klient_id se vrací ještě před zápisem.
-        $audit=co_audit_kontext($user,$channel)+['zprava'=>$id];
-        co_audit($user,'zprava_odeslana',$id,$audit);
-        foreach ($files as $file) co_audit($user,'priloha_pripojena',$id,$audit+['priloha'=>(int)$file]);
-        return ['id' => $id];
+        return ['id'=>co_zpravu_ulozit($user,$channel,$client,$parent?:null,$text,$files,$remind)];
     });
+}
+
+/** Volající drží zámek cílové konverzace a už ověřil klientský pokus i vstup. */
+function co_zpravu_ulozit(int $user,array $channel,string $client,?int $parent,string $text,array $files,bool $remind=false): int
+{
+    $cid=(int)$channel['id'];
+    $id=co_zpravu_vlozit($cid,$user,$client,$parent,$text);
+    co_zprava_prilohy_pripojit($id,$files,$user);
+    co_obrazky_overit($text,co_zpravy_prilohy_nacist([$id]));
+    if($remind)co_vyrizeni_vlozit($user,$id);
+    co_konverzace_cas_obnovit($cid);
+    co_zprava_push_pripravit($user,$cid,$id);
+    $audit=co_audit_kontext($user,$channel)+['zprava'=>$id];
+    co_audit($user,'zprava_odeslana',$id,$audit);
+    foreach($files as $file)co_audit($user,'priloha_pripojena',$id,$audit+['priloha'=>(int)$file]);
+    return $id;
 }

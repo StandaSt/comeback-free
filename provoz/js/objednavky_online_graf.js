@@ -1,4 +1,4 @@
-// Graf online objednávek s tooltipem pod sloupci; názvy natáčí pouze při nedostatku místa pro skutečnou šířku textů.
+// Graf online objednávek s tooltipem v pravém horním rohu bloku; při nedostatku místa natáčí názvy poboček.
 'use strict';
 
 (function (w) {
@@ -45,24 +45,14 @@
       .replace(/'/g, '&#039;');
   }
 
-  // Podrobnosti centrujeme pod kategorii pobočky ve spolecne vysce tesne pod nazvy.
-  function positionTooltipBelowBlock(canvas) {
-    return (point, params, dom, rect, size) => {
-      const block = canvas instanceof HTMLElement ? canvas.closest('.blok_online') : null;
-      const canvasRect = canvas instanceof HTMLElement ? canvas.getBoundingClientRect() : { left: 0, top: 0, bottom: 0, width: 0 };
-      const boundaryRect = block instanceof HTMLElement ? block.getBoundingClientRect() : canvasRect;
-      const item = Array.isArray(params) ? params[0] : params;
-      const chart = w.echarts && w.echarts.getInstanceByDom(canvas);
-      const columnX = chart && item ? chart.convertToPixel({ xAxisIndex: 0 }, item.dataIndex) : NaN;
-      const centerX = canvasRect.left + (Number.isFinite(columnX) ? columnX : point[0]);
-      const position = w.CB_TOOLTIP && typeof w.CB_TOOLTIP.positionBelowRect === 'function'
-        ? w.CB_TOOLTIP.positionBelowRect(boundaryRect, dom, centerX, canvasRect)
-        : [boundaryRect.left, canvasRect.bottom - MINI_SLOUPEC_GRID.bottom + 10];
-
-      return [
-        position[0] - canvasRect.left,
-        position[1] - canvasRect.top
-      ];
+  // Stejný roh jako u souhrnu přepočítáme ze souřadnic okna na souřadnice grafu.
+  function positionTooltipInBlock(canvas) {
+    const block = canvas.closest('.blok_online');
+    return (point, params, panel) => {
+      if (!block || !w.CB_TOOLTIP?.positionTopRight) return point;
+      const [left, top] = w.CB_TOOLTIP.positionTopRight(block, panel);
+      const canvasRect = canvas.getBoundingClientRect();
+      return [left - canvasRect.left, top - canvasRect.top];
     };
   }
 
@@ -118,7 +108,7 @@
         backgroundColor: 'transparent',
         borderWidth: 0,
         padding: 0,
-        position: positionTooltipBelowBlock(canvas),
+        position: positionTooltipInBlock(canvas),
         formatter: (params) => {
           const items = Array.isArray(params) ? params : [];
           const name = items.length > 0 ? String(items[0].axisValue || '') : '';

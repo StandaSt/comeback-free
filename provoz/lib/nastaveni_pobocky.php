@@ -1,4 +1,5 @@
 <?php
+// Pobočkový rozsah práva 223 má přednost a zůstává uvnitř vlastní firmy.
 // Potvrzené serverové operace předává také nové jednotné evidenci činnosti.
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
@@ -34,7 +35,7 @@ function cb_provoz_nastaveni_vyzaduj_pravo(): void
 function cb_provoz_nastaveni_firmy_ids(mysqli $db, int $idUser): array
 {
     return array_values(array_filter(
-        array_map('intval', cb_firemni_pristup_firmy($db, $idUser)),
+        array_map('intval', cb_firemni_pristup_firmy($db, $idUser, true)),
         static fn(int $idFirma): bool => $idFirma > 0
     ));
 }
@@ -105,7 +106,7 @@ function cb_provoz_nastaveni_pobocka(mysqli $db, int $idPob, int $idUser): ?arra
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    if (!is_array($row) || !cb_firemni_pristup_ma_firmu($db, $idUser, (int)$row['id_firma'])) {
+    if (!is_array($row) || !cb_firemni_pristup_ma_firmu($db, $idUser, (int)$row['id_firma'], true)) {
         return null;
     }
     return $row;
@@ -223,7 +224,7 @@ function cb_provoz_nastaveni_log(int $idPob, string $action): void
 function cb_provoz_nastaveni_pridat(mysqli $db, array $data, int $idUser): string
 {
     $idFirma = (int)($data['id_firma'] ?? 0);
-    if (!cb_firemni_pristup_ma_firmu($db, $idUser, $idFirma)) {
+    if (!cb_firemni_pristup_ma_firmu($db, $idUser, $idFirma, true)) {
         throw new CbUserVisibleException('Nemáte oprávnění přidat pobočku této firmě.');
     }
     $v = cb_provoz_nastaveni_validace($data);

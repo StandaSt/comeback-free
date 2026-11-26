@@ -1,9 +1,10 @@
 /* Modul Provoz: styly pracovni plochy vcetne dvojice casu jedne prestavky; role barvi jmena pouze v bloku dnes aktivnich uzivatelu.
+ * Tooltipy online objednávek mají kompaktní titulek i tabulku.
  * Top report má dvě stejně malá tlačítka a místní panel checkboxů poboček vedle období.
  * Franta rozlisuje bloky promptu globalnim cislem a zarovnava odeslani k poli zadani.
  * Filtr objednávek nabízí dvousloupcový seznam jednotlivých poboček a oblastí.
  * Prehled zobrazuje objednavky pres celou sirku a oba reporty pod sebou v jedne bunce.
- * Stav Online je tučně výraznou zelenou, ostatní stavy přihlášení jsou černé a mají vysvětlující tooltip.
+ * Stav Aktivní je tučně červený, Online tučně zelený; ostatní stavy přihlášení jsou černé s vysvětlujícím tooltipem.
  * Denni report ukazuje soucasne bubliny u vsech chybejicich povinnych poli. */
 /* Přehled hodin používá společný vzhled malých tlačítek; porovnání drží šířku obsahu, detail využívá volnou šířku a červeně označuje chybějící záznamy. */
 /* Historie Franty ma vlastni jednoúčelovy styl. */
@@ -564,16 +565,17 @@
 .provoz_chart_tooltip{
   width:max-content;
   max-width:min(720px, calc(100vw - 32px));
-  padding:8px;
+  padding:5px;
   border:1px solid;
   border-radius:8px;
+  font:var(--cb-font-12)/1.2 Arial,Helvetica,sans-serif;
   box-shadow:0 8px 24px var(--clr_stin_2);
 }
 
 /* Tooltip - titulek. */
 .provoz_tooltip_title{
   display:block;
-  margin:0 0 6px;
+  margin:0 0 4px;
   font-weight:700;
 }
 
@@ -586,7 +588,7 @@
 
 /* Tooltip - bunka tabulky. */
 .provoz_tooltip_table_cell{
-  padding:3px 5px;
+  padding:1px 5px;
   border:1px solid var(--cb-border);
   color:var(--cb-text-main);
   white-space:nowrap;
@@ -608,6 +610,7 @@
 .provoz_aktivni_uzivatele .provoz_aktivni_jmeno--modra{color:#1d4ed8;}
 .provoz_aktivni_uzivatele .provoz_login_stav{color:#000;}
 .provoz_aktivni_uzivatele .provoz_login_stav--online{color:#008a24;font-weight:700;}
+.provoz_aktivni_uzivatele .provoz_login_stav--aktivni{color:var(--clr_cervena);font-weight:700;}
 
 .blok{
   background:var(--cb-bg-panel);
@@ -643,8 +646,8 @@
 
 .provoz_tooltip_card .provoz_tooltip_title,
 .provoz_chart_tooltip .provoz_tooltip_title{
-  margin:-8px -8px 7px;
-  padding:6px 8px;
+  margin:-5px -5px 4px;
+  padding:3px 5px;
   border-radius:6px 6px 0 0;
   background:var(--cb-module-accent);
   color:#fff;

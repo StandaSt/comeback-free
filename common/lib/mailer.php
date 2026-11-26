@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
-/* SMTP odesílač eviduje žádost i přijetí/selhání zprávy bez ukládání odkazů, tokenů, hesel nebo těla e-mailu. */
+/* SMTP odesílač vkládá místní QR pomocí CID a eviduje žádost i přijetí/selhání zprávy bez ukládání odkazů, tokenů, hesel nebo těla e-mailu. */
 require_once __DIR__.'/zarizeni_historie.php';
 
 /**
@@ -100,7 +100,10 @@ function cb_mail_send(
             if (!is_string($content) || $name === '') {
                 throw new RuntimeException('E-mailová příloha není platná.');
             }
-            $mail->addStringAttachment($content, $name, 'base64', $type);
+            // CID obrázek nevyžaduje veřejný soubor ani externí stažení tajného QR.
+            $cid=(string)($attachment['cid']??'');
+            if($cid!=='')$mail->addStringEmbeddedImage($content,$cid,$name,'base64',$type);
+            else $mail->addStringAttachment($content, $name, 'base64', $type);
         }
 
         $mail->send();

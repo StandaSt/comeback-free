@@ -1,5 +1,5 @@
 <?php
-// Vykresluje denni report vcetne oddelenych castek Foodory a DJ cash, prestavek, COL a povinnych duvodu storen.
+// Denni report s make time z Restie, oddelenymi castkami Foodory, prestavkami a duvody storen.
 declare(strict_types=1);
 
 $zrEditableDisabledAttr = !empty($isReadOnlyForm) ? ' disabled' : '';
@@ -146,6 +146,7 @@ $renderKuryrSavedRow = static function (array $row, callable $renderTimeInput) u
 };
 
 ?>
+
 <?php if (!empty($missingHistoryReport)): ?>
   <div class="zr_missing_report_bar"><?= h((string)($missingHistoryReportText ?? 'Tento report není zadán')) ?></div>
 <?php endif; ?>

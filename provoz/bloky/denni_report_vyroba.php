@@ -1,5 +1,6 @@
 <?php
 // bloky/denni_report_vyroba.php * Samostatný formulář denního reportu výroby.
+// Právo 223 umožní opravu s právem editace i bez MAIN, pouze ve vlastní firmě.
 declare(strict_types=1);
 // Osobni popisky formulare vcetne titulu sdili centralni HR zdroj; ulozene reporty se neprepisuji.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
@@ -46,7 +47,8 @@ $vyrobaIsGoogle = $vyrobaExistingId > 0 && (int)($vyrobaReport['zdroj'] ?? 0) ==
 $vyrobaCanCreate = cb_denni_report_ma_pravo(CB_DENNI_REPORT_UZAVRIT_PRAVO) && $vyrobaDate <= date('Y-m-d');
 $vyrobaCanEdit = !$vyrobaIsGoogle && $vyrobaExistingId > 0
     && cb_denni_report_ma_pravo(CB_DENNI_REPORT_EDITOVAT_PRAVO)
-    && cb_vyroba_user_main_branch($vyrobaConn, $vyrobaActorId);
+    && (cb_vyroba_user_main_branch($vyrobaConn, $vyrobaActorId)
+        || cb_pobocky_223_ma_pobocku($vyrobaConn, $vyrobaActorId, CB_VYROBA_ID_POB));
 $vyrobaEditRequested = (int)($_GET['zr_edit_final'] ?? 0) === 1;
 $vyrobaEditable = $vyrobaAllowed && (($vyrobaExistingId === 0 && $vyrobaCanCreate) || ($vyrobaCanEdit && $vyrobaEditRequested));
 $vyrobaFormPost = $vyrobaEditable && isset($_POST['vyroba_report_save']) ? $_POST : [];

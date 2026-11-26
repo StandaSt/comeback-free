@@ -6,12 +6,13 @@ namespace PHPMailer\PHPMailer {
     #[\AllowDynamicProperties]
     class PHPMailer {
         public const ENCRYPTION_STARTTLS='tls',ENCRYPTION_SMTPS='ssl';
-        public static bool $fail=false;public static int $sent=0;
+        public static bool $fail=false;public static int $sent=0;public static array $embedded=[];
         public string $ErrorInfo='SMTP odmítlo příjemce.';
         public function __construct(bool $exceptions=true){}
         public function isSMTP():void{} public function setFrom(...$args):void{}
         public function addAddress(...$args):void{} public function addReplyTo(...$args):void{}
         public function isHTML(...$args):void{} public function addStringAttachment(...$args):void{}
+        public function addStringEmbeddedImage(...$args):void{self::$embedded[]=$args;}
         public function send():void{if(self::$fail)throw new Exception('Selhání SMTP');self::$sent++;}
     }
 }
@@ -47,5 +48,10 @@ namespace {
     $db=new mysqli();$db->failAudit=true;\PHPMailer\PHPMailer\PHPMailer::$fail=false;$count=\PHPMailer\PHPMailer\PHPMailer::$sent;$failed=false;
     try{cb_mail_send('hr','pozvany@example.invalid','Registrace','obsah');}catch(\RuntimeException $error){$failed=true;}
     mail_over($failed&&\PHPMailer\PHPMailer\PHPMailer::$sent===$count,'Bez povinné evidence žádosti se registrační e-mail nesmí odeslat bez stopy.');
+    $db=new mysqli();
+    cb_mail_send('hr','pozvany@example.invalid','QR registrace','<img src="cid:registrace-telefonu">','Text odkazu',
+        [['content'=>'fiktivni-PNG','name'=>'registrace.png','type'=>'image/png','cid'=>'registrace-telefonu']]);
+    mail_over(\PHPMailer\PHPMailer\PHPMailer::$embedded[0]===['fiktivni-PNG','registrace-telefonu','registrace.png','base64','image/png'],'Skutečný wrapper vloží QR jako MIME CID obrázek.');
+    mail_over(!str_contains(json_encode($db->events),'fiktivni-PNG'),'Obsah QR ani emailu se neloguje.');
     echo 'OK: '.$checks." kontrol auditu skutečného maileru, fiktivní SMTP/DB.\n";
 }

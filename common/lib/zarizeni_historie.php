@@ -22,17 +22,20 @@ function cb_zarizeni_bezpecny_duvod(?string $text): string
     return mb_substr($text, 0, 1000, 'UTF-8');
 }
 
-/** Původce se předává výslovně; příjemce zprávy není autorem systémového odeslání. */
+/** Původce se předává výslovně. Vrácené ID umožní propojit záznam s konkrétním pokusem. */
 function cb_zarizeni_udalost(mysqli $db, string $app, int $user, int $type, ?int $device, string $event,
-    string $reason = '', ?int $actor = null, ?int $reference = null, string $old = '', string $new = '', ?int $actorType = null): void
+    string $reason = '', ?int $actor = null, ?int $reference = null, string $old = '', string $new = '', ?int $actorType = null): int
 {
     if (!in_array($app, ['is','co_link','co_tym'], true) || !in_array($type, [1,2], true)
         || preg_match('/\A[a-z0-9_]{1,64}\z/D', $event) !== 1) throw new InvalidArgumentException('Neplatná událost zařízení.');
     $reason = cb_zarizeni_bezpecny_duvod($reason);
     $actorType=$actor===null?null:($actorType??$type);
     if($actorType!==null&&!in_array($actorType,[1,2],true))throw new InvalidArgumentException('Neplatný typ původce.');
-    cb_zarizeni_sql($db, 'INSERT INTO zarizeni_historie (aplikace,id_user,user_typ,id_zarizeni,udalost,duvod,id_puvodce,id_vazba,puvodni_stav,novy_stav,puvodce_typ,kdy) VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(6))',
-        [$app,$user,$type,$device,$event,$reason,$actor,$reference,$old,$new,$actorType])->close();
+    $stmt=cb_zarizeni_sql($db, 'INSERT INTO zarizeni_historie (aplikace,id_user,user_typ,id_zarizeni,udalost,duvod,id_puvodce,id_vazba,puvodni_stav,novy_stav,puvodce_typ,kdy) VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(6))',
+        [$app,$user,$type,$device,$event,$reason,$actor,$reference,$old,$new,$actorType]);
+    $id=(int)$db->insert_id;
+    $stmt->close();
+    return $id;
 }
 
 /** Přijímá jen technické pozorování prohlížeče, nikoli důkaz identity nebo pokyn k odvolání registrace. */
@@ -61,10 +64,10 @@ function cb_zarizeni_push_uloz(mysqli $db, string $app, int $user, int $type, in
 }
 
 /** Výsledek transportu je pouze historie doručení; souhlas a registrace se nikdy nepřepisují. */
-function cb_zarizeni_push_vysledek(mysqli $db, string $app, int $user, int $type, int $device, bool $ok, ?int $http, ?string $reason, ?int $subscription = null): void
+function cb_zarizeni_push_vysledek(mysqli $db, string $app, int $user, int $type, int $device, bool $ok, ?int $http, ?string $reason, ?int $subscription = null): int
 {
     $detail=($http===null?'HTTP nezjištěno':'HTTP '.$http).'; '.($ok?'Přijato poskytovatelem.':cb_zarizeni_bezpecny_duvod($reason ?: 'Důvod poskytovatel nesdělil.'));
-    cb_zarizeni_udalost($db,$app,$user,$type,$device,$ok?'push_prijat':'push_selhal',$detail,null,$subscription,'',$ok?'ok':'fail');
+    return cb_zarizeni_udalost($db,$app,$user,$type,$device,$ok?'push_prijat':'push_selhal',$detail,null,$subscription,'',$ok?'ok':'fail');
 }
 
 /** Historické endpointy nikdy nevracíme jako aktuální; registry IS a aplikací zůstávají oddělené. */

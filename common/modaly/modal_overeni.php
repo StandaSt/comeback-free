@@ -7,7 +7,9 @@ declare(strict_types=1);
  * Registraci neruší při chybě push; nabídne QR a přímý přihlašovací e-mail bez nové registrace.
  * Žádost o změnu mobilu odesílá jednou a ihned zobrazuje probíhající odesílání e-mailu.
  * Při nejasném rozpoznání nabízí okamžitou místní změnu zobrazení bez zásahu do kontroly 2FA.
- * U nerozpoznaného mobilu vysvětlí obnovu stávajícího rozpoznání; nevybízí k opakované registraci.
+ * QR potvrzuje ověřený profil registrovaného telefonu účtu; výměna i e-mailový vstup mají vlastní tlačítko.
+ * Odpočítává skutečnou zbývající platnost výzvy a po vypršení skryje informaci o odeslané notifikaci.
+ * Registrovanému telefonu automaticky opraví odběr stejně jako hlavní IS, bez nové registrace.
  */
 
 if (!empty($_SESSION['login_ok'])) {
@@ -19,6 +21,8 @@ $cbAuthOk = !empty($_SESSION['cb_auth_ok']);
 $cb2faToken = (string)($_SESSION['cb_2fa_token'] ?? '');
 
 if ($cb2faToken !== '') {
+    require_once __DIR__.'/../lib/telefon_vstup.php';
+    $_SESSION['cb_telefon_cekani']=$cb2faToken;
     $pollMs = defined('CB_2FA_POLL_MS') ? (int)CB_2FA_POLL_MS : 2000;
 
     $pairUrl = cb_module_url('provoz') . 'mobil/mobil_overeni.php?t=' . rawurlencode($cb2faToken);
@@ -43,47 +47,39 @@ if ($cb2faToken !== '') {
           </div>
         </div>
 
+        <?php if(!empty($_SESSION['cb_flash'])): ?><p role="alert"><?= h((string)$_SESSION['cb_flash']) ?></p><?php unset($_SESSION['cb_flash']);endif; ?>
         <div id="cb2faZarizeniVolba"></div>
         <div class="modal-center">
           <div class="modal-box">
             <p class="modal-copy" style="text-align:center;">Máte registrované zařízení.</p>
-            <?php if (($_SESSION['wait_spy_info']['typ']??'')==='mobil' && !empty($_SESSION['cb_2fa_push_odeslan'])): ?>
-            <p class="modal-copy" role="status">Omlouváme se za komplikace. Tento prohlížeč teď nedokážeme rozpoznat, ale váš telefon zůstává zaregistrovaný. Potvrďte přihlášení v aktuální notifikaci na tomto telefonu. Tím obnovíme jeho rozpoznání. Nová registrace není potřeba.</p>
-            <?php endif; ?>
             <?php if (!empty($_SESSION['cb_2fa_push_odeslan'])): ?>
-            <p class="modal-copy" style="text-align:center;">Na vaše registrované zařízení byla odeslána ověřovací notifikace.</p>
+            <p class="modal-copy" id="cb2faPushInfo" style="text-align:center;">Na vaše registrované zařízení byla odeslána ověřovací notifikace.</p>
             <?php else: ?>
             <p class="modal-copy" role="alert">Ověřovací notifikaci se nepodařilo doručit. Registrace telefonu zůstává platná. Přihlášení potvrďte načtením QR kódu svým registrovaným telefonem.</p>
-            <form method="post" action="<?= h(cb_root_url('')) ?>">
-              <input type="hidden" name="cb_action" value="prihlaseni_email">
-              <input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>">
-              <button class="modal-btn" type="submit">Přihlásit odkazem v e-mailu</button>
-            </form>
             <?php endif; ?>
-            <div class="modal-status modal-status-center" id="cb2faStatus">Na potvrzení přihlášení zbývá: --:--</div>
+            <form method="post" action="<?= h(cb_root_url('common/lib/prihlaseni_email_odeslat.php')) ?>"><input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>"><button class="modal-btn" type="submit">Přihlásit se přes email</button></form>
+            <div class="modal-status modal-status-center" id="cb2faStatus">Načítám zbývající čas potvrzení…</div>
           </div>
 
           <div class="modal-divider"></div>
 
           <div>
             <p class="modal-sub modal-copy-wide">
-              QR slouží k potvrzení přihlášení již rozpoznaným telefonem. Pokud se rozpoznání telefonu obnovuje,
-              otevřete aktuální přihlašovací notifikaci. Novou registraci kvůli tomu nepotřebujete.
+              Pokud notifikace nedorazila, načtěte tento QR kód svým registrovaným telefonem.
             </p>
             <div class="modal-qr modal-qr-main" id="cb2faQr"></div>
-            <details><summary class="modal-copy">Používáte nový telefon?</summary>
-            <p class="modal-copy">Tato volba slouží pouze k výměně telefonu. Rozpoznání současného telefonu obnovíte potvrzením přihlašovací notifikace.</p>
-            <form method="post" action="<?= h(cb_root_url('')) ?>" id="cbChangeMobileForm">
-              <input type="hidden" name="cb_action" value="zmena_telefonu_email">
+            <p class="modal-copy" style="text-align:center;">Mám nový telefon,<br>chci si ho registrovat v IS.</p>
+            <p class="modal-copy">Po ověření nového telefonu se ukončí všechny dosavadní registrace a jejich prohlížeče.</p>
+            <form method="post" action="<?= h(cb_root_url('common/lib/vymena_email_odeslat.php')) ?>" id="cbChangeMobileForm">
               <input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>">
               <button class="modal-btn" type="submit">Mám nový telefon</button>
             </form>
-            </details>
           </div>
         </div>
       </div>
     </div>
 
+    <?php require __DIR__.'/../includes/push_obnova_skript.php'; ?>
     <script src="<?= h(cb_public_url('js/qrcode.min.js')) ?>"></script>
     <script src="<?= h(cb_public_url('js/zarizeni.js') . '?v=' . filemtime(__DIR__ . '/../js/zarizeni.js')) ?>"></script>
     <script>window.CB_ZARIZENI?.mount(document.getElementById('cb2faZarizeniVolba'));</script>
@@ -97,6 +93,28 @@ if ($cb2faToken !== '') {
         var obnoveniTimeout = null;
         var kontrolaZastavena = false;
         var changeForm = document.getElementById('cbChangeMobileForm');
+        var pushInfo = document.getElementById('cb2faPushInfo');
+        var potvrzeniDo = null;
+        var odpocetInterval = null;
+
+        /* Čas vychází z platnosti v DB; načtení stránky ani polling nezahájí nové dvě minuty. */
+        function zobrazOdpocet(){
+          if (kontrolaZastavena || potvrzeniDo === null) return;
+          var zbyva = Math.max(0, Math.ceil((potvrzeniDo - Date.now()) / 1000));
+          if (zbyva === 0) {
+            if (pushInfo) pushInfo.hidden = true;
+            setTxt('Platnost potvrzení vypršela. Můžete použít email nebo zahájit nové přihlášení.');
+          } else if (obnoveniDo === 0) {
+            setTxt('Na potvrzení přihlášení zbývá: ' + fmt(zbyva));
+          }
+        }
+
+        /* Dokončený nebo odesílaný krok již odpočet nesmí přepsat. */
+        function zastavOdpocet(){
+          potvrzeniDo = null;
+          if (odpocetInterval !== null) clearInterval(odpocetInterval);
+          odpocetInterval = null;
+        }
 
         /* První odeslání ihned zamkne formulář; polling nesmí během SMTP přesměrovat stránku. */
         if (changeForm) changeForm.addEventListener('submit', function(event){
@@ -106,6 +124,7 @@ if ($cb2faToken !== '') {
           var button = changeForm.querySelector('button[type="submit"]');
           if (button) { button.disabled = true; button.textContent = 'Odesílám ověřovací e-mail…'; }
           kontrolaZastavena = true;
+          zastavOdpocet();
           if (kontrolaInterval !== null) clearInterval(kontrolaInterval);
           ukonciObnoveni();
           setTxt('Odesílám ověřovací e-mail…');
@@ -137,6 +156,7 @@ if ($cb2faToken !== '') {
         /* Zastavi kontrolu po vyprseni obnovovaciho intervalu. */
         function ukonciKontroluPoChybe(){
           kontrolaZastavena = true;
+          zastavOdpocet();
           if (kontrolaInterval !== null) {
             clearInterval(kontrolaInterval);
             kontrolaInterval = null;
@@ -185,6 +205,7 @@ if ($cb2faToken !== '') {
               }
               ukonciObnoveni();
               if (j.stav === 'ok') {
+                zastavOdpocet();
                 setTxt('Přístup schválen - načítám modul');
                 setTimeout(function(){
                   window.location.href = '<?= h($targetUrl) ?>';
@@ -192,17 +213,19 @@ if ($cb2faToken !== '') {
                 return;
               }
               if (j.stav === 'ne') {
+                zastavOdpocet();
                 setTxt('Přístup zamítnut. Přesměrovávám…');
                 window.location.href = '<?= h($loginUrl) ?>';
                 return;
               }
               if (j.stav === 'exp') {
-                setTxt('Vypršelo. Přesměrovávám…');
-                window.location.href = '<?= h($loginUrl) ?>';
+                potvrzeniDo = Date.now();
+                zobrazOdpocet();
                 return;
               }
               if (typeof j.zbyva_sec === 'number') {
-                setTxt('Na potvrzení přihlášení zbývá: ' + fmt(j.zbyva_sec));
+                potvrzeniDo = Date.now() + Math.max(0, j.zbyva_sec) * 1000;
+                zobrazOdpocet();
                 return;
               }
               setTxt('Na potvrzení přihlášení zbývá: --:--');
@@ -214,13 +237,18 @@ if ($cb2faToken !== '') {
 
         if (btnX) {
           btnX.addEventListener('click', function(){
+            kontrolaZastavena = true;
+            zastavOdpocet();
             fetch('<?= h($cancelUrl) ?>', { cache: 'no-store' })
               .then(function(){ window.location.href = '<?= h($loginUrl) ?>'; })
               .catch(function(){ window.location.href = '<?= h($loginUrl) ?>'; });
           });
         }
 
+        /* Samostatná čtecí kontrola oznámí PC e-mail vyžádaný na mobilu i po krátké expiraci 2FA. */
+        setInterval(function(){if(kontrolaZastavena)return;fetch(<?= json_encode(cb_root_url('common/lib/telefon_qr_stav.php'),JSON_UNESCAPED_SLASHES) ?>,{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){if(j.email)window.location.href=<?= json_encode(cb_login_url()) ?>;}).catch(function(){});},2500);
         kontrola2fa();
+        odpocetInterval = setInterval(zobrazOdpocet, 1000);
         kontrolaInterval = setInterval(kontrola2fa, <?= (int)$pollMs ?>);
       })();
     </script>

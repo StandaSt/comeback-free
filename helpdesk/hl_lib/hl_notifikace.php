@@ -1,5 +1,6 @@
 <?php
 // Ucel souboru: Uklada HelpDesk notifikace a odesila push s uplnym podepsanym odkazem na detail tiketu.
+// Technické doručení a opakování předává společné službě.
 declare(strict_types=1);
 
 require_once __DIR__ . '/hl_prava.php';
@@ -89,7 +90,7 @@ function cb_helpdesk_push_body(string $typ, string $text = ''): string
     };
 }
 
-/** Odesle prijemci zpravu s uplnou podepsanou adresou konkretni HelpDesk notifikace. */
+/** Odešle zprávu aktuálním společným odběrem a výsledek sváže s touto verzí. */
 function cb_helpdesk_push_odeslat(int $idUser, int $idNotifikace, string $typ, string $text): void
 {
     global $PROSTREDI;
@@ -102,92 +103,26 @@ function cb_helpdesk_push_odeslat(int $idUser, int $idNotifikace, string $typ, s
         return;
     }
 
-    if (!defined('CB_VAPID_PUBLIC') || !defined('CB_VAPID_PRIVATE') || !defined('CB_VAPID_SUBJECT')) {
-        return;
-    }
-
-    if (!cb_push_has_vendor()) {
-        return;
-    }
-
+    $request = ['zdroj'=>'helpdesk','druh'=>'helpdesk_'.$typ,'aplikace'=>'is','prijemce'=>$idUser,
+        'klic'=>'helpdesk:'.$idNotifikace,'vazba'=>$idNotifikace,'vyprsi'=>time()+86400];
     $devices = cb_push_load_devices($idUser);
-    if ($devices === []) {
+    if (!$devices) {
+        cb_notifikace_bez_pokusu(db(), $request, 'Není uložen použitelný odběr.', ihned:false);
         return;
     }
-
     $token = cb_helpdesk_push_token_make($idUser, $idNotifikace);
     if ($token === '') {
+        cb_notifikace_bez_pokusu(db(), $request, 'Nelze připravit ověřený odkaz na tiket.', ihned:false);
         return;
     }
-
-    require_once __DIR__ . '/../../../vendor/autoload.php';
-
-    $auth = [
-        'VAPID' => [
-            'subject' => (string)CB_VAPID_SUBJECT,
-            'publicKey' => (string)CB_VAPID_PUBLIC,
-            'privateKey' => (string)CB_VAPID_PRIVATE,
-        ],
+    $payload = [
+        'type'=>'HELPDESK',
+        'title'=>'Comeback',
+        'body'=>cb_helpdesk_push_body($typ, $text),
+        'url'=>cb_notifikace_detail('helpdesk',['t'=>$token]),
     ];
-
-    $webPush = new Minishlink\WebPush\WebPush($auth);
-    $payload = json_encode([
-        'type' => 'HELPDESK',
-        'title' => 'Comeback',
-        'body' => cb_helpdesk_push_body($typ, $text),
-        // Mobilni detail je fyzicky v modulu Provoz; aktualni modul HelpDesk by vytvoril neexistujici cestu.
-        'url' => cb_push_url_abs(cb_module_url('provoz') . 'mobil/mobil_helpdesk.php?t=' . rawurlencode($token)),
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if (!is_string($payload) || $payload === '') {
-        return;
-    }
-
-    foreach ($devices as $d) {
-        $stav = 'ok';
-        $httpStatus = null;
-        $chyba = null;
-
-        try {
-            $sub = Minishlink\WebPush\Subscription::create([
-                'endpoint' => $d['endpoint'],
-                'publicKey' => $d['klic_public'],
-                'authToken' => $d['klic_auth'],
-            ]);
-
-            $report = $webPush->sendOneNotification($sub, $payload);
-
-            if ($report) {
-                $ok = $report->isSuccess();
-                if (!$ok) {
-                    $stav = 'fail';
-                }
-
-                $code = $report->getResponse() ? $report->getResponse()->getStatusCode() : null;
-                if (is_int($code)) {
-                    $httpStatus = $code;
-                }
-
-                if (!$ok) {
-                    $reason = $report->getReason();
-                    $chyba = is_string($reason) && $reason !== '' ? $reason : 'Push fail';
-                }
-            } else {
-                $stav = 'fail';
-                $chyba = 'Push: bez reportu';
-            }
-        } catch (Throwable $e) {
-            $stav = 'fail';
-            $chyba = $e->getMessage();
-        }
-
-        cb_push_audit_try_insert(
-            $idUser,
-            (int)($d['id'] ?? 0),
-            'helpdesk_' . $typ,
-            $stav,
-            $httpStatus,
-            $chyba
-        );
+    foreach ($devices as $device) {
+        cb_notifikace_odeslat(db(), $request, (int)$device['id'], $payload, false);
     }
 }
 

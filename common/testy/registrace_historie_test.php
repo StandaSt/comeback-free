@@ -100,8 +100,13 @@ foreach([false,true] as $change){
     db()->pairs[10]['zmena_telefonu']=$change?1:0;db()->pairs[10]['nahrazuje_id']=$change?70:0;
     db()->pairs[11]=array_replace(db()->pairs[10],['id'=>11,'token_hash'=>hash('sha256',str_repeat('e',64))]);
     $first=cb_pair_complete(db(),str_repeat('c',64),$validSub,'Android');
+    $_SESSION['cb_registrace_cil']['pokus']=hash('sha256',str_repeat('e',64));
     $second=cb_pair_complete(db(),str_repeat('e',64),$validSub,'Android');
     foreach([$first,$second] as $index=>$device){
+        if($change && $index===1){
+            historie_over(!cb_duveryhodne_zarizeni_uloz_cookie(db(),7,$device,'registrace') && db()->devices[$device]['aktivni']===0,'Dokončená výměna zruší i druhý rozpracovaný starý profil.');
+            continue;
+        }
         cb_duveryhodne_zarizeni_uloz_cookie(db(),7,$device,'registrace');
         $_COOKIE[cb_duveryhodne_zarizeni_cookie_nazev()]=historie_vrat_cookie(7,$device,'registrace');
         cb_duveryhodne_zarizeni_potvrd_cookie(db(),7,$device,'registrace');

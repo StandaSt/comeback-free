@@ -2,7 +2,7 @@
  * Ucel souboru: Definuje vzhled spolecnych modalnich oken a prihlasovacich stranek.
  * Velikosti pisma vychazeji z pevne typograficke skaly aplikace.
  * Prihlasovaci volby mobil/e-mail maji vlastni ikony primo v popisku.
- * Samostatny stav odeslaneho prihlasovaciho e-mailu zobrazuje pouze text.
+ * Volby telefonu a informace o e-mailu mají oddělené formuláře s dostatečným odstupem.
  * QR zaloha schvaleni prihlaseni zustava viditelna i na dotykovych zarizenich.
  * Mobilní zobrazení přihlašovacích modálů lze při nejasné identifikaci změnit ihned místní volbou.
  */
@@ -1138,3 +1138,9 @@ html.cb-device-mobile .modal-login-page .modal-copy,
 html.cb-device-mobile .modal-login-page .modal-status-center {
   font-size: 16px;
 }
+
+/* Dlouhá skutečná e-mailová adresa se musí vejít i do úzkého telefonu bez překrytí dalších voleb. */
+.modal-telefon-volba > form { margin: 12px 0; }
+.modal-telefon-volba > a.modal-btn { display: flex; margin-top: 12px; text-decoration: none; }
+.modal-telefon-volba .modal-btn { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; box-sizing: border-box; }
+.modal-telefon-volba p { overflow-wrap: anywhere; }

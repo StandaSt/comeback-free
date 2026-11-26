@@ -1,4 +1,4 @@
-/* Účel: Společné tooltipy IS; text i tabulky se vejdou do okna, graf objednávek ukazuje podrobnosti pod názvy poboček. */
+/* Účel: Společné tooltipy IS; text i tabulky se vejdou do okna, podrobnosti objednávek sdílejí pravý horní roh bloku. */
 'use strict';
 
 (function (w, d) {
@@ -44,26 +44,28 @@
     ];
   }
 
-  // Tooltip grafu zacina cca 10 px pod nazvy: odecteme spodni rezervu grafu 25 px a pridame mezeru 10 px.
-  // Vodorovne centrujeme na blok nebo zadany sloupec a hlidame jeho okraje.
-  function positionBelowRect(boundaryRect, panel, centerX = boundaryRect.left + boundaryRect.width / 2, chartRect = null) {
-    const left = Math.max(8, boundaryRect.left);
-    const top = chartRect ? chartRect.bottom - 25 + 10 : boundaryRect.bottom + 6;
+  // Karty zarovnáme pod spouštěč souhrnu, aby nadpis i spouštěč zůstaly dostupné.
+  function positionTopRight(block, panel) {
+    const gap = 10;
+    const bounds = block.getBoundingClientRect();
+    const anchor = block.querySelector('[data-tooltip-position="block-top-right"]');
+    const left = Math.max(gap, bounds.left + gap);
+    const right = Math.min(bounds.right, w.innerWidth) - gap;
+    const top = Math.max(gap, (anchor ? anchor.getBoundingClientRect().bottom : bounds.top) + 4);
+    const bottom = Math.min(bounds.bottom, w.innerHeight) - gap;
     panel.style.boxSizing = 'border-box';
-    panel.style.maxWidth = `${Math.max(0, Math.min(boundaryRect.width, w.innerWidth - left - 8))}px`;
-    panel.style.maxHeight = `${Math.max(80, w.innerHeight - top - 8)}px`;
+    panel.style.maxWidth = `${Math.max(0, right - left)}px`;
+    panel.style.maxHeight = `${Math.max(0, bottom - top)}px`;
     panel.style.overflow = 'auto';
     panel.dataset.tooltipScroll = '1';
     const width = panel.getBoundingClientRect().width;
-    const right = Math.min(boundaryRect.right, w.innerWidth - 8);
-    const centeredLeft = Math.max(left, Math.min(centerX - width / 2, right - width));
-    return [centeredLeft, top];
+    return [Math.max(left, right - width), top];
   }
 
   // Souhrn pouzije vyslovne umisteni grafu; ostatnim tooltipum se pravidla nemeni.
   function positionChartPanel(target, panel) {
-    const below = target.dataset.tooltipPosition === 'chart-bottom';
-    if (!below && target.dataset.tooltipPosition !== 'chart-right') return;
+    const topRight = target.dataset.tooltipPosition === 'block-top-right';
+    if (!topRight && target.dataset.tooltipPosition !== 'chart-right') return;
 
     const root = target.closest('.provoz_prehled_online_root');
     const canvas = root instanceof HTMLElement ? root.querySelector('[data-graf-canvas="1"]') : null;
@@ -73,8 +75,8 @@
     panel.style.right = 'auto';
     const panelRect = panel.getBoundingClientRect();
     const block = target.closest('.blok_online');
-    const position = below && block instanceof HTMLElement
-      ? positionBelowRect(block.getBoundingClientRect(), panel, undefined, canvas.getBoundingClientRect())
+    const position = topRight && block instanceof HTMLElement
+      ? positionTopRight(block, panel)
       : positionOutsideRect(canvas.getBoundingClientRect(), panelRect.width, panelRect.height);
     panel.style.left = `${Math.round(position[0])}px`;
     panel.style.top = `${Math.round(position[1])}px`;
@@ -229,7 +231,9 @@
       const panel = tooltip.querySelector('[data-tooltip-panel="1"], .provoz_tooltip_panel');
       if (!(panel instanceof HTMLElement)) return;
 
+      let closeTimer;
       const showPanel = () => {
+        clearTimeout(closeTimer);
         panel.classList.add('provoz_tooltip_panel_visible');
         positionChartPanel(tooltip, panel);
       };
@@ -237,7 +241,8 @@
 
       tooltip.addEventListener('mouseenter', showPanel);
       tooltip.addEventListener('focusin', showPanel);
-      tooltip.addEventListener('mouseleave', hidePanel);
+      // Krátká prodleva umožní přejet ze spouštěče přes mezeru do rolovatelné tabulky.
+      tooltip.addEventListener('mouseleave', () => { closeTimer = setTimeout(hidePanel, 180); });
       tooltip.addEventListener('focusout', hidePanel);
     });
   }
@@ -245,7 +250,7 @@
   CB_TOOLTIP.init = init;
   CB_TOOLTIP.hideAll = hideAllTooltips;
   CB_TOOLTIP.positionOutsideRect = positionOutsideRect;
-  CB_TOOLTIP.positionBelowRect = positionBelowRect;
+  CB_TOOLTIP.positionTopRight = positionTopRight;
 
   d.addEventListener('pointerdown', (event) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -264,7 +269,7 @@
   });
   // Rolování velké tabulky tooltip nezavírá; posun podkladové stránky ano.
   w.addEventListener('scroll', (event) => {
-    // Podrobnosti pod grafem mohou mit vlastni rolovani pri mensim okne.
+    // Podrobnosti objednávek mohou mít vlastní rolování při menším okně.
     if (event.target instanceof HTMLElement && event.target.dataset.tooltipScroll === '1') return;
     if (!(floatingPanel && event.target instanceof Node && floatingPanel.contains(event.target))) hideAllTooltips();
   }, true);

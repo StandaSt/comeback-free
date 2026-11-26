@@ -7,6 +7,8 @@ declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+// Právo 223 rozšiřuje přístup aktéra na všechny pobočky vlastní firmy.
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 require_once __DIR__ . '/denni_report_data.php';
 require_once __DIR__ . '/../db/db_zapis_denni_report.php';
@@ -16,6 +18,7 @@ const CB_VYROBA_REPORT_SLOT = 3; // Stejná technická hodnota jako u importovan
 
 function cb_vyroba_user_has_branch(mysqli $conn, int $idPerson): bool
 {
+    if (cb_pobocky_223_firma($conn, $idPerson) > 0) return cb_pobocky_223_ma_pobocku($conn, $idPerson, CB_VYROBA_ID_POB);
     $stmt = $conn->prepare('SELECT 1 FROM hr_person hp WHERE hp.id_person = ? AND hp.aktivni = 1 AND (EXISTS (SELECT 1 FROM ' . cb_hr_pracoviste_sql($conn) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = ? AND prac.platny = 1)) LIMIT 1');
     $branch = CB_VYROBA_ID_POB;
     $stmt->bind_param('ii', $idPerson, $branch);
@@ -44,6 +47,10 @@ function cb_vyroba_should_render(mysqli $conn, int $idPerson): bool
 /** @return array<int,string> */
 function cb_vyroba_allowed_branches(mysqli $conn, int $idPerson): array
 {
+    // Převzatá identita nesmí přimíchat původní pobočky správce z jiné firmy.
+    if (cb_pobocky_223_firma($conn, $idPerson) > 0) {
+        return array_column(cb_db_user_pobocky($conn, $idPerson, true), 'nazev', 'id_pob');
+    }
     $stmt = $conn->prepare('SELECT p.id_pob, p.nazev FROM pobocka p INNER JOIN hr_person hp ON hp.id_person = ? AND hp.aktivni = 1 WHERE p.aktivni = 1 AND (EXISTS (SELECT 1 FROM ' . cb_hr_pracoviste_sql($conn) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = p.id_pob AND prac.platny = 1)) ORDER BY p.id_pob');
     $stmt->bind_param('i', $idPerson);
     $stmt->execute();
@@ -213,7 +220,7 @@ function cb_vyroba_save(mysqli $conn, int $actorId, array $post): void
     if ($existingId > 0 && (int)($existingReport['zdroj'] ?? 0) === 1) {
         throw new CbUserVisibleException('Historický report z Google je pouze ke čtení.');
     }
-    if ($existingId > 0 && (!cb_denni_report_ma_pravo(CB_DENNI_REPORT_EDITOVAT_PRAVO) || !cb_vyroba_user_main_branch($conn, $actorId))) {
+    if ($existingId > 0 && (!cb_denni_report_ma_pravo(CB_DENNI_REPORT_EDITOVAT_PRAVO) || (!cb_vyroba_user_main_branch($conn, $actorId) && !cb_pobocky_223_ma_pobocku($conn, $actorId, CB_VYROBA_ID_POB)))) {
         throw new CbUserVisibleException('Nemáš právo opravit již uložený report výroby.');
     }
     foreach ((array)($existing['people_rows'] ?? []) as $existingPerson) {

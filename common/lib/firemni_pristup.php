@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 /*
  * Účel souboru: Jednotně určuje firemní rozsah uživatele podle jeho domovské
- * firmy, role a stromu firem. Neřeší HTML ani změny pracovních poměrů.
+ * firmy, role a stromu firem. Provoz a HR mohou zapnout přednostní rozsah 223 vlastní firmy.
+ * Neřeší HTML ani změny pracovních poměrů.
  * Pri vyvojovem prebrani prav cte rozsah ze snimku session, identitu nemeni.
  */
 require_once __DIR__ . '/prebrani_prav.php';
+require_once __DIR__ . '/pobocky_pravo_223.php';
 
 /** @return array{id_firma:int,admin:bool,top_management:bool} */
 function cb_firemni_pristup_uzivatel(mysqli $db, int $idUser): array
@@ -34,8 +36,11 @@ function cb_firemni_pristup_uzivatel(mysqli $db, int $idUser): array
 }
 
 /** @return int[] */
-function cb_firemni_pristup_firmy(mysqli $db, int $idUser): array
+function cb_firemni_pristup_firmy(mysqli $db, int $idUser, bool $provozHr = false): array
 {
+    // Ostatní moduly si zachovávají vlastní rozsah; 223 se zapíná jen pro Provoz a HR.
+    $allCompany = $provozHr ? cb_pobocky_223_firma($db, $idUser) : 0;
+    if ($allCompany > 0) return [$allCompany];
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         return $profile['firmy'];
     }
@@ -85,9 +90,10 @@ function cb_firemni_pristup_je_admin(mysqli $db, int $idUser): bool
     return cb_firemni_pristup_uzivatel($db, $idUser)['admin'];
 }
 
-function cb_firemni_pristup_ma_firmu(mysqli $db, int $idUser, int $idFirma): bool
+function cb_firemni_pristup_ma_firmu(mysqli $db, int $idUser, int $idFirma, bool $provozHr = false): bool
 {
-    return $idFirma > 0 && in_array($idFirma, cb_firemni_pristup_firmy($db, $idUser), true);
+    // Kontrola zápisu používá stejný volitelný rozsah jako nabídka firem.
+    return $idFirma > 0 && in_array($idFirma, cb_firemni_pristup_firmy($db, $idUser, $provozHr), true);
 }
 
 function cb_firemni_pristup_muze_osobu(mysqli $db, int $idUser, int $idPerson): bool

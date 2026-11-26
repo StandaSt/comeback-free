@@ -3,7 +3,9 @@
  * Ucel souboru: Vypise konfiguraci a JS spolecne HTML kostry vcetne instalacniho pruvodce Co-Tymu.
  * Filtr poboček Top reportu obnovuje jen svůj blok a funguje i po částečné navigaci.
  * E-mail se inicializuje pouze ve vlastni PP a chrani rozepsane odpovedi.
- * Poradi skriptu je zavisle na soucasne aplikaci a odpovida puvodnimu rozlozeni.
+ * Rozdily reportu meni filtry pouze uvnitr PP bez spousteni aktualizace Restie.
+ * Docasny prepocet MT v Nastaveni ukazuje skutecny prubeh a potvrzeny vysledek bez presmerovani.
+ * Poradi skriptu je zavisle na soucasne aplikaci; verze vykreslovače grafů se řídí časem změny souboru.
  * Historie Franty ma oddelenou obsluhu zobrazeni a navratu do stranky.
  * Menu a jeho oprávnění dodává společná PHP příprava HTML šablon; konfigurace neobsahuje druhý seznam položek.
  * Směny, E-mail a Úkoly při plném otevření použijí hotový serverový obsah; další GET nesmí zahodit stav formulářů.
@@ -22,6 +24,7 @@
  * Správa Úkolů ukládá pole automaticky; kalendář má vlastní dialog a filtrovatelné checkboxy účastníků.
  * Správa Úkolů porovnává role a schopnosti ve všech levelech; zdroj vztahů a mobilní sloupce přepíná bez zápisů.
  * Co-Tym inicializuje jen vlastni koren a vlastni service worker v rozsahu /ukoly/.
+ * Obnova oznámení IS používá vlastní worker a podepsanou identitu telefonu.
  */
 declare(strict_types=1);
 
@@ -43,6 +46,8 @@ window.CB_RESTIA_AFTER_LOGIN = <?= !empty($_SESSION['cb_restia_po_loginu']) ? 't
 // Fronta patří skutečnému loginu, nikoliv převzatému profilu práv.
 window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index.php?cb_aktivita=1'),'owner'=>(string)(int)($_SESSION['cb_id_login'] ?? 0).':'.$cbNavUserId] : null,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR) ?>;
 </script>
+<?php // Obnova odběru nepřeregistruje telefon a při návratu z nastavení dotáhne uložení. ?>
+<?php require __DIR__.'/push_obnova_skript.php'; ?>
 <?php // Společný přehled vydání zůstává dostupný i po výměně menu modulu. ?>
 <?php require __DIR__ . '/../modaly/modal_verze.php'; ?>
 <script src="<?= h(cb_public_url('js/verze.js') . '?v=' . filemtime(__DIR__ . '/../js/verze.js')) ?>" defer></script>
@@ -68,8 +73,8 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <script src="<?= h(cb_public_url('js/resize_graf.js')) ?>"></script>
 <?php // Online graf objednavek. ?>
 <script src="<?= h(cb_asset_url('js/objednavky_online_graf.js')) ?>"></script>
-<?php // Vykresleni grafu modulu Provoz. ?>
-<script src="<?= h(cb_public_url('js/vykresleni_grafu.js')) ?>"></script>
+<?php // Verze zajistí načtení aktuálního vykreslovače i po dřívějším uložení v prohlížeči. ?>
+<script src="<?= h(cb_public_url('js/vykresleni_grafu.js') . '?v=' . (string)filemtime(__DIR__ . '/../js/vykresleni_grafu.js')) ?>"></script>
 <?php // Online data Restia. ?>
 <script src="<?= h(cb_asset_url('js/restia_online.js')) ?>"></script>
 <?php // Denni report Restia. ?>
@@ -94,6 +99,8 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <?php // Kontrola trzeb se inicializuje i po vymene pracovni plochy Provozu. ?>
 <script src="<?= h(cb_module_asset_url('js/kontrola_trzeb.js', 'provoz') . '?v=' . (string)filemtime(__DIR__ . '/../../provoz/js/kontrola_trzeb.js')) ?>"></script>
 <script src="<?= h(cb_asset_url('js/filtry.js')) ?>"></script>
+<script src="<?= h(cb_module_asset_url('js/rozdily_reportu.js', 'provoz') . '?v=' . filemtime(__DIR__ . '/../../provoz/js/rozdily_reportu.js')) ?>"></script>
+<script src="<?= h(cb_module_asset_url('js/make_time_prepocet.js', 'provoz') . '?v=' . filemtime(__DIR__ . '/../../provoz/js/make_time_prepocet.js')) ?>"></script>
 <?php // Export prehledu smen. ?>
 <script src="<?= h(cb_asset_url('js/prehled_smen_export.js')) ?>"></script>
 <?php // E-mailovy export nezadanych dennich reportu. ?>
@@ -177,6 +184,8 @@ window.CB_MODULY_NAVIGACE = {
 <script src="<?= h(cb_root_url('administrace/admin_js/admin_diagnostika.js').'?v='.filemtime(__DIR__.'/../../administrace/admin_js/admin_diagnostika.js')) ?>" defer></script>
 <script src="<?= h(cb_root_url('ukoly/uk_js/uk_detail.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_detail.js')) ?>" defer></script>
 <script src="<?= h(cb_root_url('ukoly/uk_js/uk_tym.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_tym.js')) ?>" defer></script>
+<?php /* Výběr řešitelů se aktivuje jen na formulářích Co-Týmu. */ ?>
+<script src="<?= h(cb_root_url('ukoly/uk_js/uk_tym_vyber_lidi.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_tym_vyber_lidi.js')) ?>" defer></script>
 <?php // Průvodce instalací inicializuje i QR v menu vyměněném společnou navigací. ?>
 <script src="<?= h(cb_root_url('ukoly/uk_js/uk_tym_instalace.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_tym_instalace.js')) ?>" defer></script>
 <script src="<?= h(cb_root_url('ukoly/uk_js/uk_ucastnici.js').'?v='.filemtime(__DIR__.'/../../ukoly/uk_js/uk_ucastnici.js')) ?>" defer></script>

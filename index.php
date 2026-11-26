@@ -9,7 +9,10 @@
  * Otazku na umisteni pobockoveho PC predava samostatnemu vstupu pred zobrazenim IS.
  * Přehled změn IS a jejich uložení vyřizuje před HTML společný vstup verzování.
  * Vyzvu PIN podle nastaveni uctu a povinnou prvni zmenu vyrizuje pred HTML oddeleny vstup.
+ * Samostatné volby telefonu a odeslaný e-mail nikdy samy nevydávají přihlášení ani registraci.
  * Čtecí obnova hlavičky ukládá ověřenou session před výpočtem, aby neblokovala ostatní požadavky stejného uživatele.
+ * Po odeslání resetovacího e-mailu zachová potvrzení namísto opakovaného formuláře.
+ * Obnovu push odběru ověřeného telefonu vyřizuje před přihlášením bez změny jeho registrace.
  */
 declare(strict_types=1);
 
@@ -19,7 +22,14 @@ require_once __DIR__ . '/common/lib/ochrana_crf.php';
 require_once __DIR__ . '/common/lib/app.php';
 require_once __DIR__ . '/common/lib/system.php';
 require_once __DIR__ . '/common/config/secrets.php';
+require_once __DIR__ . '/common/lib/push_obnova_http.php';
 require_once __DIR__ . '/common/lib/json_registrace.php';
+require_once __DIR__ . '/common/lib/telefon_vstup.php';
+if(($_GET['zavrit_telefon']??'')==='1'){
+    if(empty($_SESSION['login_ok']) && !empty($_SESSION['cb_auth_ok']))cb_session_forget_auth();
+    unset($_SESSION['cb_email_opakovat'],$_SESSION['cb_vstup_volba'],$_SESSION['cb_login_email_odeslan'],$_SESSION['cb_telefon_cekani']);
+    header('Location: '.cb_login_url(),true,303);exit;
+}
 require_once __DIR__ . '/common/lib/prvni_vstup.php';
 require_once __DIR__ . '/common/lib/prebrani_prav_handler.php';
 require_once __DIR__ . '/common/lib/obnoveni_hesla.php';
@@ -218,7 +228,10 @@ if (empty($_SESSION['login_ok']) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST
 
 if (empty($_SESSION['login_ok']) && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (string)($_POST['cb_action'] ?? '') === 'zapomenute_heslo') {
     try {
+        unset($_SESSION['cb_reset_email_odeslan']);
         $cbResetEmailSent = cb_obnoveni_hesla_odeslat(db(), trim((string)($_POST['email'] ?? '')));
+        // Potvrzení vzniká až po úspěšném odeslání a zůstane i po obnovení stránky.
+        if($cbResetEmailSent)$_SESSION['cb_reset_email_odeslan']=['email'=>trim((string)$_POST['email'])];
         $_SESSION['cb_flash'] = $cbResetEmailSent
             ? 'E-mail byl odeslán'
             : "Neznámý E-mail,\nkontaktujte admina IS";
@@ -559,6 +572,8 @@ if ($cbLoginBackgroundCount > 0) {
 <?php
 if (!empty($_SESSION['cb_login_email_odeslan'])) {
     require_once __DIR__ . '/common/modaly/modal_login_email_odeslan.php';
+} elseif (!empty($_SESSION['cb_vstup_volba'])) {
+    require_once __DIR__ . '/common/modaly/modal_telefon_volba.php';
 } elseif ($cb2faPending) {
     require_once __DIR__ . '/common/modaly/modal_overeni.php';
 } elseif (cb_obnoveni_hesla_zbyva() > 0) {
@@ -573,6 +588,8 @@ if (!empty($_SESSION['cb_login_email_odeslan'])) {
 } elseif (isset($_GET['zapomenute_heslo'])) {
     require_once __DIR__ . '/common/modaly/modal_ztracene_heslo.php';
 } else {
+    // Výslovný návrat k přihlášení ukončí zobrazení potvrzení resetovacího e-mailu.
+    unset($_SESSION['cb_reset_email_odeslan']);
     require_once __DIR__ . '/common/modaly/modal_login.php';
 }
 ?>

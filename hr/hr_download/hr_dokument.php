@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /*
- * Samostatny vystup souboru HR dokumentu bez vykresleni spolecneho HTML obalu.
+ * Chráněný náhled HR dokumentu i stažení originálu bez společného HTML obalu.
  * Pred odeslanim vzdy overi prihlaseni, prava a jednotny osobni rozsah HR.
  */
 
@@ -35,5 +35,6 @@ hr_stream_employee_document(
     db(),
     $idUser,
     max(0, (int)($_GET['id_dokument'] ?? 0)),
-    max(1, (int)($_GET['verze'] ?? 1))
+    max(1, (int)($_GET['verze'] ?? 1)),
+    ($_GET['stahnout'] ?? '') === '1'
 );

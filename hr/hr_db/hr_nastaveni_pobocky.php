@@ -1,4 +1,5 @@
 <?php
+// Pobočkový rozsah práva 223 má přednost a zůstává uvnitř vlastní firmy.
 declare(strict_types=1);
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
@@ -7,7 +8,7 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 /** @return array{firmy:array<int,array{id_firma:int,nazev:string}>,pobocky:array<int,array<string,mixed>>} */
 function hr_nastaveni_pobocky(mysqli $db, int $idUser): array
 {
-    $ids = cb_firemni_pristup_firmy($db, $idUser);
+    $ids = cb_firemni_pristup_firmy($db, $idUser, true);
     if ($ids === []) {
         return ['firmy' => [], 'pobocky' => []];
     }
@@ -45,7 +46,7 @@ function hr_nastaveni_pobocky(mysqli $db, int $idUser): array
 function hr_nastaveni_pobocka_pridat(mysqli $db, array $data, int $idUser): void
 {
     $idFirma = (int)($data['id_firma'] ?? 0);
-    if (!cb_firemni_pristup_ma_firmu($db, $idUser, $idFirma)) {
+    if (!cb_firemni_pristup_ma_firmu($db, $idUser, $idFirma, true)) {
         throw new CbUserVisibleException('Nemáte oprávnění přidat pobočku této firmě.');
     }
     $kod = trim((string)($data['kod'] ?? ''));
@@ -74,7 +75,7 @@ function hr_nastaveni_pobocka_zmenit_stav(mysqli $db, int $idPob, bool $aktivni,
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    if (!is_array($row) || !cb_firemni_pristup_ma_firmu($db, $idUser, (int)$row['id_firma'])) {
+    if (!is_array($row) || !cb_firemni_pristup_ma_firmu($db, $idUser, (int)$row['id_firma'], true)) {
         throw new CbUserVisibleException('Nemáte oprávnění změnit tuto pobočku.');
     }
     if (!$aktivni) {

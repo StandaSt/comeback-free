@@ -9,6 +9,7 @@ declare(strict_types=1);
  * - spustí session pouze pokud ještě neběží
  * - na CLI session nespouští, jen připraví prázdné $_SESSION
  * - pro pristup pri udrzbe rozlisuje skutecneho admina od jeho testovaciho profilu
+ * - u obnovy push měří dobu v session_start(), včetně čekání na relaci
  */
 
 function cb_session_je_lokalni_host(): bool
@@ -174,7 +175,11 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
         'samesite' => 'Lax',
     ]);
 
+    $cbMeasurePushSession=($_GET['cb_push_obnova']??'')==='1'
+        || basename((string)($_SERVER['SCRIPT_NAME']??''))==='uk_tym_push_obnova.php';
+    if ($cbMeasurePushSession) $cbSessionStart=hrtime(true);
     session_start();
+    if ($cbMeasurePushSession) $GLOBALS['cb_push_session_ms']=intdiv(hrtime(true)-$cbSessionStart,1000000);
 }
 
 cb_session_kontrola_udrzby();

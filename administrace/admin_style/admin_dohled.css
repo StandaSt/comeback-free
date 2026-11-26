@@ -1,0 +1,23 @@
+/* Systémový přehled: klikací řádky akcí a barevně odlišený kompaktní detail přes všechny sloupce kromě data. */
+.dh_panel{padding:4px 8px;min-width:0;font-size:var(--cb-font-12,12px)}
+.dh_filters{display:flex;flex-wrap:wrap;align-items:end;gap:5px 7px;padding:6px;border:1px solid var(--cb-border);border-radius:4px;background:var(--cb-bg-panel)}
+.dh_filters label{display:flex;flex:0 1 125px;min-width:0;flex-direction:column;gap:2px;font-weight:600}
+.dh_filters .dh_search{flex:1 1 190px}
+.dh_filters input,.dh_filters select,.dh_filters button{box-sizing:border-box;height:24px;min-height:0;padding:2px 5px;max-width:100%;min-width:0;border:1px solid var(--cb-border);border-radius:3px;font:inherit;background:var(--cb-bg-control);color:var(--cb-text-main)}
+.dh_filters button{cursor:pointer;background:var(--clr_modra_6);color:white}
+.dh_categories,.dh_paging{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:6px 0}
+.dh_categories a{padding:2px 6px;border:1px solid var(--cb-border);border-radius:4px;text-decoration:none;line-height:16px}
+.dh_categories a[aria-current]{font-weight:700;background:var(--cb-bg-control)}
+.dh_people{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}.dh_people a{padding:2px 4px;border:1px solid var(--cb-border);border-radius:3px}
+.dh_table_wrap{overflow:auto}.dh_table{width:100%;border-collapse:collapse;font-size:inherit;line-height:18px}
+.dh_table th,.dh_table td{padding:2px 5px;text-align:left;vertical-align:top;white-space:nowrap;border-bottom:1px solid var(--cb-border)}
+.dh_table th{background:var(--cb-bg-control)}
+/* Doplňující kategorie a aktuální adresy nezvyšují výšku každého řádku. */
+.dh_table small{display:inline;margin-left:5px;color:var(--cb-text-muted);font-size:inherit}
+.dh_table td:nth-child(3)>small{display:none}
+.dh_time{font-variant-numeric:tabular-nums}.dh_state_chyba td:nth-child(5),.dh_warning{color:var(--clr_cervena)}.dh_state_ok td:nth-child(5){color:var(--clr_zelena)}
+.dh_table details{min-width:45px}.dh_table details[open]{max-width:440px;white-space:normal;overflow-wrap:anywhere}.dh_table details p{margin:4px 0;line-height:1.35}.dh_table details small{margin-left:0}.dh_table summary{cursor:pointer}
+.dh_note{margin:4px 0;color:var(--cb-text-muted);line-height:1.3;font-size:var(--cb-font-11,11px)}.dh_panel>p{margin:5px 0}.dh_paging{justify-content:space-between}
+.dh_action{cursor:pointer}.dh_action:hover,.dh_action:focus{background:var(--cb-bg-control)}.dh_action[aria-expanded="true"]{font-weight:600}.dh_detail_button{padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}.dh_detail_row[hidden]{display:none}.dh_detail_row>td{white-space:normal;padding:6px 10px;background:var(--cb-bg-control)}.dh_detail p{margin:3px 0}.dh_steps{width:100%;border-collapse:collapse;font-size:inherit;line-height:1.3}.dh_table .dh_steps td,.dh_steps td,.dh_steps th{padding:3px 5px;white-space:normal;vertical-align:top;overflow-wrap:anywhere}.dh_steps td:first-child{white-space:nowrap}.dh_steps small{display:block;margin:2px 0;color:var(--cb-text-muted)}.dh_technical{margin:6px 0}.dh_technical>summary{cursor:pointer}
+.dh_detail_row>.dh_detail_gutter{padding:0;background:transparent;border-bottom:0}.dh_detail_row>.dh_detail_cell{padding:3px 7px;background:color-mix(in srgb,var(--clr_modra_6) 12%,var(--cb-bg-panel));border-left:3px solid var(--clr_modra_6)}.dh_detail_meta{line-height:18px;color:var(--cb-text-muted)}.dh_detail .dh_steps th{background:transparent}.dh_detail .dh_steps{margin-top:3px}
+@media(max-width:700px){.dh_panel{padding:4px}.dh_filters label{flex:1 1 105px}.dh_filters .dh_search{flex-basis:100%}.dh_table{min-width:800px}}

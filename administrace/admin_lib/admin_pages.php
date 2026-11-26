@@ -5,11 +5,16 @@ declare(strict_types=1);
  * Účel souboru: Definuje povolené stránky Administrace a vybere aktuální kostru PP.
  * Vlastní zobrazované panely vcetne vypinatelne diagnostiky zůstávají v admin_includes.
  * Správa změn IS má samostatnou stránku chráněnou právem 112.
+ * Systémový přehled má pouze čtecí stránku pod právem 108 a přebírá jeho schválený název.
  */
 
 function cb_admin_pages(): array
 {
     return [
+        'dohled_problemu' => [
+            'file' => __DIR__ . '/../admin_pages/admin_dohled_page.php',
+            'title' => 'Systémový přehled',
+        ],
         'zmeny_is' => [
             'file' => __DIR__ . '/../admin_pages/admin_verzovani_page.php',
             'title' => 'Změny v IS',

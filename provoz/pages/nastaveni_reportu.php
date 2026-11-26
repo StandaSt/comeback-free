@@ -1,5 +1,5 @@
 <?php
-// Nastavení sazeb denního reportu; zobrazené částky používají společné formátování.
+// Nastaveni sazeb a provoznich promennych reportu; castky pouzivaji spolecne formatovani.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/report_promenne.php';

@@ -123,7 +123,7 @@ function cb_db_objednavky_prehled_nacti(): array
 
     // Přístup vychází z HR oprávnění; prázdný seznam nikdy neznamená všechny pobočky.
     $idUser = (int)($_SESSION['cb_user']['id_user'] ?? 0);
-    $allowedBranches = cb_db_user_pobocky($db, $idUser);
+    $allowedBranches = cb_db_user_pobocky($db, $idUser, true);
     $allowedPobocky = array_values(array_filter(array_map('intval', array_column($allowedBranches, 'id_pob')), static fn(int $id): bool => $id > 0));
     $filterOptions = cb_db_objednavky_prehled_filter_options($db, $allowedPobocky);
 

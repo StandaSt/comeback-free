@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Testy bezpečnosti, HR adresy a odložených poplachů po výsledku přihlášení; vše bez DB, SMTP a push. */
+/* Testy bezpečnosti, adresy účtu a odložených poplachů po výsledku přihlášení; vše bez DB, SMTP a push. */
 if(PHP_SAPI!=='cli')exit;
 require __DIR__.'/prihlaseni_pamet.php';
 auth_test_functions(__DIR__.'/../mobil/mobil_registrace.php');
@@ -76,7 +76,7 @@ auth_test_reset();cb_lokalni_login_zahaj(db(),db()->users[7],'https://fcm.google
 over(empty($_SESSION['login_ok'])&&!empty($_SESSION['test_push']),'Klientský endpoint sám nedokazuje zařízení');
 auth_test_reset();$user=db()->users[7];
 over(!cb_parovani_overeno($user),'Heslo samo nepovolí párování');
-$_SESSION['cb_parovani_overeno']=['user'=>7,'identita'=>cb_login_email_identita($user),'do'=>time()+1800];
+$_SESSION['cb_parovani_overeno']=['user'=>7,'identita'=>cb_login_email_identita($user),'do'=>time()+900,'platnost_do'=>date('Y-m-d H:i:s',time()+900),'zmena_telefonu'=>true,'nahrazuje_id'=>70];
 over(cb_parovani_overeno($user),'Spotřebovaný e-mail povolí vlastní párování');
 over(!cb_parovani_overeno(db()->users[8]),'Oprávnění nelze přenést na jiný účet');
 $changed=$user;$changed['heslo_hash']='zmena';over(!cb_parovani_overeno($changed),'Změna hesla zruší oprávnění párování');
@@ -99,7 +99,7 @@ cb_pair_potvrd(db(),7,$new);
 over(db()->devices[$new]['overeni_stav']==='potvrzena'&&db()->devices[70]['aktivni']===0,'Až ověřený návrat cookie dovolí dokončit výslovnou výměnu');
 over(db()->devices[80]['aktivni']===1,'Zařízení jiného účtu se nemění');
 over(db()->pairs[10]['id_zarizeni']===$new&&db()->pairs[10]['stav']==='dokonceno','Dokončení je svázané s konkrétním párováním');
-$rejected=false;try{cb_pair_complete(db(),$pairToken,$sub,'Android');}catch(DomainException $e){$rejected=true;}over($rejected,'Druhé použití párování je odmítnuto');
+$rejected=false;try{cb_pair_complete(db(),$pairToken,$sub,'Android');}catch(DomainException $e){$rejected=true;}over(!$rejected&&db()->pairs[10]['id_zarizeni']===$new,'Opakování ve stejné prokázané session vrátí stejné zařízení bez další registrace');
 auth_test_reset();db()->pairConsumedBeforeLock=true;$rejected=false;try{cb_pair_complete(db(),$pairToken,$sub,'Android');}catch(DomainException $e){$rejected=true;}
 over($rejected&&db()->devices[70]['aktivni']===1,'Souběžně spotřebovaný token nezruší původní zařízení');
 auth_test_reset();db()->users[7]['heslo_hash']='nove';over(cb_find_pair_token($pairToken)===null,'Změna hesla zneplatní vystavený registrační odkaz');
@@ -108,17 +108,17 @@ $bad=$sub;$bad['endpoint']='https://127.0.0.1/internal';$rejected=false;try{cb_p
 auth_test_reset();$_SESSION['login_ok']=1;over(!cb_session_validate_after_login(),'Relace založená starým QR tokem vyžaduje nové přihlášení');
 $_SESSION=[];$_POST=[];$_SERVER['HTTP_X_COMEBACK_CRF']='';over(!cb_crf_platny(),'Chybějící ochrana formuláře neprojde');
 $_POST['cb_crf']=cb_crf_token();over(cb_crf_platny(),'Vlastní ochrana formuláře projde');
-auth_test_reset();$user=db()->users[7];$sentHrEmail=auth_test_email_odeslat(db(),$user,'provoz','parovani');
-over(count(db()->mails)===1&&db()->mails[0][1]==='hr-osoba7@example.invalid','E-mail jde na HR adresu, i když user.email obsahuje jinou');
+auth_test_reset();db()->devices[70]['aktivni']=0;$user=db()->users[7];$sentHrEmail=auth_test_email_odeslat(db(),$user,'provoz','parovani');
+over(count(db()->mails)===1&&db()->mails[0][1]==='osoba7@example.invalid','E-mail jde na user.email, i když HR obsahuje jinou adresu');
 // Skutečná šablona načítaná indexem musí ukázat tutéž adresu, kterou dostal transport.
 $_SESSION['cb_login_email_odeslan']=['email'=>$sentHrEmail,'ucel'=>'parovani'];
-ob_start();require __DIR__.'/../modaly/modal_login_email_odeslan.php';$sentHtml=ob_get_clean();
-over(str_contains($sentHtml,'<strong>hr-osoba7@example.invalid</strong>')&&!str_contains($sentHtml,'<strong>osoba7@example.invalid</strong>'),'Skutečná odeslaná obrazovka zobrazuje HR příjemce');
-over(str_contains(db()->mails[0][3],'15 minut')&&str_contains(db()->mails[0][4],'15 minut'),'HTML i text e-mailu uvádějí 15 minut');
+$sentHtml=auth_test_view(__DIR__.'/../modaly/modal_login_email_odeslan.php');
+over(str_contains($sentHtml,'<strong>osoba7@example.invalid</strong>')&&!str_contains($sentHtml,'<strong>hr-osoba7@example.invalid</strong>'),'Skutečná odeslaná obrazovka zobrazuje příjemce z účtu');
+over(str_contains(db()->mails[0][3],'Odkaz platí do')&&str_contains(db()->mails[0][4],'Odkaz platí do'),'HTML i text e-mailu uvádějí skutečný termín');
 over(array_values(db()->mailTokens)[0]['ucel']==='parovani','Účel párování zůstává oddělený od přihlášení');
 over(str_contains(implode(' ',db()->queries),'INTERVAL 15 MINUTE'),'Skutečný SQL zápis dává odkazu 15 minut');
 preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$match);$mailToken=$match[1];
-$consumed=auth_test_email_spotrebuj(db(),$mailToken);over($consumed!==null&&$consumed['ucel']==='parovani','Spotřebování zachová účel a ověřenou identitu');
+$consumed=auth_test_email_spotrebuj(db(),$mailToken,$emailReason,'parovani');over($consumed!==null&&$consumed['ucel']==='parovani','Spotřebování zachová účel a ověřenou identitu');
 over(auth_test_email_spotrebuj(db(),$mailToken,$emailReason)===null&&$emailReason==='pouzit','Použitý odkaz se odmítne s přesným důvodem místo hlášky o vypršení');
 over(str_contains(cb_login_email_chyba($emailReason),'už byl použit')&&!str_contains(cb_login_email_chyba($emailReason),'vypršel'),'Použití není uživateli vydáváno za vypršení');
 over(db()->history[array_key_last(db()->history)]['udalost']==='email_odkaz_odmitnut'&&db()->history[array_key_last(db()->history)]['duvod']==='pouzit','Přesný důvod odmítnutí je v trvalé historii bez tokenu');
@@ -130,20 +130,27 @@ foreach(['vyprsel','zrusen'] as $expectedReason){
 auth_test_reset();auth_test_email_odeslat(db(),db()->users[7],'provoz');preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$match);db()->users[7]['email']='zmena@example.invalid';
 over(auth_test_email_spotrebuj(db(),$match[1])===null,'Změna přihlašovací adresy zneplatní e-mailový odkaz');
 auth_test_reset();auth_test_email_odeslat(db(),db()->users[7],'provoz');preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$match);db()->users[7]['hr_email']='nova-hr@example.invalid';
-over(auth_test_email_spotrebuj(db(),$match[1])===null,'Změna HR adresy zneplatní vydaný odkaz');
-auth_test_reset();db()->users[7]['hr_email']='';$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=str_contains($e->getMessage(),'HR');}
-over($rejected&&db()->mails===[]&&db()->mailTokens===[],'Chybějící HR e-mail nesmí přejít na user.email ani vydat token');
-auth_test_reset();db()->users[7]['hr_email']='neplatna-adresa';$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=true;}
-over($rejected&&db()->mails===[],'Neplatný HR e-mail nemá náhradní adresu z user');
-auth_test_reset();$staleUser=db()->users[7];db()->users[7]['hr_email']='nova-hr@example.invalid';$rejected=false;try{auth_test_email_odeslat(db(),$staleUser,'provoz');}catch(RuntimeException $e){$rejected=true;}
-over($rejected&&db()->mails===[],'Změna HR mezi načtením a vydáním odkazu zabrání odeslání');
+over(auth_test_email_spotrebuj(db(),$match[1])!==null,'Změna HR adresy neovlivní odkaz vydaný na user.email');
+// HR kontakt není podmínkou odeslání; staré odkazy pro HR se po přechodu nepřevezmou.
+auth_test_reset();unset(db()->users[7]['hr_email']);auth_test_email_odeslat(db(),db()->users[7],'provoz');
+over(count(db()->mails)===1&&db()->mails[0][1]==='osoba7@example.invalid','Chybějící HR kontakt neblokuje odeslání na účet');
+auth_test_reset();auth_test_email_odeslat(db(),db()->users[7],'provoz');preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$oldLink);
+$oldHash=hash('sha256',$oldLink[1]);$oldUser=db()->users[7];
+db()->mailTokens[$oldHash]['identita_hash']=hash('sha256','hr-email-v1'."\0".$oldUser['hr_email']."\0".$oldUser['email']."\0".$oldUser['heslo_hash']);
+over(auth_test_email_spotrebuj(db(),$oldLink[1],$emailReason)===null&&$emailReason==='identita_zmenena','Dřívější odkaz pro HR vyžaduje nový e-mail');
+auth_test_reset();db()->users[7]['email']='';$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=str_contains($e->getMessage(),'přihlašovací e-mail');}
+over($rejected&&db()->mails===[]&&db()->mailTokens===[],'Chybějící user.email nesmí přejít na HR adresu ani vydat token');
+auth_test_reset();db()->users[7]['email']='neplatna-adresa';$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=true;}
+over($rejected&&db()->mails===[],'Neplatný user.email nemá náhradní adresu z HR');
+auth_test_reset();$staleUser=db()->users[7];db()->users[7]['email']='nova@example.invalid';$rejected=false;try{auth_test_email_odeslat(db(),$staleUser,'provoz');}catch(RuntimeException $e){$rejected=true;}
+over($rejected&&db()->mails===[],'Změna user.email mezi načtením a vydáním odkazu zabrání odeslání');
 auth_test_reset();db()->mailFail=true;$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=true;}
 over($rejected&&array_values(db()->mailTokens)[0]['zruseno']!==null,'Chyba SMTP zneplatní již připravený odkaz');
 auth_test_reset();db()->mailLimited=true;$rejected=false;try{auth_test_email_odeslat(db(),db()->users[7],'provoz');}catch(RuntimeException $e){$rejected=true;}
 over($rejected&&db()->mails===[],'Limit odesílání neobejde registrace ani prodloužená platnost');
 auth_test_reset();$before=db()->devices;$state=db()->challenges[$token]['stav'];
-$email=auth_test_qr_email(db(),db()->challenges[$token]);
-over($email==='hr-osoba7@example.invalid'&&count(db()->mails)===1,'Odmítnutý QR vrací skutečnou cílovou HR schránku');
+$email=auth_test_qr_email(db(),db()->challenges[$token],true);
+over($email==='osoba7@example.invalid'&&count(db()->mails)===1,'Odmítnutý QR vrací skutečnou cílovou schránku účtu');
 over(db()->devices===$before,'Žádost o obnovu z QR neodpojí žádný registrovaný telefon');
 over(empty($_SESSION['login_ok'])&&empty($_SESSION['cb_parovani_overeno']),'Žádost o e-mail neposkytne přihlášení ani oprávnění registrace');
 over(db()->challenges[$token]['stav']===$state,'Obnova e-mailem sama neschválí původní přihlášení');
@@ -164,11 +171,11 @@ foreach([7,8] as $uid){
  over(!auth_test_email_po_hesle(db(),db()->users[$uid],'provoz'),'Účet s aktivním telefonem pokračuje do běžného přihlášení');
  over(db()->mails===[]&&db()->devices===$devices,'Existující registraci nenabízíme znovu ani neposíláme párovací e-mail');
  foreach(db()->devices as &$d)if($d['id_user']===$uid)$d['aktivni']=0;unset($d);
- over(auth_test_email_po_hesle(db(),db()->users[$uid],'provoz'),'Bez aktivního telefonu se automaticky odešle registrační e-mail');
- over(array_values(db()->mailTokens)[0]['ucel']==='parovani'&&$_SESSION['cb_login_email_odeslan']['email']===db()->users[$uid]['hr_email'],'Automatický odkaz je registrační a jde na HR adresu');
- over(empty($_SESSION['login_ok'])&&empty($_SESSION['cb_parovani_overeno']),'Odeslaný e-mail sám neověří telefon ani nepřihlásí');
- ob_start();require __DIR__.'/../modaly/modal_login_email_odeslan.php';$html=ob_get_clean();
- over(str_contains($html,'Nemáte registrované zařízení, proveďte registraci.')&&str_contains($html,db()->users[$uid]['hr_email']),'Skutečná obrazovka jasně vysvětluje chybějící registraci a HR schránku');
+ over(auth_test_email_po_hesle(db(),db()->users[$uid],'provoz'),'Bez aktivního telefonu se zobrazí volba bez odeslání');
+ over(db()->mailTokens===[]&&db()->mails===[]&&($_SESSION['cb_vstup_volba']['user']??0)===$uid,'Zadání hesla samo neodesílá žádný email');
+ over(empty($_SESSION['login_ok'])&&empty($_SESSION['cb_parovani_overeno']),'Nabídka sama neověří telefon ani nepřihlásí');
+ $html=auth_test_view(__DIR__.'/../modaly/modal_telefon_volba.php');
+ over(str_contains($html,'Neevidujeme u vás registrované zařízení')&&str_contains($html,db()->users[$uid]['email']),'Skutečná obrazovka vysvětluje chybějící registraci a schránku účtu');
 }
 auth_test_reset();over(auth_test_email_po_hesle(db(),db()->users[7],'provoz',true)&&array_values(db()->mailTokens)[0]['ucel']==='login','Výslovná náhradní volba e-mailu s existujícím zařízením není nová registrace');
 // Chybějící registrace nesmí uvěznit náhradní přihlášení v registračním průvodci.
@@ -176,7 +183,7 @@ auth_test_reset();foreach(db()->devices as &$device)$device['aktivni']=0;unset($
 over(auth_test_email_po_hesle(db(),db()->users[7],'provoz',true),'Náhradní vstup odešle e-mail i bez platné registrace telefonu');
 over(array_values(db()->mailTokens)[0]['ucel']==='login'&&empty($_SESSION['cb_login_email_odeslan']['bez_zarizeni']),'Výslovné Přihlásit bez mobilu vytvoří přihlašovací odkaz a nevynucuje registraci');
 over(db()->devices===$before&&empty($_SESSION['login_ok']),'Náhradní odkaz nemění registrace a před ověřením e-mailu nepřihlásí');
-ob_start();require __DIR__.'/../modaly/modal_login_email_odeslan.php';$html=ob_get_clean();
+$html=auth_test_view(__DIR__.'/../modaly/modal_login_email_odeslan.php');
 over(str_contains($html,'Přihlašovací odkaz')&&!str_contains($html,'proveďte registraci'),'Skutečný výstup náhradního vstupu nevrací uživatele do registrace');
 auth_test_reset();$GLOBALS['PROSTREDI']='LOCAL';db()->devices=[];
 over(!auth_test_email_po_hesle(db(),db()->users[7],'provoz'),'Lokální vypnutí 2FA zachovává dosavadní přímý tok');$GLOBALS['PROSTREDI']='SERVER';
@@ -185,10 +192,10 @@ $waitingTemplate=preg_replace('~require_once[^;]+;|\bexit;~','',file_get_content
 ob_start();eval('?>'.$waitingTemplate);$html=ob_get_clean();
 over(str_contains($html,'Na vaše registrované zařízení byla odeslána ověřovací notifikace.'),'Skutečná čekací obrazovka potvrzuje odeslanou notifikaci');
 $_SESSION['cb_2fa_push_odeslan']=false;ob_start();eval('?>'.$waitingTemplate);$html=ob_get_clean();
-over(str_contains($html,'Ověřovací notifikaci se nepodařilo doručit.')&&str_contains($html,'Přihlásit odkazem v e-mailu')&&!str_contains($html,'byla odeslána ověřovací notifikace.'),'Chyba doručení zachová registraci a nabídne běžné přihlášení e-mailem');
+over(str_contains($html,'Ověřovací notifikaci se nepodařilo doručit.')&&str_contains($html,'Přihlásit se přes email')&&!str_contains($html,'byla odeslána ověřovací notifikace.'),'Chyba doručení zachová registraci a nabídne běžné přihlášení e-mailem');
 // Obnova současného telefonu se nesmí zaměnit za výměnu zařízení ani další registraci.
 $_SESSION['wait_spy_info']['typ']='mobil';$_SESSION['cb_2fa_push_odeslan']=true;ob_start();eval('?>'.$waitingTemplate);$html=ob_get_clean();
-over(str_contains($html,'Tím obnovíme jeho rozpoznání. Nová registrace není potřeba.')&&str_contains($html,'Používáte nový telefon?'),'Čekací obrazovka vysvětlí obnovu a oddělí výměnu telefonu');
+over(str_contains($html,'svým registrovaným telefonem')&&str_contains($html,'Mám nový telefon'),'Čekací obrazovka vysvětlí obnovu a oddělí výměnu telefonu');
 // Reprodukce události 00:25: nejprve nerozpoznané otevření, až potom řádné potvrzení jinou session.
 auth_test_reset();$devices=db()->devices;
 cb_2fa_cizi_zarizeni_oznamit(db(),db()->challenges[$token]);

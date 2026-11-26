@@ -9,10 +9,12 @@ require_once __DIR__ . '/../hr_lib/hr_audit.php';
  * Pohlavi overuje proti ciselniku a uklada jeho ID, vcetne volby Neuvedeno (0).
  * Cil ulozeni musi spadat do jednotneho osobniho rozsahu HR.
  * Hlavní telefon přijímá mezinárodní předvolbu, česká čísla zachovává jako devět číslic.
+ * Před změnou odmítá e-mail či telefon použitý v platných HR kontaktech jiné osoby.
  * ŘP skupiny B vyžaduje platné datum; nové osobní verze zachovávají číslo průkazu a ostatní skupiny.
  */
 require_once __DIR__ . '/hr_zamestnanci_pristup.php';
 require_once __DIR__ . '/../hr_lib/telefon.php';
+require_once __DIR__ . '/hr_kontakty_duplicity.php';
 
 /** Ověří osobní údaje včetně mezinárodního telefonu a uloží nové verze změněných kontaktů. */
 function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, int $zadalUser): void
@@ -51,6 +53,8 @@ function hr_update_employee_basic_data(mysqli $db, int $idPerson, array $data, i
 
     hr_audit_transaction_begin($db);
     try {
+        // Případná duplicita vrátí celý formulář bez změny osobních údajů nebo historie kontaktů.
+        hr_kontakty_overit($db, $idPerson, $email, [$telefon]);
         $stmt = $db->prepare('SELECT id_person, id_user FROM hr_person WHERE id_person = ? LIMIT 1 FOR UPDATE');
         $stmt->bind_param('i', $idPerson);
         $stmt->execute();

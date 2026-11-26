@@ -13,8 +13,8 @@ require_once __DIR__ . '/osoba_jmeno.php';
  * - predat push endpoint aktualniho prohlizece lokalnimu login toku
  * - odděleně přijmout dobrovolnou diagnostiku zobrazení, která nerozhoduje o přístupu ani registraci
  * - presmerovat na prime mobilni schvaleni, cekaci 2FA nebo cilovy modul
- * - po ověření hesla odeslat patnáctiminutový odkaz na hlavní platný e-mail HR a zobrazit skutečnou cílovou adresu
- * - bez aktivního zařízení automaticky odešle registrační e-mail; s registrací pokračuje přihlášením i ze staré nabídky registrace
+ * - po ověření hesla odeslat patnáctiminutový odkaz na přihlašovací adresu user.email a zobrazit skutečnou cílovou adresu
+ * - bez aktivního nebo rozpoznaného mobilu nabídne samostatnou volbu bez automatického registračního e-mailu
  * - při chybném hesle sdělit zbývající pokusy a při blokaci skutečný čas jejího konce
  * - po platnem hesle nabidnout PIN podle nastaveni uctu; nouzovy e-mail zustava samostatnou cestou
  *
@@ -65,14 +65,14 @@ try {
     }
 
     // Nova prihlasovaci zadost nesmi ponechat vyzvu PIN po predchozim overeni jineho hesla.
-    unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava'], $_SESSION['cb_login_nastavit_heslo']);
+    unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava'], $_SESSION['cb_login_nastavit_heslo'],$_SESSION['cb_email_opakovat'],$_SESSION['cb_vstup_volba'],$_SESSION['cb_login_email_odeslan'],$_SESSION['cb_telefon_cekani']);
 
     $email = post_str('email');
     $heslo = post_str('heslo');
     $deviceEndpoint = post_str('device_endpoint');
     $emailLogin = post_str('login_metoda') === 'email' || post_str('login_volba') === 'email';
     $pairLogin = post_str('login_metoda') === 'parovani' || post_str('login_volba') === 'parovani';
-    // I běžné přihlášení nyní může automaticky odeslat registrační e-mail, proto všechny volby chrání stejný CRF.
+    // Každou volbu chrání CRF; registrace vzniká až samostatným výslovným požadavkem.
     if (!cb_crf_platny()) {
         throw new CbUserVisibleException('Platnost formuláře vypršela. Obnovte stránku a přihlášení zopakujte.');
     }
@@ -96,7 +96,6 @@ try {
             osobni.jmeno,
             osobni.prijmeni,osobni.druhe_jmeno,osobni.titul_za,
             u.email,
-            (SELECT e.email FROM hr_email e WHERE e.id_person=p.id_person AND e.platny=1 AND e.hlavni=1 ORDER BY e.id_email DESC LIMIT 1) AS hr_email,
             (SELECT t.telefon FROM hr_telefon t WHERE t.id_person = p.id_person AND t.platny = 1 AND t.hlavni = 1 ORDER BY t.id_telefon DESC LIMIT 1) AS telefon,
             p.aktivni,
             p.id_person,

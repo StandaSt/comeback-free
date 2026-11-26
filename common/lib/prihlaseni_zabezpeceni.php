@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Ověřuje a audituje 2FA i návrat cookie před schválením; telefonní registraci žádná chyba ani odmítnutí nemění. */
+/* Ověřuje 2FA profily stejného telefonu a návrat jejich vlastních cookies; cizí účet ani ukončený telefon přístup nezíská. */
 require_once __DIR__.'/zarizeni_historie.php';
 
 /** Výslovné potvrzení na oprávněném telefonu nejdřív připraví cookie, nikoli hotové schválení pro polling. */
@@ -10,6 +10,11 @@ function cb_2fa_potvrzeni_priprav(mysqli $db, array $row, array $delivery): bool
     $user=(int)($row['id_user']??0);$device=(int)($row['id_zarizeni']??0);
     if (($row['stav']??'')!=='ceka' || (int)($row['zbyva_sec']??0)<=0
         || !cb_2fa_zarizeni_opravnene($row,cb_duveryhodne_zarizeni_cookie_id($db,$user),$delivery)) return false;
+    // Zachováme identitu právě schvalujícího profilu; jeho cookie nesmí být přepsána cookie jiného prohlížeče.
+    $cookieProfile=cb_duveryhodne_zarizeni_cookie_id($db,$user);
+    $candidate=$cookieProfile>0?$cookieProfile:(int)($delivery['profil']??$device);
+    if(!cb_telefon_profily_shodne($db,$user,$candidate,$device))return false;
+    $device=$candidate;
     if (!cb_duveryhodne_zarizeni_uloz_cookie($db,$user,$device,'prihlaseni')) return false;
     $_SESSION['cb_2fa_potvrzeni_cookie']=['vyzva'=>hash('sha256',(string)$row['token']),
         'user'=>$user,'zarizeni'=>$device,'do'=>time()+min(120,(int)$row['zbyva_sec'])];
@@ -22,8 +27,8 @@ function cb_2fa_potvrzeni_dokonci(mysqli $db, array $row, array $delivery, ?stri
     $duvod='vyzva';
     $pending=(array)($_SESSION['cb_2fa_potvrzeni_cookie']??[]);
     unset($_SESSION['cb_2fa_potvrzeni_cookie']);
-    $user=(int)($row['id_user']??0);$device=(int)($row['id_zarizeni']??0);
-    if ((int)($pending['user']??0)!==$user || (int)($pending['zarizeni']??0)!==$device
+    $user=(int)($row['id_user']??0);$device=(int)($pending['zarizeni']??0);
+    if ((int)($pending['user']??0)!==$user || !cb_telefon_profily_shodne($db,$user,$device,(int)($row['id_zarizeni']??0))
         || (int)($pending['do']??0)<=time()
         || !hash_equals((string)($pending['vyzva']??''),hash('sha256',(string)$row['token']))
         || ($row['stav']??'')!=='ceka' || (int)($row['zbyva_sec']??0)<=0) return false;
@@ -102,7 +107,10 @@ function cb_2fa_doruceni_platne(array $row, string $secret): bool
 function cb_2fa_zarizeni_opravnene(array $row, int $cookieDevice, array $delivery): bool
 {
     if ((int)($row['id_user'] ?? 0) <= 0 || (int)($row['id_zarizeni'] ?? 0) <= 0) return false;
-    if ($cookieDevice > 0 && $cookieDevice === (int)$row['id_zarizeni']) return true;
+    // Ani přeposlané doručovací tajemství nesmí převzít prohlížeč s platnou cizí registrací.
+    require_once __DIR__.'/telefon_vstup.php';
+    if(cb_telefon_cizi_vlastnik(db(),(int)$row['id_user']))return false;
+    if (cb_telefon_profily_shodne(db(),(int)$row['id_user'],$cookieDevice,(int)$row['id_zarizeni'])) return true;
     $hash = (string)($row['zarizeni_token_hash'] ?? '');
     return $hash !== '' && (int)($delivery['do'] ?? 0) > time()
         && (int)($delivery['uzivatel'] ?? 0) === (int)$row['id_user']

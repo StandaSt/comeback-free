@@ -1,5 +1,5 @@
 <?php
-/* E-mail: autorizovane pozadavky a nepovinne predani spolecne zpravy do Ukolu; presuny zachovavaji vazbu zdroje. */
+/* E-mail: autorizovane pozadavky a sprava pristupu; odmitnuta schranka vraci stav pro obnovu seznamu a uchovava ID v evidenci. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('email');
@@ -56,7 +56,7 @@ try {
         $reportAccount=0;$reportFolder='';$scope=($d['scope']??'')==='aggregate'?'aggregate':'none';
         if((int)($d['account']??0)>0){
             try{$report=em_ucet($db,(int)$d['account']);$reportAccount=(int)$report['id'];$reportFolder=(string)($d['folder']??'');$scope='account';}
-            catch(EmailChyba){/* Cizi nebo jiz odebrana schranka nesmi obohatit hlaseni o jeji identitu. */}
+            catch(EmailChyba|EmailPristupOdebran){/* Cizi nebo jiz odebrana schranka nesmi obohatit hlaseni o jeji identitu. */}
         }
         $out=em_chyba_vysledek(new EmailChyba('Chyba v prohlížeči při práci s poštou.'),['action'=>(string)($d['operation']??'client'),'phase'=>'browser','account'=>$reportAccount,'folder'=>$reportFolder,'scope'=>$scope,'client_kind'=>$kind,'client_line'=>$d['line']??0,'client_status'=>$d['status']??0]);
         echo json_encode(['ok'=>true]+$out,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);exit;
@@ -82,7 +82,7 @@ try {
         $out=em_sprava_sdilenych_cti($db);
     } elseif ($action==='shared_access_report') {
         $out=em_sprava_pristupy_cti($db,(int)($d['shared_id']??0));
-    } elseif (in_array($action,['shared_access','shared_password','shared_remove'],true)) {
+    } elseif (in_array($action,['shared_access','shared_password','shared_remove','shared_user_remove'],true)) {
         if($method!=='POST')throw new EmailChyba('Správa schránky vyžaduje potvrzený požadavek.');
         em_sprava_sdilenych_zapis($db,$action,$d);$out=['saved'=>true];
     } elseif ($action==='shared_active') {
@@ -165,12 +165,11 @@ try {
                 if($contactSync) em_kontakty_obnov($db,$a,$password);
                 $out=['ready'=>$contactReady,'contacts'=>$contactReady?em_kontakty_hledej($db,(int)$a['id'],(string)($d['query']??'')):[]];
             } elseif ($action==='list') {
-                if(!empty($d['paged']) && !empty($d['aggregate'])) throw new EmailChyba('Stránkovaný přehled načítejte po jednotlivých schránkách.');
-                // Dilci souhrn smi vratit jen konkretni sdileny ucet, nikdy cizi osobni postu.
-                if(!empty($d['aggregate_part']) && (!em_pravo(801) || !in_array($a['typ'],['pobocka','info'],true))) throw new EmailChyba('Společná pošta není povolená.');
-                $accounts=!empty($d['aggregate']) && empty($d['aggregate_part'])?array_values(array_filter(em_ucty($db),static fn($x)=>$x['typ']!=='osobni')):[$a];
-                if (!empty($d['aggregate']) && !em_pravo(801)) throw new EmailChyba('Společná pošta není povolená.');
-                $out=em_seznam($db,$accounts,$d);
+                // Otevřená starší karta nesmí dostat zprávy z jedné schránky jako výsledek zrušeného souhrnu.
+                if (!empty($d['aggregate']) || !empty($d['aggregate_part']) || !empty($d['index_only']) || array_key_exists('uids',$d)) {
+                    throw new EmailValidace('Souhrnný seznam byl odstraněn. Obnovte stránku a vyberte konkrétní schránku.');
+                }
+                $out=em_seznam($db,$a,$d);
             } else {
                 if($action==='send' || $action==='draft'){$emailPhase='send_validation';em_odeslani_over_formular($d,$action==='draft');}
                 if($action==='move')$moveProgress['requested']=min(50,count(is_array($d['messages']??null)?$d['messages']:[$d]));
@@ -375,7 +374,7 @@ try {
     }
     // Bezna namitka pracovnich pravidel neni technicka chyba e-mailu.
     if($e instanceof DomainException)$e=new EmailValidace($e->getMessage(),'task_validation');
-    if (!headers_sent() && http_response_code()<400) http_response_code($e instanceof EmailValidace?422:($e instanceof EmailChyba?400:502));
+    if (!headers_sent() && http_response_code()<400) http_response_code($e instanceof EmailValidace || $e instanceof EmailPristupOdebran?422:($e instanceof EmailChyba?400:502));
     cb_diag_response();
     // Logujeme bezpecna metadata i pri stahovani; protokolovy text a argumenty mohou obsahovat heslo nebo MIME.
     // STATUS pracuje jen s nazvem slozky; jeho odmitnuti potrebujeme priradit ke konkretni slozce.

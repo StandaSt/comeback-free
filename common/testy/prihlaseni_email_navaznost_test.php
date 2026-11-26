@@ -2,16 +2,16 @@
 declare(strict_types=1);
 /* Ověřuje skutečný e-mailový vstup a následnou kontrolu Provozu bez sítě, DB a odesílání zpráv.
  * Bootstrap nahrazuje paměťový adaptér; dokončení session simuluje společný testovací pomocník.
- * Zásadní je návaznost: dokončený login bez telefonu nesmí znovu otevřít párování.
+ * Zásadní je návaznost tlačítka bez mobilu: vydá pouze přihlašovací e-mail a dokončený login nesmí otevřít párování.
  */
 if (PHP_SAPI !== 'cli') exit;
 require __DIR__.'/prihlaseni_pamet.php';
 auth_test_functions(__DIR__.'/../lib/email_login.php');
 // Stejné funkce bez bootstrap require, aby se nesmísila produkční mysqli vrstva s paměťovým adaptérem.
-$emailSource=str_replace(['function cb_login_email_odeslat(', 'function cb_login_email_spotrebuj('],
-    ['function test_email_odeslat(', 'function test_email_spotrebuj('],file_get_contents(__DIR__.'/../lib/login_email.php'));
+$emailSource=str_replace(['cb_login_email_odeslat(', 'cb_login_email_spotrebuj(', 'cb_login_email_po_hesle('],
+    ['test_email_odeslat(', 'test_email_spotrebuj(', 'test_email_po_hesle('],file_get_contents(__DIR__.'/../lib/login_email.php'));
 $temp=tmpfile();fwrite($temp,$emailSource);
-auth_test_functions(stream_get_meta_data($temp)['uri'],['test_email_odeslat','test_email_spotrebuj']);fclose($temp);
+auth_test_functions(stream_get_meta_data($temp)['uri'],['test_email_odeslat','test_email_spotrebuj','test_email_po_hesle']);fclose($temp);
 class CbUserVisibleException extends RuntimeException {}
 function cb_chyba_uzivatel(Throwable $error, array $context): string { return $error->getMessage(); }
 $checks=0;
@@ -40,7 +40,10 @@ foreach (['aktivni','zrusena','zadna'] as $state) {
     if ($state==='zrusena') db()->devices[70]['aktivni']=0;
     if ($state==='zadna') db()->devices=[];
     $devices=db()->devices;$pairs=db()->pairs;
-    test_email_odeslat(db(),db()->users[7],'provoz','login');
+    // Stejná větev, kterou handler volá po správném hesle pro tlačítko Přihlásit bez mobilu.
+    over(test_email_po_hesle(db(),db()->users[7],'provoz',true),'Volba bez mobilu převezme přihlášení: '.$state);
+    over(count(db()->mails)===1 && db()->mails[0][2]==='Přihlášení do IS Comeback','Vznikne jediný přihlašovací email: '.$state);
+    over(($_SESSION['cb_login_email_odeslan']['ucel']??'')==='login' && empty($_SESSION['cb_parovani_overeno']),'Oznámení má účel login bez registračního oprávnění: '.$state);
     preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$match);
     $_SESSION['cb_login_email_odkaz']=$match[1];
     $_POST['cb_crf']=cb_crf_token();
@@ -55,14 +58,14 @@ foreach (['aktivni','zrusena','zadna'] as $state) {
 $_SESSION['cb_parovani_overeno']=['user'=>7,'identita'=>cb_login_email_identita(db()->users[7]),'do'=>time()+1800];
 over(vstup('kontrola_registrace')===''&&!empty($_SESSION['login_ok']),'Již dokončený login se starým grantem neuvízne v registraci');
 foreach (['parovani','zmena_telefonu'] as $purpose) {
-    auth_test_reset();db()->devices[70]['aktivni']=0;
+    auth_test_reset();if($purpose==='parovani')db()->devices[70]['aktivni']=0;
     test_email_odeslat(db(),db()->users[7],'provoz',$purpose);
     preg_match('/[?]t=([a-f0-9]{64})/',db()->mails[0][4],$match);
-    $_SESSION['cb_login_email_odkaz']=$match[1];$_POST['cb_crf']=cb_crf_token();
-    vstup('login_email_vstup');
-    over(empty($_SESSION['login_ok'])&&!empty($_SESSION['cb_auth_ok'])&&cb_parovani_overeno(db()->users[7]),'Registrační e-mail stále vyžaduje dokončení párování: '.$purpose);
-    over(($_SESSION['cb_parovani_overeno']['zmena_telefonu']??null)===($purpose==='zmena_telefonu'),'Výměnu povoluje pouze její vlastní účel: '.$purpose);
-    over(str_contains(vstup('kontrola_registrace'),'TEST_REGISTRACE')&&empty($_SESSION['login_ok']),'Nedokončená registrace nezíská plný vstup: '.$purpose);
+    $before=db()->mailTokens;
+    over(test_email_spotrebuj(db(),$match[1],$reason,'login')===null&&$reason==='jiny_ucel','Přihlašovací vstup odmítne registrační účel: '.$purpose);
+    over(db()->mailTokens===$before&&empty($_SESSION['login_ok']),'Chybný vstup nevyužije odkaz a nepřihlásí: '.$purpose);
+    $entry=$purpose==='parovani'?'registrace_email_vstup.php':'vymena_email_vstup.php';
+    over(str_contains(db()->mails[0][4],$entry),'Email má vlastní jednoúčelový vstup: '.$purpose);
 }
 auth_test_reset();$_SERVER['REQUEST_METHOD']='GET';
 $_GET['t']=str_repeat('a',64);vstup('login_email_vstup');

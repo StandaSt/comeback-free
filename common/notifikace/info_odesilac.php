@@ -1,20 +1,21 @@
 <?php
 declare(strict_types=1);
 /* Jediny odesilac obecnych informaci: nejprve ulozi vsechny adresaty, pak dorucuje push.
- * Výsledky transportu ukládá odděleně; chyba push nikdy nemění registraci ani povolení oznámení.
+ * Technické doručení předává společné frontě; ponechá původní informace a kopie pro administrátora.
+ * Každý výsledek označuje skutečně použitou verzi odběru, i při souběžné obnově.
  * Prihlasovaci 2FA neodesila ani nemeni. Volajici predava obsah, cil detailu a volitelny trvaly klic.
  */
 require_once __DIR__.'/../lib/osoba_jmeno.php';
-require_once __DIR__.'/../lib/push_odber.php';
+require_once __DIR__.'/notifikace.php';
 require_once __DIR__.'/../lib/zarizeni_historie.php';
 
 /** Povinne ulozeni vysledku, bez zamaskovani chyby auditu jako uspesneho odeslani. */
-function cb_info_audit(mysqli $db, int $user, ?int $device, string $type, string $state, ?int $status, ?string $error): void
+function cb_info_audit(mysqli $db, int $user, ?int $device, string $type, string $state, ?int $status, ?string $error, ?int $subscription = null): void
 {
     $error=$error===null?null:cb_zarizeni_bezpecny_duvod($error);
     $stmt=$db->prepare('INSERT INTO push_audit (id_user,id_zarizeni,typ,stav,http_status,chyba,vytvoreno) VALUES (?,?,?,?,?,?,NOW())');
     $stmt->bind_param('iissis',$user,$device,$type,$state,$status,$error); $stmt->execute(); $stmt->close();
-    cb_zarizeni_push_vysledek($db,'is',$user,1,(int)$device,$state==='ok',$status,$error);
+    cb_zarizeni_push_vysledek($db,'is',$user,1,(int)$device,$state==='ok',$status,$error,$subscription);
 }
 
 /** Predani ma vlastni obsah i token; administrator neziskava token puvodniho prijemce. */
@@ -69,49 +70,41 @@ function cb_info_odeslat(array $users, string $type, string $title, string $cont
             }
             $db->commit();
         } catch (Throwable $e) { $db->rollback(); throw $e; }
-        $transport=null; $transportError='';
-        try {
-            if (!defined('CB_VAPID_PUBLIC')||!defined('CB_VAPID_PRIVATE')||!defined('CB_VAPID_SUBJECT')||!cb_push_has_vendor()) throw new RuntimeException('Chybí konfigurace nebo knihovna Web Push.');
-            require_once cb_push_vendor_autoload();
-            $transport=new Minishlink\WebPush\WebPush(['VAPID'=>['subject'=>(string)CB_VAPID_SUBJECT,'publicKey'=>(string)CB_VAPID_PUBLIC,'privateKey'=>(string)CB_VAPID_PRIVATE]]);
-        } catch (Throwable $e) { $transportError=$e->getMessage(); }
         $body=preg_replace('/\s+/u',' ',trim($preview)!==''?$preview:$content)??$content;
         if (mb_strlen($body,'UTF-8')>140) $body=mb_substr($body,0,137,'UTF-8').'...';
         $sent=0; $failed=0; $forwarded=0;
         foreach ($tokens as $user=>$token) {
             $delivered=false; $reasonForAdmin='';
+            $source = match (true) {
+                str_starts_with($type,'smeny_') => 'smeny',
+                str_starts_with($type,'hr_') => 'hr',
+                $type==='ukoly' => 'ukoly',
+                str_starts_with($type,'prichody_'), str_starts_with($type,'nezadane_reporty'), $type==='restia_cron' => 'provoz',
+                default => 'is',
+            };
+            $request = ['zdroj'=>$source,'druh'=>$type,'aplikace'=>'is','prijemce'=>$user,
+                'klic'=>'info:'.$id,'vazba'=>$id,'vyprsi'=>time()+86400,'info'=>true];
             try {
                 $devices=cb_push_load_devices($user);
                 if (!$devices) {
                     $reasonForAdmin='Příjemce nemá registrované aktivní zařízení pro push notifikace.';
-                    cb_info_audit($db,$user,null,$type,'fail',null,$reasonForAdmin);
-                } elseif (!$transport) {
-                    cb_info_audit($db,$user,null,$type,'fail',null,$transportError);
+                    cb_notifikace_bez_pokusu($db,$request,$reasonForAdmin);
                 } else {
-                    $urlBase=trim($detailUrl)!==''?$detailUrl:cb_module_url('provoz').'mobil/admin_info.php';
-                    $url=cb_push_url_abs($urlBase).(str_contains($urlBase,'?')?'&':'?').'t='.rawurlencode($token);
-                    $payload=json_encode(['type'=>'ADMIN_INFO','title'=>$title,'body'=>$body,'url'=>$url],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                    $url=cb_notifikace_detail('informace',['t'=>$token],trim($detailUrl));
+                    $payload=['type'=>'ADMIN_INFO','title'=>$title,'body'=>$body,'url'=>$url];
                     $terminalOnly=true;
                     foreach ($devices as $device) {
-                        $ok=false; $status=null; $error=null;
-                        try {
-                            $subscription=Minishlink\WebPush\Subscription::create(['endpoint'=>$device['endpoint'],'publicKey'=>$device['klic_public'],'authToken'=>$device['klic_auth']]);
-                            $report=$transport->sendOneNotification($subscription,$payload);
-                            $ok=$report && $report->isSuccess();
-                            $status=$report && $report->getResponse()?$report->getResponse()->getStatusCode():null;
-                            $error=$ok?null:($report?$report->getReason():'Push: bez reportu');
-                        } catch (Throwable $e) { $error=$e->getMessage(); }
-                        cb_info_audit($db,$user,(int)$device['id'],$type,$ok?'ok':'fail',$status,$error);
+                        $result=cb_notifikace_odeslat($db,$request,(int)$device['id'],$payload);
+                        $ok=$result['stav']==='prijato';
+                        $status=$result['http'];
                         if($ok || !in_array($status,[404,410],true))$terminalOnly=false;
-                        if (!$ok && in_array($status,[404,410],true)) cb_push_odber_vyrad_zanikly($db,$user,(int)$device['id'],(string)$device['endpoint'],$status);
                         $delivered=$delivered||$ok;
                     }
                     // Předání nevyžaduje zrušení registrace. Souběžně uložený nový odběr brání zbytečné kopii.
                     if (!$delivered && $terminalOnly && cb_push_load_devices($user)===$devices) $reasonForAdmin='Doručení na všechny odběry služba odmítla (HTTP 404/410); registrace i uložené odběry zůstávají zachované.';
                 }
                 if ($delivered) {
-                    $stmt=$db->prepare('UPDATE admin_info_user SET odeslano=NOW() WHERE id_admin_info=? AND id_user=?');
-                    $stmt->bind_param('ii',$id,$user); $stmt->execute(); $stmt->close(); $sent++;
+                    $sent++;
                 } elseif ($forward && $user!==1 && $reasonForAdmin!=='') {
                     // Kopie ma svuj trvaly klic a nikdy se sama nepredava dalsimu adresatovi.
                     $copy=cb_info_predat_adminovi($id,$user,$title,$content,$reasonForAdmin);

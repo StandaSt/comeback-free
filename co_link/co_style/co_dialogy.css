@@ -1,4 +1,4 @@
-/* Kompaktní dialogy Co-Linku s pevnou dostupnou hlavičkou a posouváním obsahu; zachovávají formuláře zadání i administrace. */
+/* Kompaktní dialogy Co-Linku s pevnou hlavičkou, posouváním obsahu a mobilním panelem pro přeposlání. */
 
 dialog {
   width:min(560px,calc(100% - 20px));
@@ -94,6 +94,46 @@ dialog:has(.co-task-panel) .dialog-head .icon-button{width:28px;height:28px;min-
 .co-task-actions button{min-height:32px;padding:5px 10px;font-size:13px;border-radius:5px;}
 @media(max-width:400px){.co-task-type{flex-basis:105px;}.co-task-row{gap:5px;}}
 @media(pointer:coarse){.co-task-form input,.co-task-form select,.co-task-actions button{min-height:40px;}}
+
+/* Oba kroky přeposlání používají stejný panel u kurzoru nebo u spodní hrany pro dotyk. */
+#panel:has(.co-forward-flow) { inset-block-start:auto; inset-block-end:max(6px,env(safe-area-inset-bottom,0px)); width:min(156px,calc(100% - 12px)); max-width:calc(100% - 12px); max-height:calc(100dvh - 12px); border-radius:6px; }
+#panel:has(.co-forward-anchored) { inset:auto; top:var(--co-picker-edge); left:var(--co-picker-left); margin:0; max-height:var(--co-picker-height); }
+#panel:has(.co-forward-anchored.co-forward-above) { top:auto; bottom:var(--co-picker-edge); }
+#panel:has(.co-forward-flow)::backdrop { background:#102f3b30; backdrop-filter:none; }
+#panel:has(.co-forward-anchored)::backdrop { background:transparent; }
+#panel:has(.co-forward-flow) .dialog-head { display:none; }
+#panel-content.co-forward-flow { --co-picker-row:22px; display:flex; flex-direction:column; padding:0; overflow:hidden; }
+#panel-content.co-forward-flow:not(.co-forward-anchored) { --co-picker-row:24px; }
+.co-forward-picker-bar { display:flex; flex:none; align-items:center; gap:3px; padding:2px 3px; border-bottom:1px solid var(--line); }
+.co-forward-search { flex:1; min-width:0; min-height:24px; padding:2px 4px; border-radius:4px; font-size:13px; line-height:18px; }
+.co-forward-picker-close { flex:0 0 24px; min-height:24px; padding:0; border-radius:4px; font-size:16px; line-height:1; }
+.co-forward-recipients { max-height:calc(5 * var(--co-picker-row)); padding:0 2px; }
+.co-forward-person { display:block; width:100%; min-height:var(--co-picker-row); margin:0; padding:2px 4px; border:0; border-radius:0; text-align:left; font-size:12px; line-height:1.3; overflow-wrap:anywhere; }
+.co-forward-person+.co-forward-person { border-top:1px solid var(--line); }
+.co-forward-flow button:focus-visible,.co-forward-content:focus-visible { outline-offset:-2px; }
+.co-forward-hint { margin:0; padding:4px; color:var(--muted); font-size:12px; }
+.co-forward-flow:not(.co-forward-anchored) .co-forward-search { font-size:16px; }
+
+/* Náhled roste s obsahem, dlouhý text a přílohy se posouvají uvnitř a akce zůstávají dostupné. */
+#panel:has(.co-forward-confirm) { width:max-content; min-width:min(200px,calc(100% - 12px)); max-width:min(380px,calc(100% - 12px)); }
+#panel-content.co-forward-confirm { gap:4px; padding:5px; font-size:13px; }
+.co-forward-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.co-forward-heading { flex:none; margin:0; font-size:14px; line-height:1.25; }
+.co-forward-recipient { flex:none; margin:0; line-height:1.25; }
+.co-forward-content { max-height:min(224px,40dvh); }
+.co-forward-content:focus-visible { outline:2px solid #6ea67b; }
+.co-forward-preview.message-text { padding:4px 6px; border:1px solid var(--line); border-radius:4px; background:#f5f8f6; font-size:14px; line-height:1.4; }
+.co-forward-preview .co-inline-image { max-width:min(96px,100%); max-height:72px; }
+.co-forward-attachment-option { flex:none; }
+.co-forward-attachment-option .check { min-height:var(--co-picker-row); margin:0; padding:0 2px; gap:4px; }
+.co-forward-attachment-option .check input { width:13px; height:13px; min-height:0; margin:0; }
+.co-forward-files { margin:3px 0 0; padding-left:17px; font-size:12px; }
+.co-forward-files small { color:var(--muted); }
+.co-forward-status { margin:0 0 3px; font-size:11px; line-height:1.3; }
+.co-forward-status.is-error { color:#b42318; }
+.co-forward-actions { display:flex; flex:none; justify-content:flex-end; gap:4px; padding-top:3px; border-top:1px solid var(--line); }
+.co-forward-actions button { min-height:var(--co-picker-row); padding:2px 5px; border-radius:4px; font-size:12px; line-height:1.2; }
+.co-forward-actions button.primary:hover { background:#225662; }
 
 /* Pevná výška i flex řetězec přidělí zbytek prostoru tabulce; dialog sám se nikdy neposouvá. */
 dialog[open]:has(.co-admin) { display:flex;flex-direction:column;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:hidden;border-radius:10px; }

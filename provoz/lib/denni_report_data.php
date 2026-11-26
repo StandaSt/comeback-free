@@ -1,7 +1,9 @@
 <?php
 // Pripravuje denni reporty vcetne rozpracovanych starsich dnu, historii a prehled s uzaverkou v 05:00; rozsah sdili mista vykonu prace a mnozinu MAIN.
+// Právo 223 ruší pobočkové omezení podle MAIN a míst práce pouze uvnitř vlastní firmy.
 // Pobočky a očekávané reportové dny zahrnuje až od první objednávky; NULL zůstává mimo reporty.
 // Zpožděné vlastní rozvozy zahrnují už přesně pět minut po slíbeném doručení.
+// MT je prumer cookingTimeMinutes nad 4 minuty; storna bez zaznamenaneho dokonceni pripravy se nezahrnuji.
 declare(strict_types=1);
 // Zobrazeni osob sdili aktualni HR zdroj; jmena pro parovani s Restii zustavaji bez titulu.
 require_once __DIR__.'/../../common/lib/osoba_jmeno.php';
@@ -13,10 +15,12 @@ require_once __DIR__ . '/../../common/lib/smeny_verejny_zdroj.php';
 require_once __DIR__ . '/vypocet_col_rozdil.php';
 require_once __DIR__ . '/denni_report_prava.php';
 require_once __DIR__ . '/reporty_pristup.php';
+require_once __DIR__ . '/../../common/db/db_user_pobocka.php';
 require_once __DIR__ . '/../../common/db/db_cis_slot.php';
 require_once __DIR__ . '/../../common/lib/objednavka_cislo.php';
 require_once __DIR__ . '/../../common/lib/person_name_match.php';
 require_once __DIR__ . '/pobocka_provoz.php';
+require_once __DIR__ . '/make_time.php';
 
 function cb_denni_report_format_input_number(float $value): string
 {
@@ -290,6 +294,7 @@ function cb_denni_report_missing_reports_summary(mysqli $conn, string $date): ar
         WHERE p.aktivni = 1
           AND p.id_pob > 0
           AND r.id_reportu IS NULL
+          AND (" . cb_pobocky_223_sql($conn, (int)($_SESSION['cb_user']['id_user'] ?? 0), 'p', true) . ")
         ORDER BY p.id_pob ASC
     ";
 
@@ -362,6 +367,7 @@ function cb_denni_report_month_missing_reports_summary(mysqli $conn, DateTimeImm
         WHERE p.aktivni = 1
           AND p.id_pob > 0
           AND p.prvni_obj IS NOT NULL
+          AND (" . cb_pobocky_223_sql($conn, (int)($_SESSION['cb_user']['id_user'] ?? 0), 'p', true) . ")
         GROUP BY p.id_pob, p.nazev
         ORDER BY p.id_pob ASC
     ";
@@ -1019,6 +1025,7 @@ function cb_denni_report_storno_rows(mysqli $conn, int $idPob, array $workdayRan
     return $rows;
 }
 
+// MT sdili pravidlo se souhrny a historii: cookingTimeMinutes nad 4, storna jen s dokoncenim pripravy.
 function cb_denni_report_restia_summary(mysqli $conn, int $idPob, array $workdayRange): array
 {
     $restiaSummary = cb_denni_report_restia_summary_default();
@@ -1046,6 +1053,7 @@ function cb_denni_report_restia_summary(mysqli $conn, int $idPob, array $workday
         // Vlastní rozvoz je výkon kurýra od okamžiku přiřazení; konečný stav předání jej neruší.
         $summarySql = "
             SELECT
+                AVG(" . cb_mt_sql_cas('ca') . ") AS make_time_avg_sec,
                 SUM(CASE WHEN COALESCE(s.nazev, '') IN ('canceled', 'rejected', 'expired', 'not_accepted', 'cancel_accepted') THEN 0 ELSE COALESCE(c.cena_celk, 0) END) AS trzba,
                 SUM(CASE WHEN " . $woltCondition . " THEN COALESCE(c.cena_celk, 0) ELSE 0 END) AS wolt,
                 COUNT(DISTINCT CASE WHEN " . $woltCondition . " THEN o.id_obj ELSE NULL END) AS wolt_count,
@@ -1063,7 +1071,6 @@ function cb_denni_report_restia_summary(mysqli $conn, int $idPob, array $workday
                 COUNT(DISTINCT CASE WHEN " . $otherCondition . " THEN o.id_obj ELSE NULL END) AS other_count,
                 SUM(CASE WHEN COALESCE(s.nazev, '') IN ('canceled', 'rejected', 'expired', 'not_accepted', 'cancel_accepted') THEN 1 ELSE 0 END) AS cancel_count,
                 SUM(CASE WHEN COALESCE(s.nazev, '') IN ('canceled', 'rejected', 'expired', 'not_accepted', 'cancel_accepted') THEN COALESCE(c.cena_celk, 0) ELSE 0 END) AS cancel_value,
-                AVG(CASE WHEN " . $notCanceled . " AND ca.cas_pripravy IS NOT NULL THEN ca.cas_pripravy * 60 END) AS make_time_avg_sec,
                 COUNT(DISTINCT CASE WHEN " . $notCanceled . " THEN o.id_obj ELSE NULL END) AS orders_total,
                 COUNT(DISTINCT CASE WHEN " . $ownCourierCondition . " THEN o.id_obj ELSE NULL END) AS own_deliveries,
                 COUNT(DISTINCT CASE WHEN " . $ownCourierCondition . " AND ca.cas_doruc IS NULL THEN o.id_obj ELSE NULL END) AS own_deliveries_without_confirmation,
@@ -1482,6 +1489,7 @@ function cb_denni_report_prehled_data(mysqli $conn, ?DateTimeImmutable $now = nu
             FROM reporty_is r
             INNER JOIN pobocka p ON p.id_pob = r.id_pob
             WHERE r.datum_reportu = ? AND r.platny = 1 AND p.aktivni = 1
+              AND (' . cb_pobocky_223_sql($conn, (int)($_SESSION['cb_user']['id_user'] ?? 0), 'p', true) . ')
             ORDER BY p.id_pob
         ');
         $date = $openDay->format('Y-m-d');
@@ -1684,6 +1692,13 @@ function cb_denni_report_prepare_data(mysqli $conn, string $typ = 'prehled'): ar
             $stmtAllowedBranches->close();
         }
     }
+    // Převzatý profil i běžný držitel 223 používá pouze pobočky své firmy.
+    if (cb_pobocky_223_firma($conn, $currentUserId) > 0) {
+        $allowedBranches = array_column(cb_db_user_pobocky($conn, $currentUserId, true), 'nazev', 'id_pob');
+        foreach (array_keys($allowedBranches) as $branchId) {
+            if (!cb_pobocka_provoz_report_started($conn, (int)$branchId, $reportDate)) unset($allowedBranches[$branchId]);
+        }
+    }
     // Ulozeny starsi report je archiv i bez priznaku v URL; jeho odstraneni nesmi obejit rozsah.
     $archiveRequestedBranch = (int)($_POST['zr_id_pob'] ?? $_GET['zr_id_pob'] ?? 0);
     $archiveAccessRequired = $isArchiveOpen || (!$isCurrentWorkday && $archiveRequestedBranch > 0
@@ -1820,8 +1835,8 @@ function cb_denni_report_prepare_data(mysqli $conn, string $typ = 'prehled'): ar
     $requestedFinalEdit = !$isGoogleArchiveView && ((int)($_POST['zr_edit_final'] ?? $_GET['zr_edit_final'] ?? 0)) === 1;
     $canUnlockFinalReport = !$isArchiveView
         && $canEditSavedReport
-        && $mainBranchId > 0
-        && $mainBranchId === $reportBranchId;
+        && (($mainBranchId > 0 && $mainBranchId === $reportBranchId)
+            || cb_pobocky_223_ma_pobocku($conn, $currentUserId, $reportBranchId));
     $isCreatingMissingFinalReport = !$isCurrentWorkday && !$historyReportExists && !$isArchiveView && $canCloseReport && !$isClosedReportDay;
     $isEditingFinalReport = $historyReportExists && $canUnlockFinalReport && $requestedFinalEdit;
     $canEditHistory = !$isCurrentWorkday && $historyReportExists && $canUnlockFinalReport;

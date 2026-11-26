@@ -93,12 +93,14 @@
     height:auto;
     min-height:55px;
     padding:6px 4px;
-    border:1px solid var(--cb-border);
+    border:1px solid var(--head-switch-border-color, var(--cb-border));
     border-radius:6px;
     font-size:14px;
   }
-  /* Odkazy i tlacitka maji jednotne aktivni oznaceni bez puvodniho rozdilneho podtrzeni. */
-  #obal_main.is-compact-header .head_module_nav>[aria-current="page"]{color:var(--cb-text-main);background:var(--cb-module-soft);border-color:var(--cb-module-accent);font-weight:700;}
+  /* Pět hlavních přepínačů přebírá aktivní pozadí i barvu rámečku ze společného stylu. */
+  #obal_main.is-compact-header .head_module_nav>[data-cb-module-link]:not(.head_module_link--mobile-admin){border-width:2px;}
+  #obal_main.is-compact-header .head_module_nav>[aria-current="page"]{font-weight:700;}
+  #obal_main.is-compact-header .head_module_nav>.head_module_link--mobile-admin[aria-current="page"]{color:var(--cb-text-main);background:var(--cb-module-soft);border-color:var(--cb-module-accent);}
   #obal_main.is-compact-header .head_module_nav>[data-cb-module-link]::after{content:none;}
   #obal_main.is-compact-header .head_module_nav .head_module_tags:empty{display:none;}
   #obal_main.is-compact-header .head_module_nav .head_module_tags{flex-wrap:wrap;}

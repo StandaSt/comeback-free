@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-/* Dokumenty prijima po jednom do chraneneho docasneho prostoru; cely vyber se potvrdi s HR daty a auditem. */
+/* Dokumenty přijímá po jednom do chráněného prostoru; vložení na kartě potvrzuje vždy jeden soubor s jeho údaji. */
+require_once __DIR__.'/hr_dokumenty_sprava.php';
 
 /** Limit jednoho souboru vychazi z beziciho PHP, nikoli z jineho prostredi; cely vyber nema limit souctu MB. */
 function hr_dokumenty_limity(): array
@@ -38,7 +39,13 @@ function hr_dokumenty_over(array $upload): array
         if (!isset($types[$extension]) || $mime!==$types[$extension]) throw new CbUserVisibleException('Přidávejte dokumenty PDF nebo obrázky JPG a PNG.');
         if ($extension==='pdf' && file_get_contents($tmp,false,null,0,5)!=='%PDF-') throw new CbUserVisibleException('PDF dokument není platný.');
         if ($extension!=='pdf' && @getimagesize($tmp)===false) throw new CbUserVisibleException('Obrázek dokumentu není platný.');
-        $files[]=['tmp'=>$tmp,'name'=>mb_substr($name,0,200,'UTF-8'),'extension'=>$extension,'mime'=>$mime,'size'=>$size,'sha256'=>hash_file('sha256',$tmp)];
+        // I při zkrácení dlouhého původního jména ponecháme jeho koncovku.
+        $originalName = $name;
+        if (mb_strlen($name, 'UTF-8') > 200) {
+            $suffixLength = strlen($extension) + 1;
+            $originalName = mb_substr($name,0,200-$suffixLength,'UTF-8').substr($name,-$suffixLength);
+        }
+        $files[]=['tmp'=>$tmp,'name'=>$originalName,'extension'=>$extension,'mime'=>$mime,'size'=>$size,'sha256'=>hash_file('sha256',$tmp)];
     }
     return $files;
 }
@@ -102,14 +109,17 @@ function hr_post_dokument_pripravit(mysqli $db, int $idUser): never
     exit;
 }
 
-/** Finalni formular prijima jen tokeny vlastnich prenosu pro stejnou osobu, typ a ucel; nikdy cestu od klienta. */
+/** Finální formulář přijímá jen vlastní přenosy. Na kartě má jeden dokument vlastní údaje a vlastní uložení. */
 function hr_dokumenty_vyber(int $idPerson, int $idUser, string $purpose, int $type): array
 {
     $tokens=$_POST['dokument_tokeny']??[];
     if (!is_array($tokens) || count($tokens)>hr_dokumenty_limity()['count']) throw new CbUserVisibleException('Neplatný výběr dokumentů.');
+    if ($purpose === 'hr_zamestnanec_dokumenty_pridat' && count($tokens) > 1) {
+        throw new CbUserVisibleException('Na kartě zaměstnance přidávejte vždy jeden soubor.');
+    }
     $direct=hr_dokumenty_over($_FILES['dokumenty']??[]);
     if (!$tokens) {
-        if (count($direct)>1) throw new CbUserVisibleException('Obnovte stránku. Dokumenty se nyní přenášejí jednotlivě.');
+        if (count($direct)>1) throw new CbUserVisibleException('Přímým přenosem lze přidat jen jeden soubor.');
         return $direct;
     }
     if ($direct || count(array_unique($tokens,SORT_REGULAR))!==count($tokens)) throw new CbUserVisibleException('Neplatný výběr dokumentů.');
@@ -141,7 +151,7 @@ function hr_dokumenty_vrat_soubory(array $paths): void
 }
 
 /** Pripoji dokumenty k transakci volajiciho; nikdy nepotvrzuje jen cast pracovniho pomeru. */
-function hr_dokumenty_uloz(mysqli $db, int $idPerson, int $idUser, array $files, int $type, array &$paths): void
+function hr_dokumenty_uloz(mysqli $db, int $idPerson, int $idUser, array $files, int $type, array &$paths, ?array $metadata = null): void
 {
     if (!$files) return;
     if (!cb_pravo_ma(301) || !cb_pravo_ma(307)) throw new CbUserVisibleException('Nemáte právo přidávat dokumenty zaměstnance.');
@@ -155,7 +165,7 @@ function hr_dokumenty_uloz(mysqli $db, int $idPerson, int $idUser, array $files,
     if (!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) throw new RuntimeException('Nelze vytvořit úložiště dokumentů.');
     $resolved=realpath($directory);$rootResolved=realpath($root);
     if (!$resolved || !$rootResolved || !str_starts_with($resolved,$rootResolved.DIRECTORY_SEPARATOR)) throw new RuntimeException('Neplatná cesta úložiště dokumentů.');
-    foreach ($files as $file) {
+    foreach ($files as $index=>$file) {
         $stored=bin2hex(random_bytes(20)).'.'.$file['extension'];$path=$resolved.DIRECTORY_SEPARATOR.$stored;
         // Copy muze pri plnem disku zanechat i neuplny soubor; uklid musi znat cil jeste pred kopirovanim.
         $paths[]=$path;
@@ -163,34 +173,60 @@ function hr_dokumenty_uloz(mysqli $db, int $idPerson, int $idUser, array $files,
         $moved=isset($file['token'])?copy($file['tmp'],$path):move_uploaded_file($file['tmp'],$path);
         if (!$moved) throw new RuntimeException('Uložení dokumentu selhalo.');
         if (!chmod($path,0600)) throw new RuntimeException('Nelze zabezpečit dokument.');$filePath=$relative.'/'.$stored;
-        $s=$db->prepare('INSERT INTO hr_dokument(id_firma,id_person,id_dokument_typ,id_dokument_stav,nazev,id_user_zadal) VALUES(?,?,?,1,?,?)');
-        $s->bind_param('iiisi',$person['id_firma'],$idPerson,$type,$file['name'],$idUser);$s->execute();$document=(int)$db->insert_id;$s->close();
-        // Zobrazovany nazev je puvodni, fyzicky soubor ma nahodne jmeno bez uzivatelske cesty.
+        $values = $metadata[$index] ?? null;
+        $name = ($values['nazev'] ?? '') !== '' ? $values['nazev'] : $file['name'];
+        if ($values) {
+            $s=$db->prepare('INSERT INTO hr_dokument(id_firma,id_person,id_dokument_typ,id_dokument_stav,nazev,id_user_zadal,rok_dokumentu,datum_podpisu,platnost_od,platnost_do) VALUES(?,?,?,1,?,?,?,?,?,?)');
+            $s->bind_param('iiisiisss',$person['id_firma'],$idPerson,$type,$name,$idUser,$values['rok'],
+                $values['datum_podpisu'],$values['platnost_od'],$values['platnost_do']);
+        } else {
+            $s=$db->prepare('INSERT INTO hr_dokument(id_firma,id_person,id_dokument_typ,id_dokument_stav,nazev,id_user_zadal) VALUES(?,?,?,1,?,?)');
+            $s->bind_param('iiisi',$person['id_firma'],$idPerson,$type,$name,$idUser);
+        }
+        $s->execute();$document=(int)$db->insert_id;$s->close();
+        // Původní jméno se používá při stažení; fyzický soubor má nezávislý náhodný název.
         $s=$db->prepare('INSERT INTO hr_dokument_soubor(id_dokument,verze,puvodni_nazev,ulozeny_nazev,relativni_cesta,mime_typ,velikost,sha256,poradi,id_user_zadal) VALUES(?,1,?,?,?,?,?,?,1,?)');
-        $s->bind_param('issssisi',$document,$file['name'],$file['name'],$filePath,$file['mime'],$file['size'],$file['sha256'],$idUser);
+        $s->bind_param('issssisi',$document,$file['name'],$stored,$filePath,$file['mime'],$file['size'],$file['sha256'],$idUser);
         $s->execute();$s->close();
     }
 }
 
-/** Samostatne pridani pouziva tutez validaci, transakci a audit jako dokumenty u ukonceni. */
+/** Jeden dokument uloží s jeho vlastními údaji. Shodný obsah existující přílohy oznámí po uložení. */
 function hr_post_zamestnanec_dokumenty(mysqli $db, int $idUser): void
 {
     $idPerson=(int)($_POST['id_person']??0);$paths=[];
     $url=cb_root_url('index.php?m=hr&page=zamestnanec&id='.$idPerson.'&sekce=dokumenty');
+    $existing = null;
     try {
         if (!cb_pravo_ma(301) || !cb_pravo_ma(307)) throw new CbUserVisibleException('Nemáte právo přidávat dokumenty zaměstnance.');
         hr_zamestnanci_vyzaduj_osobu($db,$idUser,$idPerson);
-        $files=hr_dokumenty_vyber($idPerson,$idUser,'hr_zamestnanec_dokumenty_pridat',(int)($_POST['id_dokument_typ']??0));
-        if (!$files) throw new CbUserVisibleException('Vyberte alespoň jeden dokument.');
+        $type = (int)($_POST['id_dokument_typ'] ?? 0);
+        $files=hr_dokumenty_vyber($idPerson,$idUser,'hr_zamestnanec_dokumenty_pridat',$type);
+        if (!$files) throw new CbUserVisibleException('Vyberte jeden soubor.');
+        if (!hr_dokumenty_sprava_pripravena($db)) throw new CbUserVisibleException('Správa dokumentů čeká na aktualizaci databáze.');
+        $file = $files[0];
+        $suffix = '.'.$file['extension'];
+        // Přímé odeslání bez JavaScriptu použije název z ověřeného souboru.
+        $defaultName = trim(hr_dokumenty_nazev_bez_koncovky($file['name'], $suffix));
+        $metadata = hr_dokumenty_metadata($_POST + ['nazev_bez_koncovky'=>$defaultName !== '' ? $defaultName : 'Dokument'], $suffix);
+        $check = $db->prepare('SELECT d.nazev,d.rok_dokumentu,t.nazev AS typ FROM hr_dokument d
+            JOIN hr_dokument_soubor s USING(id_dokument,verze) JOIN hr_cis_dokument_typ t USING(id_dokument_typ)
+            WHERE d.id_person=? AND d.platny=1 AND d.zruseno IS NULL AND s.sha256=? LIMIT 1');
+        $check->bind_param('is', $idPerson, $file['sha256']);
+        $check->execute();
+        $existing = $check->get_result()->fetch_assoc();
+        $check->close();
         hr_audit_transaction_begin($db);
-        hr_dokumenty_uloz($db,$idPerson,$idUser,$files,(int)($_POST['id_dokument_typ']??0),$paths);
+        hr_dokumenty_uloz($db,$idPerson,$idUser,$files,$type,$paths,[$metadata]);
         hr_audit_transaction_commit($db);
-        hr_audit_dokoncit($db,true,'Dokumenty zaměstnance byly přidány.');
+        hr_audit_dokoncit($db,true,'Dokument zaměstnance byl přidán.');
         hr_dokumenty_potvrd($files);
     } catch (Throwable $e) {
         try {hr_audit_transaction_rollback($db);} catch (Throwable $ignored) {}
         hr_dokumenty_vrat_soubory($paths);
         hr_audit_form_finish($url,false,cb_hr_chyba_text($e,'Přidání dokumentů zaměstnance'));
     }
-    hr_audit_form_finish($url,true,'Dokumenty zaměstnance byly přidány.');
+    $message = 'Dokument zaměstnance byl přidán.';
+    if ($existing) $message .= ' Stejný obsah má už dokument „'.$existing['nazev'].'“ ('.$existing['typ'].', '.($existing['rok_dokumentu'] ?? 'bez roku').').';
+    hr_audit_form_finish($url,true,$message);
 }

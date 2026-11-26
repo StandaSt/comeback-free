@@ -1,4 +1,5 @@
 <?php
+// Pobočkový rozsah práva 223 má přednost a zůstává uvnitř vlastní firmy.
 declare(strict_types=1);
 
 /* Audit HR se potvrzuje spolecne se zmenou; neuspesny pokus zustava odlisnou udalosti. */
@@ -42,7 +43,7 @@ function hr_oblast_ulozit(mysqli $db, int $id, string $nazev, bool $aktivni): vo
 function hr_pobocka_oblast_ulozit(mysqli $db, int $branch, int $region, string $od, int $idUser): void
 {
     if (!cb_hr_nastaveni_ma_pravo()) throw new CbUserVisibleException('Nemáte právo spravovat oblasti.');
-    $firms=implode(',',array_map('intval',cb_firemni_pristup_firmy($db,$idUser)))?:'0';
+    $firms=implode(',',array_map('intval',cb_firemni_pristup_firmy($db,$idUser,true)))?:'0';
     hr_audit_transaction_begin($db);
     try {
         $db->query('SELECT id_oblast_prace FROM cis_oblast_prace ORDER BY id_oblast_prace FOR UPDATE')->free();

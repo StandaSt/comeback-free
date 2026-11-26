@@ -191,17 +191,18 @@ if (!function_exists('cb_session_is_internal_request')) {
 
 if (!function_exists('cb_session_forget_auth')) {
     /**
-     * Vymaze autentizacni data session bez uplneho zniceni cele session.
+     * Vymaze autentizacni data i cílový doklad rozpracované registrace bez uplneho zniceni session.
      */
     function cb_session_forget_auth(): void
     {
         // Jednorazove prebrani prav neprezije logout, expiraci ani zneplatneni session.
         unset($_SESSION['cb_prebrani_prav']);
+        unset($_SESSION['cb_vstup_volba'],$_SESSION['cb_email_opakovat'],$_SESSION['cb_login_email_odeslan'],$_SESSION['cb_telefon_cekani']);
         unset($_SESSION['login_ok']);
         unset($_SESSION['cb_auth_ok']);
         unset($_SESSION['cb_pin_ceka'], $_SESSION['cb_pin_zprava']);
         unset($_SESSION['cb_2fa_token']);
-        unset($_SESSION['cb_2fa_doruceni'], $_SESSION['cb_parovani_overeno'], $_SESSION['cb_parovani_pokus']);
+        unset($_SESSION['cb_2fa_doruceni'], $_SESSION['cb_parovani_overeno'], $_SESSION['cb_parovani_pokus'],$_SESSION['cb_registrace_cil']);
         unset($_SESSION['cb_registrace_prokazana'],$_SESSION['cb_registrace_cookie'],$_SESSION['cb_zarizeni_potvrzeni'],$_SESSION['cb_2fa_potvrzeni_cookie']);
         unset($_SESSION['cb_login_metoda'],$_SESSION['cb_pin_metoda']);
         unset($_SESSION['cb_auth_policy']);

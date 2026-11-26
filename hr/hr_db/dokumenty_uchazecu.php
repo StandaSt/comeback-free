@@ -7,9 +7,10 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
  * DB dotazy pro dokumenty zobrazovane v HR prehledu; aktivitu vztahu posuzuje k dnesku.
  * Soucty, seznam a prime otevreni omezuje jednotnym osobnim rozsahem HR.
  * U importovanych smluv vraci take podpisy, casti a konkretni upozorneni pro personalistu.
- * Word otevre jako odvozeny PDF nahled; puvodni soubor zustava beze zmeny.
+ * Word otevre jako odvozeny PDF nahled. Cteni drzi zamek proti trvalemu smazani.
  * Otevreni konkretniho dokumentu eviduje vcetne osoby a verze, nikoli obsahu souboru.
  * Povoluje importni uloziste i nove dokumenty v chranene datove slozce mimo aktivni web.
+ * Zobrazení filtruje evidenční rok, typ, platnost a vratně odstraněné přílohy.
  */
 
 /**
@@ -27,8 +28,8 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
     $documentScope = hr_zamestnanci_pobocka_sql($db, $idUser, 'dp');
     $result = $db->query("
         SELECT
-            (SELECT COUNT(*) FROM hr_dokument d INNER JOIN hr_person dp ON dp.id_person = d.id_person WHERE d.platny = 1 AND {$documentScope}) AS dokumentu_celkem,
-            (SELECT COUNT(DISTINCT d.id_person) FROM hr_dokument d INNER JOIN hr_person dp ON dp.id_person = d.id_person WHERE d.platny = 1 AND {$documentScope}) AS osob_s_dokumenty,
+            (SELECT COUNT(*) FROM hr_dokument d INNER JOIN hr_person dp ON dp.id_person = d.id_person WHERE d.platny = 1 AND d.zruseno IS NULL AND {$documentScope}) AS dokumentu_celkem,
+            (SELECT COUNT(DISTINCT d.id_person) FROM hr_dokument d INNER JOIN hr_person dp ON dp.id_person = d.id_person WHERE d.platny = 1 AND d.zruseno IS NULL AND {$documentScope}) AS osob_s_dokumenty,
             COUNT(*) AS aktivnich_zamestnancu,
             COALESCE(SUM(EXISTS(
                 SELECT 1
@@ -36,6 +37,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
                 WHERE d.id_person = aktivni.id_person
                   AND d.id_dokument_typ = 2
                   AND d.platny = 1
+                  AND d.zruseno IS NULL
             )), 0) AS se_smlouvou,
             COALESCE(SUM(EXISTS(
                 SELECT 1
@@ -43,6 +45,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
                 WHERE d.id_person = aktivni.id_person
                   AND d.id_dokument_typ IN (3, 8, 9)
                   AND d.platny = 1
+                  AND d.zruseno IS NULL
             )), 0) AS s_osobnim_dokladem,
             COALESCE(SUM(EXISTS(
                 SELECT 1
@@ -50,6 +53,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
                 WHERE d.id_person = aktivni.id_person
                   AND d.id_dokument_typ = 10
                   AND d.platny = 1
+                  AND d.zruseno IS NULL
             )), 0) AS s_kartickou_pojistovny,
             (SELECT COUNT(*)
              FROM hr_dokument d
@@ -65,7 +69,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
                  WHERE p2.aktivni = 1
                    AND p2.testovaci = 0
              ) a2 ON a2.id_person = d.id_person
-             WHERE d.platny = 1 AND a2.id_person IS NULL AND {$documentScope}) AS dokumentu_mimo_aktivni,
+             WHERE d.platny = 1 AND d.zruseno IS NULL AND a2.id_person IS NULL AND {$documentScope}) AS dokumentu_mimo_aktivni,
             (SELECT COUNT(DISTINCT d.id_person)
              FROM hr_dokument d
              INNER JOIN hr_person dp ON dp.id_person = d.id_person AND dp.testovaci = 0
@@ -80,7 +84,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
                  WHERE p3.aktivni = 1
                    AND p3.testovaci = 0
              ) a3 ON a3.id_person = d.id_person
-             WHERE d.platny = 1 AND a3.id_person IS NULL AND {$documentScope}) AS osob_mimo_aktivni
+             WHERE d.platny = 1 AND d.zruseno IS NULL AND a3.id_person IS NULL AND {$documentScope}) AS osob_mimo_aktivni
         FROM (
             SELECT DISTINCT p.id_person
             FROM hr_person p
@@ -119,7 +123,7 @@ function hr_fetch_prehled_document_summary(mysqli $db): array
 /**
  * Nacte aktualni dokumenty zamestnancu, ktere smi prihlaseny uzivatel videt.
  */
-function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = null, int $limit = 2000): array
+function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = null, int $limit = 2000, array $filters = []): array
 {
     // Hromadny prvni import presahuje200souboru; seznam nesmi skryvat vetsinu podkladu.
     $limit = max(1, min($limit, 5000));
@@ -127,7 +131,26 @@ function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = n
         return [];
     }
 
-    $wherePerson = $idPerson !== null ? ' AND d.id_person = ?' : '';
+    require_once __DIR__ . '/../hr_lib/hr_dokumenty_sprava.php';
+    $managed = hr_dokumenty_sprava_pripravena($db);
+    $columns = $managed ? 'd.rok_dokumentu,d.datum_podpisu,d.id_user_odstranil,' :
+        'NULL AS rok_dokumentu,NULL AS datum_podpisu,NULL AS id_user_odstranil,';
+    $where = $idPerson !== null ? ['d.id_person = ?'] : [];
+    $params = $idPerson !== null ? [$idPerson] : [];
+    $where[] = $managed && !empty($filters['removed']) ? '(d.zruseno IS NULL OR d.id_user_odstranil IS NOT NULL)' : 'd.zruseno IS NULL';
+    if ($managed && isset($filters['year'])) {
+        $year = (int)$filters['year'];
+        $where[] = $year > 0 ? 'd.rok_dokumentu = ?' : 'd.rok_dokumentu IS NULL';
+        if ($year > 0) $params[] = $year;
+    }
+    if (!empty($filters['type'])) {
+        $where[] = 'd.id_dokument_typ = ?';
+        $params[] = (int)$filters['type'];
+    }
+    if (!empty($filters['due'])) {
+        $where[] = 'd.platnost_do <= DATE_ADD(CURRENT_DATE(), INTERVAL 30 DAY)';
+    }
+    $whereSql = implode(' AND ', $where);
     // Rozsah se filtruje pred LIMITem, aby cizi soubory nevytlacily vlastni dokumenty.
     $scope = hr_zamestnanci_pobocka_sql($db, $idUser);
     $sql = "
@@ -136,6 +159,9 @@ function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = n
             d.verze,
             d.id_person,
             d.nazev,
+            d.id_dokument_typ,
+            {$columns}
+            d.zruseno,
             d.platnost_od,
             d.platnost_do,
             d.vytvoreno,
@@ -165,18 +191,15 @@ function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = n
             ON du.id_dokument = d.id_dokument AND du.verze = d.verze
         WHERE d.platny = 1
           AND d.id_person IS NOT NULL
-          {$wherePerson}
+          AND {$whereSql}
           AND {$scope}
-        ORDER BY d.vytvoreno DESC, d.id_dokument DESC
+        ORDER BY ".(!empty($filters['due']) ? 'd.platnost_do ASC,' : '')." d.vytvoreno DESC, d.id_dokument DESC
         LIMIT ?
     ";
 
     $stmt = $db->prepare($sql);
-    if ($idPerson !== null) {
-        $stmt->bind_param('ii', $idPerson, $limit);
-    } else {
-        $stmt->bind_param('i', $limit);
-    }
+    $params[] = $limit;
+    $stmt->bind_param(str_repeat('i', count($params)), ...$params);
     $stmt->execute();
     $result = $stmt->get_result();
     $rows = [];
@@ -190,6 +213,11 @@ function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = n
             'verze' => (int)$row['verze'],
             'id_person' => $rowPerson,
             'nazev' => (string)$row['nazev'],
+            'id_dokument_typ' => (int)$row['id_dokument_typ'],
+            'rok_dokumentu' => $row['rok_dokumentu'] === null ? null : (int)$row['rok_dokumentu'],
+            'datum_podpisu' => $row['datum_podpisu'],
+            'zruseno' => $row['zruseno'],
+            'id_user_odstranil' => $row['id_user_odstranil'],
             'typ' => (string)$row['typ'],
             'osoba' => cb_osoba_jmeno($row,true),
             'platnost_od' => $row['platnost_od'],
@@ -208,13 +236,26 @@ function hr_fetch_employee_documents(mysqli $db, int $idUser, ?int $idPerson = n
     return $rows;
 }
 
+/** Záložky vznikají z uložených údajů osoby, bez průchodu soubory a bez vlivu filtru typu. */
+function hr_dokumenty_roky(mysqli $db, int $idUser, int $person, bool $removed): array
+{
+    if (!hr_dokumenty_sprava_pripravena($db) || !hr_zamestnanci_muze_osobu($db, $idUser, $person)) return [];
+    $visibility = $removed ? '(zruseno IS NULL OR id_user_odstranil IS NOT NULL)' : 'zruseno IS NULL';
+    $stmt = $db->prepare("SELECT DISTINCT rok_dokumentu FROM hr_dokument WHERE id_person=? AND platny=1 AND {$visibility} ORDER BY rok_dokumentu DESC");
+    $stmt->bind_param('i', $person);
+    $stmt->execute();
+    $years = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'rok_dokumentu');
+    $stmt->close();
+    return array_map(static fn($year): int => (int)$year, $years);
+}
+
 /**
  * Bezpecne odesle jeden soubor HR dokumentu po kontrole prava a firemniho pristupu.
  */
-function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, int $version): never
+function hr_dokument_original(mysqli $db, int $idUser, int $idDocument, int $version): ?array
 {
     $stmt = $db->prepare('
-        SELECT d.id_person, ds.relativni_cesta, ds.puvodni_nazev, ds.mime_typ, ds.sha256
+        SELECT d.id_person,d.nazev,ds.relativni_cesta,ds.puvodni_nazev,ds.mime_typ,ds.sha256,ds.velikost
         FROM hr_dokument d
         INNER JOIN hr_person p ON p.id_person = d.id_person AND p.testovaci = 0
         INNER JOIN hr_dokument_soubor ds
@@ -224,6 +265,7 @@ function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, i
         WHERE d.id_dokument = ?
           AND d.verze = ?
           AND d.platny = 1
+          AND d.zruseno IS NULL
         LIMIT 1
     ');
     $stmt->bind_param('ii', $idDocument, $version);
@@ -233,8 +275,7 @@ function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, i
 
     $idPerson = is_array($row) ? (int)($row['id_person'] ?? 0) : 0;
     if ($idPerson <= 0 || !hr_zamestnanci_muze_osobu($db, $idUser, $idPerson)) {
-        http_response_code(404);
-        exit;
+        return null;
     }
 
     $documentsRoot = realpath(__DIR__ . '/../hr_dokumenty');
@@ -246,14 +287,35 @@ function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, i
         || ($uploadedRoot!==false && str_starts_with($path,$uploadedRoot.DIRECTORY_SEPARATOR)));
     if (!$allowedPath || $path === false
         || !is_file($path)) {
-        http_response_code(404);
-        exit;
+        return null;
     }
 
     $name = basename((string)($row['puvodni_nazev'] ?? ''));
     if ($name === '' || $name === '.' || $name === '..') {
         $name = basename($path);
     }
+    return $row + ['path'=>$path,'download_name'=>$name];
+}
+
+/** Obslouží náhled i originál; uloženou cestu nikdy nepřebírá z požadavku. */
+function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, int $version, bool $download = false): never
+{
+    require_once __DIR__.'/../hr_lib/hr_dokumenty_zamek.php';
+    try {
+        $documentLock = hr_dokumenty_zamek();
+    } catch (CbUserVisibleException $error) {
+        http_response_code(409);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit($error->getMessage());
+    }
+    $row = hr_dokument_original($db, $idUser, $idDocument, $version);
+    if (!$row) {
+        http_response_code(404);
+        exit;
+    }
+    $path = $row['path'];
+    $name = $row['download_name'];
+    $idPerson = (int)$row['id_person'];
     $mimeByExtension = [
         'jpg' => 'image/jpeg',
         'jpeg' => 'image/jpeg',
@@ -262,7 +324,7 @@ function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, i
         'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ];
     $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-    if (in_array($extension, ['doc','docx'], true)) {
+    if (!$download && in_array($extension, ['doc','docx'], true)) {
         require_once __DIR__.'/../hr_includes/hr_word_nahled.php';
         try {
             $path=hr_word_preview($path,(string)$row['sha256']);
@@ -278,7 +340,7 @@ function hr_stream_employee_document(mysqli $db, int $idUser, int $idDocument, i
     if ($mime === '' || preg_match('#^[a-z0-9.+-]+/[a-z0-9.+-]+$#i', $mime) !== 1) {
         $mime = 'application/octet-stream';
     }
-    $inline = in_array($mime, ['application/pdf', 'image/jpeg', 'image/png'], true);
+    $inline = !$download && in_array($mime, ['application/pdf', 'image/jpeg', 'image/png'], true);
 
     // Prohlížení dokumentu je samostatná akce, nesmí se vydávat za změnu údajů karty.
     cb_user_akce_zapis(['id_user_akce_typ'=>17,'modul'=>'hr','objekt'=>'hr_dokument',

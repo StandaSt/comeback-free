@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Zpracuje a audituje konkrétní pokus párování; jeho zrušení či vypršení nikdy neruší existující registraci telefonu. */
+/* Zpracuje stav a zrušení vlastního pokusu; dokončená registrace nikdy sama nepřihlásí čekající PC. */
 require_once __DIR__.'/parovani_zarizeni.php';
 cb_parovani_http();
 $pairAction=(string)($_GET['action']??'');
@@ -36,7 +36,7 @@ $r=cb_parovani_nacti(db(),(int)($_SESSION['cb_parovani_pokus']['id']??0),$idUser
 $reason=$r ? (string)$r['duvod'] : '';
 $seconds=$r ? max(0,(int)$r['zbyva_sec']) : 0;
 if ($r && !$paired && $seconds===0 && in_array($reason,['vytvoreno','otevreno'],true)) $reason='vyprselo';
-if ($paired && empty($_SESSION['login_ok'])) cb_prvni_vstup_dokonci_login(db(),$user);
+// Párování neposkytuje přihlášení PC; jeho vstup vyžaduje vlastní dokončení 2FA nebo přihlašovací e-mail.
 echo json_encode(['ok'=>true,'paired'=>$paired,'poradi'=>(int)($r['poradi']??0),'zbyva_sec'=>$seconds,
     'duvod'=>cb_parovani_duvod($reason),'cil'=>!empty($_SESSION['login_ok'])?cb_login_target_url():cb_login_url()],JSON_UNESCAPED_UNICODE);
 exit;

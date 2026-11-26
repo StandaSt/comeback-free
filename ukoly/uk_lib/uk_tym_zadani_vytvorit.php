@@ -1,7 +1,8 @@
 <?php
-/* Co-Tym: vytvoreni projektu nebo ukolu s overenymi prijemci a terminem v hranicich projektu. */
+/* Co-Tým: vytvoření zadání s ověřenými řešiteli, termínem a případnými zdrojovými přílohami. */
 declare(strict_types=1);
 require_once __DIR__.'/uk_tym_zapis.php';
+require_once __DIR__.'/uk_tym_oznameni.php';
 require_once __DIR__.'/../uk_db/uk_tym_lide_nacist.php';
 
 /** Cil musi byt v povolenem adresari a mit schopnost prijmout dany typ prace. */
@@ -39,11 +40,12 @@ function uk_tym_vytvorit(mysqli $db,array $a,array $d,?array $source=null): int
     $client=uk_text($d,'klient_id',60);if(!preg_match('/^[a-f0-9]{36}$/D',$client))throw new DomainException('Obnovte formulář.');
     $people=uk_tym_prijemci_overit($db,$a,(array)($d['prijemci']??[]),$type);
     $project=(int)($d['projekt_id']??0);if($type==='projekt'&&$project)throw new DomainException('Projekt nelze vložit do projektu.');
+    if ($project && uk_tym_koren_zadani($db, $project) !== $project) throw new DomainException('Úkol nelze vložit do dalšího úkolu.');
     $created=[];$db->begin_transaction();
     try{
         if($project){
-            $p=uk_tym_zamknout($db,$project);$c=uk_tym_kontext($db,$project,$a);
-            if($p['typ']!=='projekt'||$p['stav']==='uzavreno'||(!uk_tym_autor($a,$p)&&!$c['pristup']['resi']))throw new DomainException('Projekt nemůžete rozdělovat.');
+            $p=uk_tym_zamknout($db,$project,$project);$c=uk_tym_kontext($db,$project,$a);
+            if($p['typ']!=='projekt'||in_array($p['stav'],['hotovo','uzavreno'],true)||(!uk_tym_autor($a,$p)&&!$c['pristup']['resi']))throw new DomainException('Projekt nemůžete rozdělovat.');
             if($due!==null&&$due>$p['termin'])throw new DomainException('Termín úkolu nesmí být pozdější než termín projektu.');
             $due??=$p['termin'];
         }
@@ -51,15 +53,16 @@ function uk_tym_vytvorit(mysqli $db,array $a,array $d,?array $source=null): int
         if($old){$db->commit();return (int)$old['id'];}
         uk_sql($db,'INSERT INTO uk_zadani(typ,nazev,popis,zadavatel,zadavatel_typ,odpovedny,odpovedny_typ,termin,klient_id,firma_id,projekt_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$type,$title,$body,$a['id'],$a['typ'],$a['id'],$a['typ'],$due,$a['typ'].':'.$client,$a['firma_id'],$project?:null]);
         $id=(int)$db->insert_id;$branch=uk_tym_prideleni_vlozit($db,$id,$a,$people);
-        if($source){
+        if(isset($source['typ'])){
             uk_sql($db,'UPDATE uk_zadani SET zdroj_typ=?,zdroj_klic=?,zdroj_data=? WHERE id=?',[$source['typ'],$source['klic']??null,json_encode($source['data'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$id]);
-            if(isset($source['prilohy'])){
-                require_once __DIR__.'/uk_zdroj_prilohy.php';uk_zdroj_prilohy($db,$id,$a['id'],($source['prilohy'])(),$created);
-                uk_sql($db,'UPDATE uk_priloha SET prideleni=? WHERE zadani=?',[$branch,$id]);
-            }
+        }
+        // Kopie přílohy patří ke stejné větvi jako přidělení úkolu a potvrzuje se s ním.
+        if(isset($source['prilohy'])){
+            require_once __DIR__.'/uk_zdroj_prilohy.php';uk_zdroj_prilohy($db,$id,$a['id'],($source['prilohy'])(),$created);
+            uk_sql($db,'UPDATE uk_priloha SET prideleni=? WHERE zadani=?',[$branch,$id]);
         }
         uk_tym_historie($db,$id,$a,'vytvoreno',$body,['termin'=>$due]);
-        uk_tym_oznamit($db,$id,'zadani','tym-nove:'.$id);
+        uk_tym_oznameni($db,$a,$id,$type==='projekt'?'projekt_zadani':'zadani','tym-nove:'.$id,$people,$branch);
         if($project)uk_tym_projekt_procenta($db,$project);
         $db->commit();return $id;
     }catch(Throwable $e){$db->rollback();foreach($created as $path)if(is_file($path))unlink($path);throw $e;}

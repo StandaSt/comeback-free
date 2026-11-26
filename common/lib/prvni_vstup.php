@@ -9,9 +9,9 @@ require_once __DIR__ . '/osoba_jmeno.php';
  * Dokonceni loginu muze jednorazove aktivovat vyvojove prebrani prav USER 1.
  * Dokonceny login pouze naplanuje kontrolu Restie po nacteni prihlaseneho IS.
  * Podepsanou v2 či prošlou v2/v3 cookie obnoví po správném hesle jen vůči platné registraci; v1 ani cizí podpis nestačí.
- * Zaznamenává metodu vstupu a posouzení cookie do trvalé historie zařízení.
+ * Zaznamenává metodu vstupu, posouzení cookie a skutečný název ověřeného prohlížeče do historie zařízení.
  * Při nerozpoznaném mobilu s existující registrací uloží důvod odmítnutí cookie bez její hodnoty a bez notifikace.
- * Pro ověřovací odkazy načítá odděleně platný hlavní e-mail HR; přihlašovací adresa účtu zůstává samostatná.
+ * Pro ověřovací odkazy používá přihlašovací adresu účtu user.email.
  * Výsledek odeslání push odděluje od existence registrovaného zařízení, aby UI nehlásilo neodeslanou zprávu.
  * Novému loginu uloží začátek šestihodinové posuvné platnosti od uživatelské aktivity.
  * Ucet s nastavenym PINem nabizi PIN i push; otevreny PIN musi byt zmenen pred dokoncenim kterekoli cesty.
@@ -32,7 +32,6 @@ function cb_prvni_vstup_user(mysqli $db, int $idUser): ?array
             osobni.jmeno,
             osobni.prijmeni,osobni.druhe_jmeno,osobni.titul_za,
             u.email,
-            (SELECT e.email FROM hr_email e WHERE e.id_person=p.id_person AND e.platny=1 AND e.hlavni=1 ORDER BY e.id_email DESC LIMIT 1) AS hr_email,
             (SELECT t.telefon FROM hr_telefon t WHERE t.id_person = p.id_person AND t.platny = 1 AND t.hlavni = 1 ORDER BY t.id_telefon DESC LIMIT 1) AS telefon,
             p.aktivni,
             u.heslo_hash
@@ -236,6 +235,8 @@ function cb_lokalni_login_zahaj(mysqli $db, array $user, string $deviceEndpoint 
     $cookie=(string)($_COOKIE[cb_duveryhodne_zarizeni_cookie_nazev()]??'');
     // Tato funkce se volá až po správném hesle; obnova nikdy nevychází jen z čitelného ID v cookie.
     $recover=$knownDevice>0 ? $knownDevice : cb_duveryhodne_zarizeni_cookie_id($db,$idUser,$recoverReason,true);
+    // Název patří ke skutečně ověřené cookie tohoto požadavku, nikoli jen k účtu nebo modelu telefonu.
+    if($knownDevice>0)cb_telefon_prohlizec_zaznamenej($db,$idUser,$knownDevice);
     if($recover>0)cb_zarizeni_opravneni($db,'is',$idUser,1,$recover,(string)($_POST['oznameni_stav']??'unknown'));
     cb_zarizeni_udalost($db,'is',$idUser,1,$recover?:null,'cookie_posouzena',$deviceCookieReason,$idUser,null,'',$knownDevice>0?'platna':'odmitnuta');
     if($recover>0 && (str_starts_with($cookie,'v2.') || $knownDevice===0 || (int)(explode('.',$cookie)[2]??0)<time()+30*86400)){

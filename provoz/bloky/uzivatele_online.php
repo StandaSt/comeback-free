@@ -8,7 +8,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
  * včetně starších přihlášení, která stále platí; ranní hranice nesmí skrýt přihlášeného člověka.
  * Před časem staršího přihlášení uvádí včera nebo datum podle kalendářního dne v Praze.
  * jejich první přihlášení, poslední akci včetně opakovaného loginu a stav s důvodem a tooltipem.
- * Online jsou první; každá skupina se řadí podle poslední akce od nejnovější.
+ * Aktivní do 10 minut od akce jsou červení, Online podle kontaktu zelení; obě skupiny jsou před ostatními.
  * Platnost se odvozuje od poslední skutečné akce konkrétního loginu, kontakt pouze rozlišuje Online/Offline.
  * Technicky heartbeat zarizeni neni uzivatelska aktivita.
  * Jen v tomto bloku barvi jmena podle skutecne HR role zobrazovane osoby.
@@ -97,7 +97,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
             $row['last_action'] = $row['session_activity'];
             // Starší řádek musí opravdu stále platit; ukončené ani prošlé přihlášení nepřidá pouhý kontakt zařízení.
             if ($row['latest_login'] < $loginDayStart
-                && !in_array(cb_login_stav($row, $now, cb_pc_session_timeout_sec())['text'], ['Online', 'Offline'], true)) {
+                && !in_array(cb_login_stav($row, $now, cb_pc_session_timeout_sec())['text'], ['Aktivní', 'Online', 'Offline'], true)) {
                 continue;
             }
             $rows[] = $row;
@@ -174,7 +174,7 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
                         <td class="provoz_prehled_data_cell provoz_prehled_data_cell_left"><span class="<?= h($nameClass) ?>"><?= h($displayName) ?></span><?php if ($mobileSystem !== ''): ?> <span title="<?= h($mobileSystem) ?>" role="img" aria-label="<?= h('Mobil: ' . $mobileSystem) ?>">📱</span><?php elseif (isset($pcLabels[(int)$row['id_login']])): ?> <small title="Rozlišení přihlášení z počítače"><?= h($pcLabels[(int)$row['id_login']]) ?></small><?php endif; ?></td>
                         <td class="provoz_prehled_data_cell"><?php if ($loginDayLabel !== ''): ?><small><?= h($loginDayLabel) ?></small> <?php endif; ?><?= h($loginDate !== null ? $loginDate->format('G:i:s') : '-') ?></td>
                         <td class="provoz_prehled_data_cell"><?= h($lastAction !== '' ? date('G:i:s', strtotime($lastAction)) : '-') ?></td>
-                        <td class="provoz_prehled_data_cell"><span class="provoz_login_stav<?= $loginState['online'] ? ' provoz_login_stav--online' : '' ?>" title="<?= h($loginState['tooltip']) ?>"><?= h($loginState['text']) ?></span></td>
+                        <td class="provoz_prehled_data_cell"><span class="provoz_login_stav<?= $loginState['text'] === 'Aktivní' ? ' provoz_login_stav--aktivni' : ($loginState['online'] ? ' provoz_login_stav--online' : '') ?>" title="<?= h($loginState['tooltip']) ?>"><?= h($loginState['text']) ?></span></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

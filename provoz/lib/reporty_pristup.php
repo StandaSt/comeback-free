@@ -1,6 +1,7 @@
 <?php
 // Rozsah reportu a kontrol podle HR; Admin/Top management sdili dynamicky firemni rozsah pobocek.
 // Reporty i nabídky poboček respektují vyplněné datum první objednávky.
+// Právo 223 přednostně zpřístupní celou vlastní firmu bez omezení podle role a MAIN.
 declare(strict_types=1);
 
 // Ucel rozsahu: MAIN je mnozina a viditelne pobocky vychazeji z mist vykonu prace.
@@ -8,6 +9,7 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 require_once __DIR__ . '/pobocka_provoz.php';
 require_once __DIR__ . '/../../common/lib/prebrani_prav.php';
 require_once __DIR__ . '/../../common/lib/firemni_pristup.php';
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 // Načte osobu přes účet; historická ani zrušená pracoviště nerozhodují o dnešním přístupu.
 function cb_reporty_pristup_nacti(mysqli $conn, int $idUser): array
@@ -24,8 +26,9 @@ function cb_reporty_pristup_nacti(mysqli $conn, int $idUser): array
         return $scope;
     }
     // Porovnavani vice radku v jednom pozadavku znovu nenacita stejnou HR osobu a pobocky.
+    $allCompany = cb_pobocky_223_firma($conn, $idUser);
     static $cache = [];
-    $cacheKey = spl_object_id($conn) . ':' . $idUser;
+    $cacheKey = spl_object_id($conn) . ':' . $idUser . ':' . $allCompany;
     if (isset($cache[$cacheKey])) { return $cache[$cacheKey]; }
     $stmt = $conn->prepare('SELECT hp.id_person, hp.id_user, hp.id_firma, hp.pristup_vsechny_pobocky,
         (SELECT MIN(rp.id_role) FROM hr_pristupovy_profil rp WHERE rp.id_person=hp.id_person) AS role_id
@@ -34,7 +37,7 @@ function cb_reporty_pristup_nacti(mysqli $conn, int $idUser): array
     $stmt->execute();
     $person = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    if (!is_array($person) || !in_array((int)$person['role_id'], [1, 2, 3, 4, 5, 7, 9], true)) {
+    if (!is_array($person) || ($allCompany <= 0 && !in_array((int)$person['role_id'], [1, 2, 3, 4, 5, 7, 9], true))) {
         throw new CbUserVisibleException('Pro zobrazení reportů chybí aktivní HR osoba nebo platná role.');
     }
     $personId = (int)$person['id_person'];
@@ -63,14 +66,16 @@ function cb_reporty_pristup_nacti(mysqli $conn, int $idUser): array
             ? ((int)$branch['id_firma']===(int)$person['id_firma'] && (int)$branch['assigned']===1)
             : ($role === 4 ? (int)$branch['id_firma'] === (int)$person['id_firma']
                 : (in_array($role, [5, 7], true) && (int)$branch['id_firma']===(int)$person['id_firma'] && (int)$branch['assigned']===1)));
+        // Nadřazený rozsah 223 má pevnou hranici firmy i u vyšších rolí.
+        if ($allCompany > 0) { $allowed = (int)$branch['id_firma'] === $allCompany; }
         if ($allowed) {
             $branches[$id] = ['id' => $id, 'name' => (string)$branch['nazev'], 'main' => (int)$branch['main'] === 1];
         }
     }
     $stmt->close();
     return $cache[$cacheKey] = ['user_id' => $idUser, 'person_id' => $personId, 'role' => $role,
-        'company_id' => (int)$person['id_firma'], 'branches' => $branches,
-        'own_reports' => in_array($role, [5, 7, 9], true)];
+        'company_id' => (int)$person['id_firma'], 'branches' => $branches, 'all_company' => $allCompany > 0,
+        'own_reports' => $allCompany <= 0 && in_array($role, [5, 7, 9], true)];
 }
 
 // Podmínka chrání jednotlivé reporty; vlastní výpomoc neotevírá celou cizí pobočku.
@@ -93,6 +98,11 @@ function cb_reporty_archiv_sql(array $scope, bool $google = false): string
 function cb_reporty_hodiny_sql(array $scope): string
 {
     $started=cb_pobocka_provoz_report_sql();
+    // Hodiny a exporty s právem 223 zahrnou všechny osoby pouze vlastní firmy.
+    if (!empty($scope['all_company'])) {
+        $ids = implode(',', array_map('intval', array_keys($scope['branches'])));
+        return $ids === '' ? '0=1' : $started . ' AND r.id_pob IN (' . $ids . ')';
+    }
     if (in_array($scope['role'], [1, 2], true)) { return $started; }
     if ($scope['role'] === 4) {
         return $started . ' AND EXISTS (SELECT 1 FROM pobocka scope_branch WHERE scope_branch.id_pob=r.id_pob

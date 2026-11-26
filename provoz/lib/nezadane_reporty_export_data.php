@@ -1,6 +1,7 @@
 <?php
 // lib/nezadane_reporty_export_data.php * Data pro e-mailovy export nezadanych dennich reportu
 // Export obsahuje jen povinné dny od první objednávky; neotevřené pobočky vynechává.
+// Rozsah práva 223 drží export uvnitř vlastní firmy.
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
@@ -127,9 +128,10 @@ function cb_nezadane_reporty_export_rows(mysqli $conn, string $scope): array
     $branches = [];
     $branchResult = $conn->query("
         SELECT id_pob, nazev
-        FROM pobocka
+        FROM pobocka p
         WHERE aktivni = 1
           AND id_pob > 0
+          AND (" . cb_pobocky_223_sql($conn, (int)($_SESSION['cb_user']['id_user'] ?? 0), 'p', true) . ")
         ORDER BY id_pob ASC
     ");
     if ($branchResult instanceof mysqli_result) {

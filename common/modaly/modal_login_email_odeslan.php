@@ -1,22 +1,22 @@
 <?php
 declare(strict_types=1);
-
-/*
- * Ucel souboru: Po vyzadani prihlaseni bez mobilu zobrazit samostatnou
- * jednorázovou informaci s přesnou HR adresou a platností; bez telefonu výslovně vysvětlí nutnost registrace.
- */
-$sent = $_SESSION['cb_login_email_odeslan'] ?? [];
-$sentEmail = is_array($sent) ? (string)($sent['email'] ?? '') : '';
-$sentPair = is_array($sent) && in_array($sent['ucel'] ?? '', ['parovani','zmena_telefonu'], true);
-$withoutDevice = is_array($sent) && !empty($sent['bez_zarizeni']);
-unset($_SESSION['cb_login_email_odeslan']);
+/* Zobrazí skutečný termín e-mailu a pro ověření profilu pojmenuje původně požadovaný prohlížeč. */
+require_once __DIR__.'/../lib/telefon_vstup.php';
+$sent=(array)($_SESSION['cb_login_email_odeslan']??[]);
+$purpose=(string)($sent['ucel']??'login');$deadline=(string)($sent['platnost_do']??'');
+$browser=(string)($sent['prohlizec']??'');if(!in_array($browser,cb_prohlizec_nazvy(),true))$browser='';
 ?>
-<div class="modal-overlay" role="status" aria-live="polite" aria-label="Přihlašovací odkaz odeslán">
-  <div class="modal modal-login-email-sent">
-    <?php if ($withoutDevice): ?><p><strong>Nemáte registrované zařízení, proveďte registraci.</strong></p><?php endif; ?>
-    <p><?= $sentPair ? 'Odkaz pro povolení registrace telefonu' : 'Přihlašovací odkaz' ?> jsme odeslali na <strong><?= h($sentEmail) ?></strong>.</p>
-    <?php if ($withoutDevice): ?><p>Otevřete e-mail na telefonu, který chcete zaregistrovat. Ověřovací odkaz vás provede povolením oznámení a dokončením registrace.</p><?php endif; ?>
-    <p>Otevřete právě tuto schránku a použijte odkaz. Platí <strong>15 minut</strong> od vyžádání a lze jej použít jednou. Zkontrolujte také nevyžádanou poštu.</p>
-    <p>Pokud tuto adresu nepoznáváte nebo do schránky nemáte přístup, obraťte se na správce IS kvůli ověření přihlašovací adresy.</p>
-  </div>
-</div>
+<div class="modal-overlay" role="status" aria-live="polite"><div class="modal modal-telefon-volba">
+<p><strong>Zkontrolujte email</strong></p>
+<?php if(!empty($_SESSION['cb_flash'])): ?><p role="alert"><?= h((string)$_SESSION['cb_flash']) ?></p><?php unset($_SESSION['cb_flash']);endif; ?>
+<p><?= match($purpose){'login'=>'Přihlašovací odkaz','profil'=>'Ověřovací odkaz','zmena_telefonu'=>'Odkaz ke změně registrovaného telefonu',default=>'Odkaz k registraci mobilního telefonu'} ?> jsme odeslali na <strong><?= h((string)($sent['email']??'')) ?></strong>.</p>
+<?php if($purpose==='profil'): ?>
+<p>Jděte do emailu a otevřete ověřovací odkaz <strong><?= $browser!==''?'v prohlížeči '.h($browser):'v prohlížeči, ze kterého jste ověření zahájili' ?></strong>. Pokud se odkaz otevře v jiném prohlížeči, zkopírujte původní odkaz z emailu do <?= $browser!==''?'prohlížeče '.h($browser):'ověřovaného prohlížeče' ?>.</p>
+<p>Dosavadní ověřené prohlížeče zůstávají platné.</p>
+<?php else: ?><p>Otevřete email a pokračujte <?= $purpose==='login'?'v přihlášení':'na telefonu, který chcete registrovat' ?>. Zkontrolujte také nevyžádanou poštu.</p><?php endif; ?>
+<?php if($deadline!==''): ?><p>Odkaz platí do <strong><?= h(cb_odkaz_plati_do($deadline)) ?></strong>.</p><?php endif; ?>
+<?php if(!empty($_SESSION['cb_email_opakovat']) || !empty($_SESSION['cb_vstup_volba'])): ?>
+<form method="post" action="<?= h(cb_root_url('common/lib/'.match($purpose){'parovani'=>'registrace_email_odeslat.php','profil'=>'profil_email_odeslat.php','zmena_telefonu'=>'vymena_email_odeslat.php',default=>'prihlaseni_email_odeslat.php'})) ?>"><input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>"><button class="modal-btn" type="submit">Odeslat email znovu</button></form>
+<?php endif; ?>
+<a class="modal-btn" href="<?= h(cb_root_url('?zavrit_telefon=1')) ?>">Zpět k přihlášení</a>
+</div></div>

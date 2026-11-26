@@ -3,6 +3,7 @@
 
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 // Finalni zapis denniho reportu vcetne jedne casove prestavky a historicke delky pauzy.
+// MT je bezna hodnota casti Restia a uklada se spolu s ostatnimi hodnotami bez vlastni validace a dalsich zapisu.
 declare(strict_types=1);
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 
@@ -353,6 +354,7 @@ function cb_db_zapis_denni_report_user_in_active_report(mysqli $conn, int $idPob
 // Pred zapisem overi osoby a odvozuje delku nove prestavky vyhradne z jejiho intervalu.
 function cb_db_zapis_denni_report_validate(mysqli $conn, int $idPob, string $datumReportu, array $post, array &$personRows, bool $allowExistingReportUsers): void
 {
+
     $oteviral = (int)($post['oteviral'] ?? 0);
     $zaviral = (int)($post['zaviral'] ?? 0);
     if ($oteviral <= 0) {

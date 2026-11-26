@@ -1,8 +1,18 @@
-// js/vykresleni_grafu.js * Verze: V1
+// Vykresluje grafy IS a po výměně obsahu uvolňuje staré grafy včetně plovoucích tooltipů.
 'use strict';
 
 (function (w, d) {
   const CB_GRAFY = w.CB_GRAFY || null;
+  const charts = new Map();
+
+  // Tooltip vykreslený do body přežije odebrání grafu, dokud neukončíme jeho instanci.
+  function disposeRemovedCharts() {
+    charts.forEach((chart, canvas) => {
+      if (canvas.isConnected) return;
+      chart.dispose();
+      charts.delete(canvas);
+    });
+  }
 
   function renderOne(root, attempt) {
     if (!CB_GRAFY || !(root instanceof HTMLElement)) return;
@@ -12,6 +22,8 @@
     const delay = currentAttempt === 0 ? 0 : 120;
 
     w.setTimeout(() => {
+      // Opakovaný pokus může doběhnout až po výměně bloku.
+      if (!root.isConnected) return;
       const payload = CB_GRAFY.getPayload(root);
       const canvases = CB_GRAFY.getCanvases(root);
       const echarts = w.echarts;
@@ -37,6 +49,7 @@
         }
 
         const chart = echarts.init(canvas);
+        charts.set(canvas, chart);
         chart.setOption(option, true);
         rendered += 1;
       });
@@ -49,6 +62,7 @@
 
   function renderAll(root) {
     if (!CB_GRAFY) return;
+    disposeRemovedCharts();
     CB_GRAFY.getRoots(root).forEach((node) => renderOne(node, 0));
   }
 

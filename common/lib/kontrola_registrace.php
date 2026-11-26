@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Kontrola spárovaného mobilu a konkrétního e-mailem povoleného párování po přihlášení
  * - LOCAL: párování se nevynucuje jen při vypnutém set_system.on_2fa
  * - dokončené přihlášení již ověřil společný session guard; registrace je nesmí znovu blokovat
- * - ostatní prostředí: rozpracované párování bez aktivního zařízení zobrazí modal_registrace.php
+ * - stará rozpracovaná session nabídne nový samostatný vstup bez vydávání registračního QR na PC
  * - uložený, ale dosud nepotvrzený nový telefon nenahrazuje původní registraci
  *
  * Vstup z index.php:
@@ -64,10 +64,6 @@ if ($maMobil && !$pairRequested) {
         header('Location: '.cb_login_url(),true,303);exit;
     }
     return;
-}
-if ($pairAllowed && cb_parovani_dokoncene(db(),$pairUser) && empty($_SESSION['login_ok'])) {
-    cb_prvni_vstup_dokonci_login(db(),$pairUser);
-    header('Location: '.(!empty($_SESSION['login_ok'])?cb_login_target_url():cb_login_url()),true,303);exit;
 }
 echo '<div class="cb-login-fill"></div>';
 require_once __DIR__ . '/../modaly/modal_registrace.php';

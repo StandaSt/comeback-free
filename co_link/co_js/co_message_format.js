@@ -1,4 +1,4 @@
-/* Co-Link: bezpečný převod textu, stylů a odkazů na vložené obrázky; uložené HTML se nikdy nespouští. */
+/* Co-Link: bezpečný převod textu, stylů a vložených obrázků v běžných i přeposlaných zprávách. */
 (() => {
   'use strict';
   const separator='\n\u001eCO1:';
@@ -12,7 +12,9 @@
   // Text je na zacatku zaznamu souvisle, aby fungovalo existujici vyhledavani i pres zmeny stylu.
   function parse(value){
     const raw=String(value||''),at=raw.lastIndexOf(separator);if(at<0)return {text:raw,marks:[]};
-    try{const text=raw.slice(0,at),marks=JSON.parse(raw.slice(at+separator.length));if(!Array.isArray(marks)||marks.length>2000)throw 0;
+    try{const text=raw.slice(0,at),data=JSON.parse(raw.slice(at+separator.length));
+      // Náhledy mimo historii mohou dostat systémová metadata přímo z uloženého textu.
+      const marks=Array.isArray(data)?data:data?.styly;if(!Array.isArray(marks)||marks.length>2000)throw 0;
       let end=0;for(const m of marks){if(!m||!Number.isInteger(m.s)||!Number.isInteger(m.e)||m.s<end||m.e<=m.s||m.e>text.length||m.c&&!colors.includes(m.c))throw 0;end=m.e;}
       return {text,marks};
     }catch(_){return {text:raw,marks:[]};}

@@ -9,7 +9,7 @@ declare(strict_types=1);
  * Prazdne stavy a souhrn pobocek pouzivaji kompaktni zobrazeni bez vnitrnich ramecku.
  * Samostatny obal pracovniho pomeru omezuje zmensene odstupy pouze na tuto sekci.
  * Odkazy na spravu ciselniku vyzaduji pravo 319; pridelovani Admin funkce existujiciho Admina.
- * Dokumenty maji kompaktni tabulku s podpisem a podrobnostmi rozbalenymi pres celou sirku.
+ * Přílohy mají vlastní správu podle roku, typu a platnosti, s přímým vstupem z Přehledu.
  * Volby pohlavi se nacitaji z ciselniku a formular prenasi ciselna ID.
  * Casova osa ukazuje zapis vlevo; samotne datum ucinnosti rovnou, vice udaju v podrobnostech.
  * Zahlavi osoby oddeluje prijmeni a krestni jmena do dvou radku.
@@ -20,7 +20,7 @@ declare(strict_types=1);
  * Prehled ukazuje aktualni benefity a spolecne zahlavi data zapisu casove osy.
  * Historie karty zahrnuje audit vsech ulozenych zmen vcetne slotu, funkci a manazerskych pozic.
  * Pridani vztahu je dostupne stale; soubezne vztahy lze jednotlive vybrat k uprave.
- * Karta i ukonceni prenaseji vice dokumentu po jednom; tokeny se potvrdi spolecne s HR daty.
+ * Na kartě má každý dokument vlastní formulář, ukončení vztahu umí připojit více příloh.
  * ŘP skupiny B má podmíněně povinné datum platnosti a společné rozložení pro mobil i počítač.
  * Krátké popisky dokladů zachovávají kompaktní řádky osobních údajů.
  * Ukončení výslovně označuje vybraný vztah; ostatní souběžné smlouvy zůstávají samostatné.
@@ -85,11 +85,9 @@ $currentFunctionName=$currentPersonFunction ? (string)$currentPersonFunction['na
 $currentSlotsText = is_array($employee) ? trim((string)($employee['zarazeni'] ?? '')) : '';
 $currentAssignmentText = implode(' · ', array_values(array_filter([$currentSlotsText, $currentFunctionName], static fn(string $value): bool => $value !== '' && $value !== '-')));
 // Karta po hromadnem importu ukaze take starsi podklady, nikoli pouze poslednich dvacet.
-$employeeDocuments = is_array($employee) && cb_pravo_ma(301)
+$employeeDocuments = is_array($employee) && $employeeSection!=='dokumenty' && cb_pravo_ma(301)
     ? hr_fetch_employee_documents($db, hr_current_user_id(), (int)$employee['id_person'])
     : [];
-$employeeDocumentTypes=$employeeSection==='dokumenty' && cb_pravo_ma(301) && cb_pravo_ma(307)
-    ? $db->query('SELECT id_dokument_typ,nazev,kod_souboru FROM hr_cis_dokument_typ WHERE aktivni=1 ORDER BY nazev')->fetch_all(MYSQLI_ASSOC) : [];
 $employeeDocumentOpenUrl = static function (array $document): string {
     return cb_root_url('hr/hr_download/hr_dokument.php?' . http_build_query([
         'id_dokument' => (int)$document['id_dokument'],
@@ -285,58 +283,7 @@ $employeeDocumentOpenUrl = static function (array $document): string {
         </section>
         </div>
     <?php elseif ($employeeSection === 'dokumenty'): ?>
-        <section class="hr_panel" id="hr-employee-documents" data-hr-employee-block="documents"><div class="hr_panel_header"><h2 class="hr_panel_title">Přehled a správa dokumentů</h2><?php if ($employeeDocuments !== []): ?><a class="hr_panel_link" href="<?= h(cb_root_url('index.php?m=hr&page=dokumenty')) ?>">Zobrazit všechny</a><?php endif; ?></div>
-            <?php if (cb_pravo_ma(301) && cb_pravo_ma(307)): ?>
-            <form id="hr-documents-form" data-hr-employee-form="documents" class="hr_form hr_document_upload_form" method="post" enctype="multipart/form-data" action="<?= h(cb_root_url('index.php?m=hr&page=zamestnanec&id='.(int)$employee['id_person'].'&sekce=dokumenty')) ?>">
-                <input type="hidden" name="cb_action" value="hr_zamestnanec_dokumenty_pridat"><input type="hidden" name="id_person" value="<?= (int)$employee['id_person'] ?>">
-                <h3 class="hr_document_upload_title">Přidání dokumentu k zaměstnanci <small>(povolené typy jsou PDF, JPG, PNG)</small></h3>
-                <div class="hr_document_upload_row">
-                    <label><span>Typ dokumentu</span><select name="id_dokument_typ" required><?php foreach ($employeeDocumentTypes as $documentType): ?><option value="<?= (int)$documentType['id_dokument_typ'] ?>"<?= $documentType['kod_souboru']==='ostatni'?' selected':'' ?>><?= h($documentType['nazev']) ?></option><?php endforeach; ?></select></label>
-                    <label class="hr_document_upload"><span>Zvolit dokument</span><input type="file" name="dokumenty[]" data-hr-document-files data-max-file="<?= $documentLimits['file'] ?>" data-max-count="<?= $documentLimits['count'] ?>" multiple required accept=".pdf,.jpg,.jpeg,.png" title="<?= h($documentLimitText) ?>"></label>
-                    <button type="submit" class="hr_secondary_button" data-hr-employee-save data-hr-document-save>Uložit vybraný dokument</button>
-                </div>
-            </form>
-            <?php endif; ?>
-            <h3 class="hr_documents_list_title">Přehled uložených dokumentů</h3>
-            <?php if ($employeeDocuments === []): ?>
-                <p class="hr_employee_empty_block">Zatím nejsou evidované žádné dokumenty.</p>
-            <?php else: ?>
-                <div class="hr_table_wrap hr_documents_table_wrap" role="region" aria-label="Uložené dokumenty zaměstnance" tabindex="0">
-                    <table class="hr_table hr_documents_table">
-                        <thead><tr>
-                            <?php foreach (['Typ dokumentu', 'Soubor', 'Stav podpisu', 'Datum vložení', 'Podrobnosti'] as $column): ?>
-                                <th scope="col" class="hr_table_cell hr_table_head"><?= h($column) ?></th>
-                            <?php endforeach; ?>
-                        </tr></thead>
-                        <?php foreach ($employeeDocuments as $documentIndex => $document): ?>
-                            <?php
-                            // Stav zustava v radku; dlouhe podklady se zobrazi v samostatnem radku pres vsechny sloupce.
-                            $documentMeta = (array)($document['import_meta'] ?? []);
-                            $documentWarnings = (array)($documentMeta['upozorneni'] ?? []);
-                            $documentHasDetails = $documentMeta !== [] && ($documentWarnings !== [] || !empty($documentMeta['casti']) || !empty($document['import_udaje']));
-                            $documentDetailId = 'hr-document-detail-' . (int)$documentIndex;
-                            ?>
-                            <tbody>
-                                <tr>
-                                    <td class="hr_table_cell"><strong><?= h((string)$document['typ']) ?></strong></td>
-                                    <td class="hr_table_cell"><a class="hr_table_link" href="<?= h($employeeDocumentOpenUrl($document)) ?>" target="_blank" rel="noopener"><?= h($document['ulozeny_nazev'] !== '' ? $document['ulozeny_nazev'] : $document['nazev']) ?></a></td>
-                                    <td class="hr_table_cell"><?= h(trim((string)($documentMeta['stav_podpisu'] ?? '')) ?: '—') ?></td>
-                                    <td class="hr_table_cell"><time><?= h(hr_format_date($document['vytvoreno'])) ?></time></td>
-                                    <td class="hr_table_cell">
-                                        <?php if ($documentHasDetails): ?>
-                                            <button type="button" class="hr_document_details_toggle" data-hr-document-detail aria-expanded="false" aria-controls="<?= h($documentDetailId) ?>" aria-label="Podrobnosti: <?= h((string)$document['typ']) ?>"><span aria-hidden="true">▸</span> Podrobnosti<?php if ($documentWarnings !== []): ?> <span class="hr_document_warning_count">Upozornění: <?= count($documentWarnings) ?></span><?php endif; ?></button>
-                                        <?php else: ?>—<?php endif; ?>
-                                    </td>
-                                </tr>
-                                <?php if ($documentHasDetails): ?>
-                                    <tr id="<?= h($documentDetailId) ?>" class="hr_document_details_row" hidden><td class="hr_table_cell" colspan="5"><div class="hr_document_details_content"><?php hr_document_import_detail($document, $employeeDocumentOpenUrl($document), false); ?></div></td></tr>
-                                <?php endif; ?>
-                            </tbody>
-                        <?php endforeach; ?>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </section>
+        <?php require __DIR__ . '/../hr_includes/hr_zamestnanec_dokumenty.php'; ?>
     <?php elseif (in_array($employeeSection, ['dochazka', 'hodnoceni', 'vybaveni', 'onboarding', 'poznamky'], true)): ?>
         <?php $sectionTitles = ['dochazka' => 'Docházka a dovolená', 'hodnoceni' => 'Hodnocení', 'vybaveni' => 'Vybavení', 'onboarding' => 'Onboarding', 'poznamky' => 'Poznámky']; ?>
         <section class="hr_panel"><div class="hr_panel_header"><h2 class="hr_panel_title"><?= h($sectionTitles[$employeeSection]) ?></h2></div><p class="hr_employee_empty_block">Tato část karty zatím nemá vlastní evidenci.</p></section>
@@ -383,7 +330,13 @@ $employeeDocumentOpenUrl = static function (array $document): string {
                     <?php if (count($employeeTimeline) > 10): ?><details class="hr_employee_timeline_more"><summary>Zobrazit všechny (<?= count($employeeTimeline) ?>)</summary><?php $renderTimeline(array_slice($employeeTimeline, 10), 11); ?></details><?php endif; ?>
                 <?php endif; ?>
             </article>
-            <article class="hr_panel"><div class="hr_panel_header"><h2 class="hr_panel_title">Dokumenty</h2></div>
+            <article class="hr_panel">
+                <div class="hr_panel_header hr_doc_overview_header">
+                    <h2 class="hr_panel_title">Dokumenty</h2>
+                    <?php if (cb_pravo_ma(301) && cb_pravo_ma(307) && hr_dokumenty_sprava_pripravena($db)): ?>
+                        <a class="hr_primary_button" href="<?= h(cb_root_url('index.php?m=hr&page=zamestnanec&id='.(int)$employee['id_person'].'&sekce=dokumenty')) ?>">Přidat dokument</a>
+                    <?php endif; ?>
+                </div>
                 <?php if ($employeeDocuments === []): ?><p class="hr_employee_empty_block">Zatím nejsou evidované žádné dokumenty.</p>
                 <?php else: ?><ul>
                     <?php foreach ($employeeDocuments as $document): ?>

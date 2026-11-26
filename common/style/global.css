@@ -3,6 +3,7 @@
  * Typografie pouziva pouze centralne urcene pevne velikosti v px.
  * Vyvojove prebrani prav oznacuje pevnym upozornenim bez zmeny bezneho layoutu.
  * Prepinace hlavicky sdili navigacni obal s display:contents pro zachovani desktopove mrizky.
+ * Pět hlavních přepínačů sdílí rámeček a aktivní pozadí v barvě otevřeného modulu; texty u loga jsou na střed.
  * Hlavička má zarovnané názvy a nejvýše dva osobní štítky; širší tabulka směn pojme jména zaměstnanců.
  * HelpDesk zobrazuje počet nových tiketů samostatným červeným kolečkem vpravo dole.
  * Vlastní profil odděluje údaje pro čtení od formulářů přihlašovacího účtu IS.
@@ -429,6 +430,7 @@ main{
   grid-template-rows:17px 17px 17px;
   row-gap:2px;
   min-width:0;
+  text-align:center;
 }
 
 .head_subtitle{
@@ -448,7 +450,6 @@ main{
   font-size:var(--cb-font-14);
   line-height:1.2;
   font-weight:400;
-  text-align:center;
   white-space:nowrap;
 }
 
@@ -1084,12 +1085,10 @@ align-items:center;
 /* Modulove barvy */
 .head_module_link--provoz{
   --head-module-color:#2563eb;
-  --head-module-soft:color-mix(in srgb, var(--head-module-color) 16%, var(--cb-bg-control));
 }
 
 .head_module_link--hr{
   --head-module-color:#16a34a;
-  --head-module-soft:color-mix(in srgb, var(--head-module-color) 16%, var(--cb-bg-control));
 }
 
 .head_module_link--smeny{
@@ -1097,20 +1096,23 @@ align-items:center;
   --head-module-soft:color-mix(in srgb, var(--head-module-color) 16%, var(--cb-bg-control));
 }
 
-.head_module_link--provoz:hover,
-.head_module_link--provoz.is-active,
-.head_module_link--hr:hover,
-.head_module_link--hr.is-active,
-.head_module_link--smeny:hover,
-.head_module_link--smeny.is-active{
-  color:var(--head-module-link-text);
-  background:var(--head-module-soft);
+/* Pozadí i tmavší rámeček přebírají odstín otevřeného modulu. */
+.head_module_nav > [data-cb-module-link]:not(.head_module_link--mobile-admin){
+  border-width:3px;
 }
 
-.head_module_link--provoz.is-active::after,
-.head_module_link--hr.is-active::after,
-.head_module_link--smeny.is-active::after{
-  background:var(--head-module-color);
+.head_module_nav > [data-cb-module-link]:not(.head_module_link--mobile-admin, .is-disabled):is(:hover, .is-active){
+  border-color:var(--head-switch-border-color, var(--cb-border));
+}
+
+.head_module_nav > [data-cb-module-link].is-active:not(.head_module_link--mobile-admin, .is-disabled){
+  --head-switch-border-color:color-mix(in srgb, var(--cb-module-accent) 85%, #000);
+  color:var(--head-module-link-text);
+  background:var(--cb-module-soft);
+}
+
+.head_module_nav > .head_module_link.is-active:not(.head_module_link--mobile-admin)::after{
+  content:none;
 }
 
 .head_module_link.is-disabled,

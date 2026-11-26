@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Ucel: Vykresli zalozeni aktivni oblasti, nemenne nazvy s okamzitym prepnutim stavu a prirazeni pobocek. */
 $regions=$db->query('SELECT * FROM cis_oblast_prace ORDER BY poradi,nazev')->fetch_all(MYSQLI_ASSOC);
-$firmIds=implode(',',array_map('intval',cb_firemni_pristup_firmy($db,hr_current_user_id())))?:'0';
+$firmIds=implode(',',array_map('intval',cb_firemni_pristup_firmy($db,hr_current_user_id(),true)))?:'0';
 $branches=$db->query("SELECT b.id_pob,b.nazev,a.id_oblast_prace,a.platnost_od FROM pobocka b LEFT JOIN pobocka_oblast_prace a ON a.id_pob=b.id_pob AND ".cb_hr_ucinne_sql('a')." WHERE b.aktivni=1 AND b.id_firma IN ($firmIds) ORDER BY b.nazev")->fetch_all(MYSQLI_ASSOC);
 ?>
 <section class="hr_panel" id="hr-settings-oblasti"><div class="hr_panel_header"><h2 class="hr_panel_title">Oblasti místa výkonu práce</h2></div>

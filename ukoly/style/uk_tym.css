@@ -1,4 +1,4 @@
-/* Co-Tým: samostatná mobilní navigace, standardní hlavička PC v IS a instalační průvodce s QR; selektory nezasahují ostatní části IS. */
+/* Co-Tým: rozložení a dotykové ovládání aplikace i obalu IS, včetně volby řešitelů. */
 .uk-tym-app{margin:0;background:#f4f5f2;color:#22342d;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .uk-tym-app main{max-width:1240px;margin:auto;padding:16px}
 /* Na PC přebírá navigaci levé menu IS, mobilní a samostatná aplikace mají vlastní hlavičku. */
@@ -21,7 +21,8 @@
 .uk-tym-login-choice a{display:block;padding:12px;border:1px solid #cbd4c7;border-radius:6px;text-align:center;text-decoration:none;font-weight:600}
 /* Skrytý přihlašovací krok nesmějí přebít styly obsahu aplikace. */
 [data-uk-install-content][hidden]{display:none!important}
-.uk-tym{--uk-green:#263c35;--uk-muted:#65736b;--uk-line:#dce2d9;color:#22342d;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;min-width:0;width:100%}
+/* Obsah dědí písmo z pracovní plochy IS nebo z obalu samostatné aplikace. */
+.uk-tym{--uk-green:#263c35;--uk-muted:#65736b;--uk-line:#dce2d9;color:#22342d;font-size:14px;line-height:1.45;min-width:0;width:100%}
 .uk-tym *{box-sizing:border-box}.uk-tym a{color:#315c43;text-underline-offset:3px}.uk-tym h1{font-size:23px;line-height:1.2;margin:4px 0 8px}.uk-tym h2{font-size:16px;margin:0 0 10px}.uk-tym h3{font-size:16px;margin:8px 0 14px}.uk-tym p{margin:8px 0}.uk-tym small{font-size:12px;color:var(--uk-muted)}
 .uk-tym-head{display:flex;align-items:center;gap:14px;padding:0 0 12px;border-bottom:1px solid var(--uk-line);margin-bottom:16px;flex-wrap:wrap}.uk-tym-brand{font-size:23px;font-weight:800;text-decoration:none;white-space:nowrap}.uk-tym-head nav,.uk-tym-toolbar nav{display:flex;gap:6px;flex-wrap:wrap}.uk-tym-head nav a,.uk-tym-toolbar nav a{padding:6px 9px;text-decoration:none;border-radius:7px}.uk-tym-head nav a:hover,.uk-tym-toolbar nav a:hover,.uk-tym-toolbar .is-active{background:#e2eadc}.uk-tym-user{margin-left:auto;font-size:12px;color:var(--uk-muted)}
 .uk-tym button,.uk-tym input,.uk-tym select,.uk-tym textarea{font:inherit;max-width:100%;border-radius:6px;border:1px solid #cbd4c7;padding:7px 9px;background:#fff;color:#22342d}.uk-tym textarea{resize:vertical;min-height:60px}.uk-tym button{cursor:pointer;width:fit-content;min-height:34px;background:#edf1e8;font-weight:600}.uk-tym button:hover{background:#dfe8d6}.uk-tym .uk-tym-primary{background:var(--uk-green);color:white;border-color:var(--uk-green)}.uk-tym input:focus-visible,.uk-tym select:focus-visible,.uk-tym textarea:focus-visible,.uk-tym button:focus-visible,.uk-tym a:focus-visible{outline:2px solid #6b8e57;outline-offset:2px}
@@ -29,3 +30,143 @@
 .uk-tym-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px}.uk-tym-card{display:block;padding:13px 15px;background:white;border:1px solid var(--uk-line);border-radius:10px;text-decoration:none!important;color:#22342d!important}.uk-tym-card:hover{border-color:#8d9f82;box-shadow:0 3px 10px #263c350a}.uk-tym-card-top,.uk-tym-card-bottom{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--uk-muted);flex-wrap:wrap}.uk-tym-card-top b{color:#3c673d}.uk-tym-card h3{overflow-wrap:anywhere}.uk-tym progress{appearance:none;border:0;height:5px;width:100%;border-radius:4px;overflow:hidden;background:#e6ecdf}.uk-tym progress::-webkit-progress-bar{background:#e6ecdf}.uk-tym progress::-webkit-progress-value{background:#799d65}.uk-tym progress::-moz-progress-bar{background:#799d65}.uk-tym-card progress{margin-bottom:10px}.uk-tym-empty{padding:28px 22px;border:1px dashed #b8c7af;border-radius:10px;max-width:680px;margin:28px auto;background:#fff}.uk-tym-empty h2{font-size:21px}.uk-tym-empty p{color:var(--uk-muted)}
 .uk-tym-title{display:flex;justify-content:space-between;gap:16px;align-items:center}.uk-tym-title h1{overflow-wrap:anywhere}.uk-tym-title>strong{font-size:27px;white-space:nowrap;color:#507440}.uk-tym-status{display:flex;gap:16px;flex-wrap:wrap;color:var(--uk-muted);font-size:12px;margin:5px 0}.uk-tym-description{white-space:normal;overflow-wrap:anywhere;margin:14px 0 16px}.uk-tym-panel{border:1px solid var(--uk-line);border-radius:8px;padding:10px 12px;margin:10px 0;background:#fff}.uk-tym summary{cursor:pointer;font-weight:650}.uk-tym-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.uk-tym-section-head h2{margin:0}.uk-tym-task-row{display:flex;align-items:center;gap:14px;border-top:1px solid #eef0eb;padding:8px 0}.uk-tym-task-row>span{flex:1}.uk-tym-task-row small{display:block}.uk-tym-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px;margin-top:20px}.uk-tym-history{padding:11px 0;border-bottom:1px solid var(--uk-line);overflow-wrap:anywhere}.uk-tym-history>div{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;font-size:12px}.uk-tym-history time,.uk-tym-history>div span{color:var(--uk-muted)}.uk-tym-history p{white-space:normal;margin:5px 0}.uk-tym-file{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--uk-line);overflow-wrap:anywhere}.uk-tym-file small{white-space:nowrap}.uk-tym-assignment{padding:10px 0;border-top:1px solid var(--uk-line);margin-top:8px}.uk-tym-buttons{display:flex;gap:6px;flex-wrap:wrap}.uk-tym-pager{display:flex;justify-content:space-between;gap:20px;margin:14px 0}.uk-tym-flash{padding:10px 12px;border-radius:7px;background:#e9eee2}.uk-tym-flash.is-error{background:#f8e9e4;color:#9b3e2d}.uk-tym-notifications{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#e7eddf;padding:10px;border-radius:8px;margin-bottom:14px}.uk-tym [hidden]{display:none!important}.uk-tym-notifications span{flex:1;min-width:180px}.uk-tym-login{max-width:390px;margin:8vh auto;padding:24px;background:white;border:1px solid var(--uk-line);border-radius:12px}.uk-tym-muted{color:var(--uk-muted)}.uk-tym-checks{display:flex;flex-wrap:wrap;gap:10px 18px}.uk-tym-checks label{display:flex;align-items:center;gap:6px}.uk-tym-checks input{width:auto!important}.uk-tym-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:640px){.uk-tym-app main{padding:10px}.uk-tym-head{gap:8px;margin-bottom:12px}.uk-tym-head nav{order:3;width:100%;gap:2px}.uk-tym-head nav a{padding:6px 8px}.uk-tym-brand{font-size:21px}.uk-tym-user{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.uk-tym-detail-grid{grid-template-columns:minmax(0,1fr);gap:16px}.uk-tym-title h1{font-size:20px}.uk-tym-title>strong{font-size:24px}.uk-tym-fields>label{min-width:130px}.uk-tym-toolbar form{width:100%}.uk-tym-toolbar input{flex:1}.uk-tym-task-row{flex-wrap:wrap;gap:5px 10px}.uk-tym-task-row>span{min-width:70%}.uk-tym-login{margin:24px auto;padding:20px}.uk-tym-card{padding:11px 12px}.uk-tym-form select[multiple]{min-height:110px}}
+
+/* Pouze tři správní stránky přebírají motiv IS; samostatná aplikace má vlastní výchozí barvy. */
+.uk-tym-editor{
+  --uk-muted:var(--cb-text-muted,#65736b);
+  --uk-line:var(--cb-border,#cbd4c7);
+  --uk-editor-bg:var(--cb-bg-panel,#fff);
+  --uk-editor-soft:var(--cb-bg-panel-soft,#f6f8f3);
+  --uk-editor-control:var(--cb-bg-control,#fff);
+  --uk-editor-accent:var(--cb-module-accent,#263c35);
+  color:var(--cb-text-main,#22342d);color-scheme:light;max-width:1040px;min-width:0;
+}
+.ukoly_content .uk-tym-editor{font:var(--cb-font-14,14px)/1.45 Arial,Helvetica,sans-serif}
+/* Nativní kalendář a zaškrtávací pole respektují i ručně zvolený tmavý motiv IS. */
+:root:is([data-theme-level="4"],[data-theme-level="5"],[data-theme-level="6"]) .ukoly_content .uk-tym-editor{color-scheme:dark}
+.uk-tym-editor .uk-tym-editor-heading{margin-bottom:16px}
+.uk-tym-editor .uk-tym-editor-heading h2{margin:0 0 4px;font-size:var(--cb-font-18,18px);overflow-wrap:anywhere}
+.uk-tym-editor .uk-tym-editor-heading p{margin:0;color:var(--uk-muted);font-size:var(--cb-font-12,12px)}
+.uk-tym-editor .uk-tym-form{gap:14px;margin:0}
+.uk-tym-editor .uk-tym-editor-columns{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);gap:14px;align-items:start}
+.uk-tym-editor .uk-tym-editor-panel{min-width:0;margin:0;padding:14px 16px 16px;border:1px solid var(--uk-line);border-radius:6px;background:var(--uk-editor-bg)}
+.uk-tym-editor fieldset.uk-tym-editor-panel{display:grid;gap:14px}
+.uk-tym-editor legend{padding:0 6px;font-size:var(--cb-font-14,14px);font-weight:600;color:inherit}
+.uk-tym-editor .uk-tym-fields{display:grid;grid-template-columns:minmax(100px,.7fr) minmax(0,1.3fr);gap:12px}
+.uk-tym-editor .uk-tym-fields>label{min-width:0}
+.uk-tym-editor label{font-size:var(--cb-font-12,12px);gap:6px;color:inherit}
+.uk-tym-editor :is(input,select,textarea,button){min-width:0;border-color:var(--uk-line);border-radius:5px;background:var(--uk-editor-control);color:inherit}
+.uk-tym-editor :is(input,select,textarea){padding:8px 9px}
+.uk-tym-editor textarea{min-height:150px}
+.uk-tym-editor select[multiple]{min-height:180px}
+.uk-tym-editor small{display:block;line-height:1.5}
+.uk-tym-editor button{min-height:36px;padding:8px 14px}
+.uk-tym-editor .uk-tym-primary{background:var(--uk-editor-accent);border-color:var(--uk-editor-accent);color:#fff}
+.uk-tym-editor .uk-tym-primary:hover{background:color-mix(in srgb,var(--uk-editor-accent) 85%,#000);border-color:transparent}
+.uk-tym-editor :is(input,select,textarea,button):focus-visible{outline-color:var(--uk-editor-accent)}
+.uk-tym-editor .uk-tym-editor-actions{display:flex;justify-content:flex-end;border-top:1px solid var(--uk-line);padding-top:12px}
+.uk-tym-editor summary{padding:0;font-size:var(--cb-font-14,14px);overflow-wrap:anywhere}
+.uk-tym-editor summary:focus-visible{outline:2px solid var(--uk-editor-accent);outline-offset:4px}
+.uk-tym-editor .uk-tym-invite .uk-tym-form{margin-top:14px}
+.uk-tym-editor .uk-tym-invite-fields{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;max-width:650px}
+.uk-tym-editor .uk-tym-invite-fields label{flex:1;min-width:min(100%,240px)}
+.uk-tym-editor .uk-tym-people-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:20px 0 8px}
+.uk-tym-editor .uk-tym-people-heading h3{margin:0;font-size:var(--cb-font-14,14px)}
+.uk-tym-editor .uk-tym-people-heading>span{font-size:var(--cb-font-12,12px);color:var(--uk-muted)}
+.uk-tym-editor .uk-tym-people-list{border:1px solid var(--uk-line);border-radius:6px;overflow:hidden;background:var(--uk-editor-bg)}
+.uk-tym-editor .uk-tym-person{margin:0;border:0;border-radius:0}
+.uk-tym-editor .uk-tym-person+.uk-tym-person{border-top:1px solid var(--uk-line)}
+.uk-tym-editor .uk-tym-person>summary{display:flex;align-items:center;gap:12px;padding:12px 16px;font-weight:400;list-style:none}
+.uk-tym-editor .uk-tym-person>summary::-webkit-details-marker{display:none}
+/* Vlastní šipka zachovává čitelné rozbalení i při víceřádkovém jménu nebo e-mailu. */
+.uk-tym-editor .uk-tym-person>summary::before{content:'›';font-size:20px;line-height:1;flex:none;transition:transform .15s}
+.uk-tym-editor .uk-tym-person[open]>summary::before{transform:rotate(90deg)}
+.uk-tym-editor .uk-tym-person>summary:hover,.uk-tym-editor .uk-tym-person[open]>summary{background:var(--uk-editor-soft)}
+.uk-tym-editor .uk-tym-person>summary:focus-visible{outline-offset:-3px}
+.uk-tym-editor .uk-tym-person-info{display:grid;gap:2px;min-width:0;flex:1;overflow-wrap:anywhere}
+.uk-tym-editor .uk-tym-person-info>span{color:var(--uk-muted);font-size:var(--cb-font-12,12px)}
+.uk-tym-editor .uk-tym-person-state{padding:3px 8px;border:1px solid var(--uk-line);border-radius:4px;font-size:var(--cb-font-12,12px);white-space:nowrap;color:var(--uk-muted)}
+.uk-tym-editor .uk-tym-person .uk-tym-form{padding:14px 16px;border-top:1px solid var(--uk-line)}
+.uk-tym-editor .uk-tym-permissions{min-width:0;margin:0;padding:0;border:0}
+.uk-tym-editor .uk-tym-permissions legend{padding:0;margin-bottom:10px}
+.uk-tym-editor .uk-tym-checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px}
+.uk-tym-editor .uk-tym-checks label,.uk-tym-editor .uk-tym-person-account>label{display:flex;align-items:center;gap:8px;font-weight:400}
+.uk-tym-editor input[type=checkbox]{width:16px!important;height:16px;min-height:0;margin:0;flex:none;padding:0;accent-color:var(--uk-editor-accent)}
+.uk-tym-editor .uk-tym-checks label:has(input:disabled){color:var(--uk-muted)}
+.uk-tym-editor .uk-tym-person-account{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--uk-line);padding-top:12px}
+.uk-tym-editor .uk-tym-editor-empty{margin:0;padding:20px 16px;color:var(--uk-muted)}
+.uk-tym-editor-settings{max-width:740px}
+.uk-tym-editor-settings fieldset.uk-tym-editor-panel{gap:0;padding-top:4px;padding-bottom:4px}
+.uk-tym-editor .uk-tym-setting-row{display:grid;grid-template-columns:minmax(0,1fr) 148px;align-items:center;gap:16px;padding:14px 0;font-size:var(--cb-font-14,14px);font-weight:400}
+.uk-tym-editor .uk-tym-setting-row+.uk-tym-setting-row{border-top:1px solid var(--uk-line)}
+.uk-tym-editor .uk-tym-setting-value{display:flex;align-items:center;gap:9px;color:var(--uk-muted);font-size:var(--cb-font-12,12px)}
+.uk-tym-editor .uk-tym-setting-value input{width:96px;color:var(--cb-text-main,#22342d)}
+/* Sloupce se skládají podle dostupné šířky obsahu, také při otevřeném levém menu IS. */
+.uk-tym-editor{container-type:inline-size}
+@container(max-width:740px){.uk-tym-editor .uk-tym-editor-columns{grid-template-columns:minmax(0,1fr)}.uk-tym-editor .uk-tym-checks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .uk-tym-editor .uk-tym-editor-columns{grid-template-columns:minmax(0,1fr)}
+  .uk-tym-editor .uk-tym-editor-panel{padding:12px}
+  .uk-tym-editor .uk-tym-fields{grid-template-columns:minmax(0,1fr)}
+  .uk-tym-editor .uk-tym-checks{grid-template-columns:minmax(0,1fr)}
+  .uk-tym-editor .uk-tym-setting-row{grid-template-columns:minmax(0,1fr);gap:8px}
+  .uk-tym-editor .uk-tym-person>summary,.uk-tym-editor .uk-tym-person .uk-tym-form{padding:12px}
+  .uk-tym-editor .uk-tym-person>summary{display:grid;grid-template-columns:12px minmax(0,1fr);gap:6px 8px}
+  .uk-tym-editor .uk-tym-person>summary::before{grid-column:1;grid-row:1 / span 2;align-self:start;margin-top:3px}
+  .uk-tym-editor .uk-tym-person-info,.uk-tym-editor .uk-tym-person-state{grid-column:2}
+  .uk-tym-editor .uk-tym-person-state{justify-self:start}
+  .uk-tym-editor button{min-height:40px}
+  .uk-tym-editor .uk-tym-editor-actions button{width:100%}
+}
+
+/* Detail se skládá podle prostoru uvnitř IS, i když je okno široké. */
+.uk-tym {container: uk-tym / inline-size}
+.uk-tym-title > div,
+.uk-tym-detail-grid > *,
+.uk-tym-file > span {min-width:0;overflow-wrap:anywhere}
+.uk-tym-section-head {flex-wrap:wrap}
+.uk-tym-task-row > span {min-width:0;overflow-wrap:anywhere}
+.uk-tym-people-options {max-block-size:min(19rem,45vh);overflow-y:auto}
+.uk-tym-picker {min-width:0;border:1px solid var(--uk-line);border-radius:6px;padding:8px 10px}
+.uk-tym-picker summary {overflow-wrap:anywhere}
+.uk-tym-picker summary:focus-visible,
+.uk-tym-people-options label:focus-within {outline:2px solid var(--uk-editor-accent,#6b8e57);outline-offset:-2px}
+.uk-tym-picker[open] > label {margin:8px 0}
+.uk-tym-picked {margin:6px 0;overflow-wrap:anywhere}
+.uk-tym-people-options label {
+  display:flex;align-items:center;gap:10px;min-block-size:44px;
+  border-top:1px solid var(--uk-line);padding:5px;overflow-wrap:anywhere;cursor:pointer
+}
+.uk-tym-people-options input[type=checkbox] {width:18px;height:18px;flex:none;margin:0;accent-color:var(--uk-editor-accent,var(--uk-green))}
+.uk-tym-completion {margin:16px 0}
+.uk-tym-assignment ul {padding-inline-start:20px;overflow-wrap:anywhere}
+.uk-tym #uk-tym-files,.uk-tym #uk-tym-history,.uk-tym #uk-tym-staffing {scroll-margin-top:56px}
+
+@container uk-tym (max-width:700px) {
+  .uk-tym-detail-grid {grid-template-columns:minmax(0,1fr);gap:16px}
+}
+@container uk-tym (max-width:460px) {
+  .uk-tym-fields {display:grid;grid-template-columns:minmax(0,1fr)}
+  .uk-tym-fields > label {min-width:0}
+  .uk-tym-title {gap:8px;align-items:flex-start}
+  .uk-tym-status {gap:5px 12px}
+  .uk-tym-toolbar form {width:100%}
+  .uk-tym-toolbar input {flex:1}
+}
+/* Na telefonech je celý ovládací řádek stisknutelný. Font formulářů předejde skoku při zaměření. */
+@media (max-width:640px), (pointer:coarse) {
+  .uk-tym button,.uk-tym input:not([type=checkbox]),.uk-tym select {min-height:44px}
+  .uk-tym button,.uk-tym .uk-tym-editor button {min-height:44px;white-space:normal}
+  .uk-tym :is(input:not([type=checkbox]),select,textarea) {font-size:max(16px,1em)}
+  .uk-tym :is(nav a,summary,.uk-tym-login-choice a,.uk-tym-section-head a,.uk-tym-assignment a) {
+    min-height:44px;align-content:center
+  }
+  .uk-tym .uk-tym-assignment a,.uk-tym .uk-tym-section-head a {display:inline-grid}
+  .uk-tym .uk-tym-editor .uk-tym-person>summary {min-height:44px}
+}
+@media (max-width:640px) {
+  .uk-tym-app main {
+    padding: max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+      max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))
+  }
+}

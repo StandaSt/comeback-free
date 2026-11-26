@@ -23,7 +23,11 @@ function co_men_zpravu(int $user, array $d): array
         if ((int)($d['revize'] ?? 0) !== (int)$message['revize']) co_chyba('Zpráva se mezitím změnila. Obnovte ji.', 409);
         // Obe vetve i audit zustavaji pod stejnym zamkem a commitem jako puvodni zmena.
         if (($d['akce'] ?? '') === 'smazat') co_zprava_smazani($id);
-        else co_zprava_uprava($id, (string)($d['text'] ?? ''));
+        else {
+            // Text s uvedeným původním autorem je potvrzená kopie a po doručení zůstává věrný zdroji.
+            if(co_zprava_format_rozbalit($message['text'])['preposlano_od']!==null)co_chyba('Přeposlanou zprávu nelze upravit.',409);
+            co_zprava_uprava($id,(string)($d['text']??''));
+        }
         co_audit($user, ($d['akce'] ?? '') === 'smazat' ? 'zprava_smazana' : 'zprava_upravena', $id, co_audit_kontext($user,$channel)+['zprava'=>$id,'revize'=>(int)$message['revize']]);
         return [];
     });

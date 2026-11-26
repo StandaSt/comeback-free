@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
 
-// Ucel rozsahu: HR pozadavky cte ze vsech MAIN; vytvoreni se vzdy vztahuje ke konkretni vybrane MAIN.
+// HR požadavky používají MAIN, s právem 223 všechny aktivní pobočky vlastní firmy.
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 /**
  * DB operace pro HR pozadavky pobocky a vyber aktualni hlavni pobocky pro HR pristup.
@@ -12,6 +13,9 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
 // Nacte celou mnozinu MAIN; pri prevzeti prav pouzije skutecnou zdrojovou osobu.
 function hr_main_pobocky_uzivatele(mysqli $db,int $idUser): array
 {
+    // Rozšíření nabídky i serverové kontroly cílové pobočky má stejnou hranici firmy.
+    $allCompany=cb_pobocky_223_firma($db,$idUser);
+    if ($allCompany>0) return $db->query('SELECT id_pob,nazev FROM pobocka WHERE aktivni=1 AND id_firma='.$allCompany.' ORDER BY nazev')->fetch_all(MYSQLI_ASSOC);
     if (($profile=cb_prebrani_prav_profil($idUser))!==null) $idUser=(int)$profile['id_user_zdroj'];
     $stmt=$db->prepare('SELECT id_person FROM hr_person WHERE id_user=? AND aktivni=1');
     $stmt->bind_param('i',$idUser); $stmt->execute(); $id=(int)($stmt->get_result()->fetch_assoc()['id_person']??0); $stmt->close();
@@ -27,7 +31,7 @@ function hr_nacti_hlavni_pobocku_uzivatele(mysqli $db,int $idUser): array
     $selected=(int)($_POST['id_pob']??$_GET['id_pob']??0);
     if (count($branches)===1 && $selected===0) return $branches[0];
     foreach ($branches as $branch) if ((int)$branch['id_pob']===$selected) return $branch;
-    throw new CbUserVisibleException($branches===[]?'Nemáte nastavenou MAIN pobočku.':'Vyberte jednu ze svých MAIN poboček.');
+    throw new CbUserVisibleException($branches===[]?'Nemáte dostupnou pobočku.':'Vyberte jednu z dostupných poboček.');
 }
 
 /**

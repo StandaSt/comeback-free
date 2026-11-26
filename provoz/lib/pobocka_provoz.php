@@ -6,6 +6,8 @@
 // Reportová agenda začíná až datumem první objednávky; NULL znamená dosud neotevřenou pobočku.
 declare(strict_types=1);
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+// Právo 223 rozšiřuje přístup aktéra na všechny pobočky vlastní firmy.
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 require_once __DIR__ . '/report_promenne.php';
 require_once __DIR__ . '/../../common/lib/uloz_akci.php';
@@ -116,9 +118,10 @@ function cb_pobocka_provoz_branch(mysqli $conn, int $idPob, int $idUser): ?array
         SELECT p.id_pob, p.nazev, p.end_po, p.end_ut, p.end_st, p.end_ct, p.end_pa, p.end_so, p.end_ne
         FROM hr_person hp
         INNER JOIN pobocka p ON p.id_pob = ? AND p.aktivni = 1
-        WHERE hp.id_person = ? AND (EXISTS (
+        WHERE hp.id_person = ? AND (' . cb_pobocky_223_sql($conn, $idUser) . ' OR EXISTS (
             SELECT 1 FROM ' . cb_hr_pracoviste_sql($conn) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = p.id_pob AND prac.platny = 1
         ))
+        AND (' . cb_pobocky_223_sql($conn, $idUser, 'p', true) . ')
         LIMIT 1
     ');
     if ($stmt === false) {

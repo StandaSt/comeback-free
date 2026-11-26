@@ -26,7 +26,8 @@ function uk_tym_prideleni_popis(array $assignment,array $members,array $names): 
 /** Moznosti adresare maji ciselny typ a ID; cely klic se znovu validuje pri zapisu. */
 function uk_tym_vyber_lidi(array $people,bool $multiple=true,array $selected=[]): void
 {
-    echo '<label>Řešitel'.($multiple?'é':'').'<select name="prijemci[]"'.($multiple?' multiple size="5"':'').' required>';
+    echo '<label data-uk-people-native>Řešitel'.($multiple?'é':'').'<select name="prijemci[]"'.($multiple?' multiple size="5"':'').' required>';
+    if (!$multiple) echo '<option value="" disabled'.(!$selected?' selected':'').'>Vyberte řešitele</option>';
     foreach($people as $p){$key=uk_tym_klic($p);echo '<option value="'.h($key).'"'.(in_array($key,$selected,true)?' selected':'').'>'.h($p['jmeno']).($p['typ']===2?' · externista':'').'</option>';}
     echo '</select></label>';
 }

@@ -7,6 +7,7 @@ declare(strict_types=1);
  * Dokončí pouze vlastní výzvu schválenou ověřeným a dosud aktivním zařízením.
  * Uctum s PINem potvrzuje soubeznou notifikaci bez obchazeni povinne prvni zmeny PINu.
  * Odložené nerozpoznané otevření vyhodnotí podle výsledku, aby úspěšné přihlášení nevyvolalo poplach.
+ * Po expiraci lze ještě omezeně vyžádat e-mail ze stejného QR; toto čekání nikdy nepřihlašuje.
  * Souběžný polling po dokončení vrátí skutečně přihlášenou session, nikoli zdánlivou expiraci.
  *
  * Použití:
@@ -36,9 +37,12 @@ if (isset($_SESSION['cb_pin_ceka'])) {
     cb_pin_push_vstup();
 }
 
-function cb_2fa_cleanup_session(): void
+/** Po běžné expiraci zachová pouze omezený QR kontext pro výslovný email; zrušení jej zneplatní. */
+function cb_2fa_cleanup_session(bool $keepQr = false): void
 {
+    $qr=(string)($_SESSION['cb_telefon_cekani']??'');
     cb_session_forget_auth();
+    if($keepQr && $qr!=='')$_SESSION['cb_telefon_cekani']=$qr;
     unset($_SESSION['cb_2fa_error_admin_token']);
 }
 
@@ -145,7 +149,7 @@ try {
             }
 
             cb_2fa_neoverene_vyrid($conn);
-            cb_2fa_cleanup_session();
+            cb_2fa_cleanup_session(true);
             echo json_encode(['ok' => true, 'stav' => 'exp'], JSON_UNESCAPED_UNICODE);
             exit;
         }
@@ -184,7 +188,7 @@ try {
     }
 
     // exp nebo cokoliv jiného
-    cb_2fa_cleanup_session();
+    cb_2fa_cleanup_session(true);
     echo json_encode(['ok' => true, 'stav' => 'exp'], JSON_UNESCAPED_UNICODE);
     exit;
 

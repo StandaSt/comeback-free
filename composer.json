@@ -7,6 +7,7 @@
         "minishlink/web-push": "^10.0",
         "dompdf/dompdf": "^3.1",
         "phpoffice/phpspreadsheet": "^5.7",
-        "phpmailer/phpmailer": "^7.1"
+        "phpmailer/phpmailer": "^7.1",
+        "chillerlan/php-qrcode": "~5.0"
     }
 }

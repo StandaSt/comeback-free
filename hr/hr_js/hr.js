@@ -1,8 +1,9 @@
-// Ovladani HR vcetne rozbaleni podrobnosti dokumentu pres celou sirku tabulky.
+// Ovládání HR včetně bezpečné změny výběru souboru a předvyplnění názvu s pevnou koncovkou.
+// Karta při změně ihned předává filtry dokumentů společné navigaci.
 // Ukončení obnoví vztahy i společná přiřazení a předem ochrání jejich rozepsané změny.
 // ŘP sk. B zpřístupní datum platnosti a vyžádá jeho vyplnění také po AJAX obnově karty.
 // Pridani vztahu je samostatne; zanik prekryvajicich HPP vyzaduje souhlas s konkretnimi intervaly.
-// Dokumenty se prenaseji po jednom s moznosti opakovani; HR zapis a obnova karty zustavaji spolecne pro cely vyber.
+// Rozpracovaný přenos lze opakovat, u ukončení vztahu se více příloh uloží společně se změnou.
 // Ovladani oblasti, vice MAIN a HR formularu; karta chrani neulozene zmeny a uklada portret pouze jako ctvercovy vyrez.
 (() => {
     'use strict';
@@ -915,7 +916,9 @@
         [...form.elements].filter(field => field.type === 'submit').forEach(button => {
             if (!employeeSaveDisabled.has(button)) employeeSaveDisabled.set(button, button.disabled);
             button.classList.toggle('hr_employee_save_idle', !changed);
-            button.disabled = employeeSaveDisabled.get(button) || !changed || form.hasAttribute('aria-busy');
+            // Skryté uložení dokumentu nesmí odeslat formulář klávesou Enter před výběrem souboru.
+            const waitingForDocument = button.hasAttribute('data-hr-document-save') && button.hidden;
+            button.disabled = employeeSaveDisabled.get(button) || !changed || waitingForDocument || form.hasAttribute('aria-busy');
         });
     };
     // Datum je povinné pouze pro skupinu B; jeho hodnota zůstává při přepínání rozepsaná.
@@ -940,7 +943,7 @@
     };
 
     // Vysledek patri k ukladane casti, aby chyba nezustala mimo vyrez u zahlavi cele karty.
-    const employeeNotice = (card, key, message, success) => {
+    const employeeNotice = (card, key, message, success, panelId) => {
         card.querySelectorAll(':scope > .hr_notice, [data-hr-employee-notice]').forEach(notice => notice.remove());
         const notice = document.createElement('div');
         notice.className = `hr_notice ${success ? 'hr_success' : 'hr_error'}`;
@@ -948,7 +951,9 @@
         notice.setAttribute('data-hr-employee-notice', '1');
         notice.textContent = message;
         const block = card.querySelector(`[data-hr-employee-block="${key}"]`);
-        const header = block?.querySelector('.hr_panel_header');
+        // U příloh najdeme konkrétní panel i po obnově společného obalu dokumentů.
+        const panel = panelId && block?.querySelector('#' + panelId);
+        const header = (panel || block)?.querySelector('.hr_panel_header');
         if (header) header.after(notice);
         else if (block) block.prepend(notice);
         else card.querySelector('.pp_header').after(notice);
@@ -994,6 +999,19 @@
                 const main = other.querySelector('[data-hr-selected-main]');
                 const nextMain = replacement.querySelector('[data-hr-selected-main]');
                 if (main && nextMain) main.dataset.hrMainOptional = nextMain.dataset.hrMainOptional;
+                // Správa typů může obnovit nabídku, ale nesmí zrušit už vybrané soubory ani rozepsané názvy.
+                if (blockKey === 'documents') {
+                    const type = other.querySelector('select[name="id_dokument_typ"]');
+                    const nextType = replacement.querySelector('select[name="id_dokument_typ"]');
+                    if (type && nextType) {
+                        const selected = type.value;
+                        type.replaceChildren(...nextType.options);
+                        type.value = Array.from(type.options).some(option => option.value === selected) ? selected : '';
+                    }
+                    const open = other.closest('details');
+                    const nextOpen = replacement.closest('details');
+                    if (open?.open && nextOpen) nextOpen.open = true;
+                }
                 replacement.replaceWith(other);
                 // Externi tlacitko je soucasti zachovaneho formulare a nesmi ztratit stav disabled.
                 current.querySelectorAll(`[form="${other.id}"]`).forEach(control => {
@@ -1036,7 +1054,8 @@
         }
         for (let i=0;i<files.length;i++) {
             if (pending.tokens[i]) continue;
-            employeeNotice(card,key,`Nahrávám dokument ${i+1} z ${files.length}: ${files[i].name}`,true);
+            const progress = files.length > 1 ? ` ${i+1} z ${files.length}` : '';
+            employeeNotice(card,key,`Nahrávám dokument${progress}: ${files[i].name}`,true);
             const upload=new FormData();
             for (const [name,value] of body) if (!(value instanceof File)) upload.append(name,value);
             upload.set('cb_action','hr_zamestnanec_dokument_pripravit');upload.set('document_purpose',purpose);upload.set('upload_key',pending.keys[i]);
@@ -1047,7 +1066,7 @@
             pending.tokens[i]=result.token;
         }
         for (const token of pending.tokens) body.append('dokument_tokeny[]',token);
-        employeeNotice(card,key,'Ukládám dokumenty a změny…',true);
+        employeeNotice(card,key,purpose==='hr_zamestnanec_dokumenty_pridat'?'Ukládám dokument…':'Ukládám dokumenty a změny…',true);
     };
 
     // Karta zachyti bublajici submit az po puvodnich validacich formulare, ale pred shell handlerem.
@@ -1076,6 +1095,7 @@
         const disabled = controls.map(control => control.disabled);
         const scrollTop = card.scrollTop;
         const key = form.dataset.hrEmployeeForm;
+        const panelId = form.closest('.hr_doc_panels > .hr_panel')?.id;
         let notice = null;
         let stored = false;
         employeeSaving = true;
@@ -1095,7 +1115,7 @@
             if (stored) employeeDocumentTransfers.delete(form);
             // Odmitnuty zapis neobnovujeme: jeho konkretni duvod nesmi prekryt chyba dalsiho pozadavku.
             if (!stored) {
-                notice = employeeNotice(card, key, result.message, false);
+                notice = employeeNotice(card, key, result.message, false, panelId);
                 return;
             }
             employeeForms.set(form, employeeValues(form));
@@ -1112,11 +1132,11 @@
             const nextCard = new DOMParser().parseFromString(html, 'text/html').querySelector('.pp[data-page="zamestnanec"]');
             if (!nextCard) throw new Error('Obnovená stránka nemá platnou kartu zaměstnance.');
             refreshEmployeeBlock(card, nextCard, form);
-            notice = employeeNotice(card, key, result.message, true);
+            notice = employeeNotice(card, key, result.message, true, panelId);
         } catch (error) {
             // Po uspesnem POST a vypadku obnovy nesmime nabidnout nevedome opakovani uz provedeneho zapisu.
             notice = employeeNotice(card, key, (stored ? 'Změny byly uloženy, ale obnovení karty selhalo. ' : '') +
-                window.CB_CHYBY.errorMessage(error, 'Uložení změn selhalo.'), false);
+                window.CB_CHYBY.errorMessage(error, 'Uložení změn selhalo.'), false, panelId);
         } finally {
             controls.forEach((control, index) => { control.disabled = disabled[index]; });
             form.removeAttribute('aria-busy');
@@ -1127,20 +1147,82 @@
         }
     };
 
-    // Navrat na puvodni hodnotu opet ztlumi ulozeni; platnost se kontroluje az pri odeslani.
+    // Nepoužitelný výběr odstraníme hned. Skutečný formát souboru ještě ověří server při přenosu.
+    const employeeDocumentSelection = (field, files) => {
+        const form = field.form;
+        const file = files[0];
+        const filename = file?.name.trim() ?? '';
+        const suffix = filename.match(/\.(pdf|jpe?g|png)$/i)?.[0] ?? '';
+        const limit = Number(field.dataset.maxFile);
+        let error = '';
+        if (files.length > 1) error = 'Vyberte jeden soubor.';
+        else if (file && !suffix) error = 'Nepodporovaný formát souboru. Vyberte PDF, JPG nebo PNG.';
+        else if (file?.size === 0) error = 'Soubor je prázdný. Vyberte jiný soubor.';
+        else if (file && file.size > limit) {
+            const maxMB = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits:2 }).format(limit / 1048576);
+            error = `Soubor překračuje povolenou velikost ${maxMB} MB. Vyberte menší soubor.`;
+        }
+        if (error) field.value = '';
+        field.setCustomValidity(error);
+        field.setAttribute('aria-invalid', String(Boolean(error)));
+        form.querySelector('#hr-doc-file-error').textContent = error;
+
+        // Plné původní jméno patří k výběru, upravit lze zvlášť pouze základ názvu dokumentu.
+        const accepted = Boolean(file && !error);
+        const choose = form.querySelector('[data-hr-document-choose]');
+        const original = form.querySelector('[data-hr-document-original]');
+        const save = form.querySelector('[data-hr-document-save]');
+        const focusName = accepted && document.activeElement === choose;
+        choose.hidden = accepted;
+        original.textContent = accepted ? file.name : '';
+        original.hidden = !accepted;
+        form.querySelector('[data-hr-document-clear]').hidden = !accepted;
+        save.hidden = !accepted;
+        save.parentElement.hidden = !accepted;
+        const label = form.querySelector('[data-hr-document-name]');
+        const name = label.querySelector('input');
+        name.maxLength = 200 - suffix.length;
+        name.value = accepted ? (filename.slice(0, -suffix.length).trim() || 'Dokument').slice(0,name.maxLength) : '';
+        name.disabled = !accepted;
+        label.parentElement.hidden = !accepted;
+        label.querySelector('[data-hr-document-suffix]').textContent = accepted ? suffix.toLowerCase() : '';
+        if (focusName) name.focus();
+    };
+
+    // Tlačítko otevře nativní dialog. Zrušení výběru zachová ostatní údaje formuláře.
+    document.addEventListener('click', event => {
+        const button = event.target.closest?.('[data-hr-document-choose], [data-hr-document-clear]');
+        if (!button) return;
+        const field = button.form.querySelector('[data-hr-document-picker]');
+        if (button.hasAttribute('data-hr-document-choose')) {
+            field.click();
+            return;
+        }
+        field.value = '';
+        field.dispatchEvent(new Event('change', { bubbles:true }));
+        button.form.querySelector('[data-hr-document-choose]').focus();
+    });
+
+    // Návrat na původní hodnotu opět ztlumí uložení, platnost se kontroluje i před odesláním.
     ['input', 'change'].forEach(type => document.addEventListener(type, event => {
-        // Kazdy HTTP prenos obsahuje jen jeden dokument, proto se kontroluje pouze jeho limit a pocet vyberu.
         const field=event.target;
+        const form = field.form;
+        if (type === 'change' && form?.matches('[data-hr-document-filter]')) {
+            form.requestSubmit();
+            // Do načtení výsledku zobrazuje původní hodnoty. Zůstanou správné i po zrušení odchodu.
+            form.reset();
+            return;
+        }
         if (field.matches?.('[data-hr-document-files]')) {
             const files=[...field.files];
-            const error=files.length>Number(field.dataset.maxCount)?'Vyberte méně dokumentů.':
-                files.some(file=>file.size>Number(field.dataset.maxFile))?'Jeden z dokumentů překračuje limit velikosti.':'';
-            field.setCustomValidity(error);
-            // Popisek akce vzdy odpovida aktualnimu poctu vybranych souboru, i po vycisteni vyberu.
-            const save=field.form?.querySelector('[data-hr-document-save]');
-            if (save) save.textContent=files.length>1?'Uložit vybrané dokumenty':'Uložit vybraný dokument';
+            if (field.hasAttribute('data-hr-document-picker')) {
+                if (type === 'change') employeeDocumentSelection(field, files);
+            } else {
+                const error = files.length > Number(field.dataset.maxCount) ? 'Vyberte méně dokumentů.' :
+                    files.some(file=>file.size>Number(field.dataset.maxFile)) ? 'Soubor překračuje limit velikosti.' : '';
+                field.setCustomValidity(error);
+            }
         }
-        const form = event.target.form;
         if (form && employeeForms.has(form)) {
             if (field.matches?.('[data-hr-license-b]')) syncEmployeeLicense(form);
             syncEmployeeSave(form);

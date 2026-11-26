@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Identifikátory tabulek a podmínky pocházejí výhradně z této pevné definice, nikdy z POST.
  * Samostatne zalozeni pracovniho vztahu eviduje vcetne pripadneho nahrazeni HPP.
  * U fotografie porovnává aktuální soubor podle ID osoby bez verzování osobních údajů.
- * Nahrani dokumentu i ukonceni zahrnuje jejich metadata; obsah souboru se do auditu nekopiruje.
+ * Nahrání, úprava i obnova zahrnují metadata dokumentů; obsah souboru se do auditu nekopíruje.
  */
 require_once __DIR__ . '/../../common/lib/osoba_foto.php';
 
@@ -17,6 +17,10 @@ function hr_audit_plan(string $action, array $input): ?array
         'hr_zamestnanec_upravit'=>['Změněny osobní údaje','osoba'],
         'hr_zamestnanec_foto_ulozit'=>['Fotografie zaměstnance','osoba'],
         'hr_zamestnanec_dokumenty_pridat'=>['Přidán dokument','osoba'],
+        'hr_zamestnanec_dokument_upravit'=>['Změněny údaje dokumentu','dokument'],
+        'hr_zamestnanec_dokument_odstranit'=>['Odstraněn dokument','dokument'],
+        'hr_zamestnanec_dokument_obnovit'=>['Obnoven dokument','dokument'],
+        'hr_dokument_typ_ulozit'=>['Změněn typ dokumentu','typ_dokumentu'],
         'hr_zamestnanec_overit'=>['Ověřena karta zaměstnance','osoba'],
         'hr_pracovni_pomer_pridat'=>['Přidán pracovní vztah','osoba'],
         'hr_pracovni_pomer_upravit'=>['Změněn pracovní poměr','osoba'],
@@ -40,7 +44,8 @@ function hr_audit_plan(string $action, array $input): ?array
     if (!isset($actions[$action])) return null;
     [$label, $group] = $actions[$action];
     $date = DateTimeImmutable::createFromFormat('!d.m.Y',trim((string)($input['platnost_od'] ?? '')));
-    return ['action'=>$action,'label'=>$label,'group'=>$group,'person'=>$group === 'osoba' ? max(0,(int)($input['id_person'] ?? 0)) : 0,
+    return ['action'=>$action,'label'=>$label,'group'=>$group,'person'=>in_array($group, ['osoba','dokument'], true) ? max(0,(int)($input['id_person'] ?? 0)) : 0,
+        'document'=>max(0,(int)($input['id_dokument'] ?? 0)), 'version'=>max(0,(int)($input['verze'] ?? 0)),
         'object'=>$group === 'nabor' ? 'hr_vd' : 'hr_'.$group,
         'id'=>max(0,(int)($input['id_vd'] ?? $input['id_pozadavek'] ?? $input['id_pob'] ?? $input['id'] ?? 0)),
         'od'=>$date === false ? null : $date->format('Y-m-d')];
@@ -54,7 +59,11 @@ function hr_audit_snimky(mysqli $db, array $plan): array
         return ['hr_fotografie'=>[$person=>['id_person'=>$person,'foto'=>cb_osoba_foto($person)]]];
     }
     $definitions = [];
-    if ($plan['group'] === 'osoba' && $person > 0) {
+    if ($plan['group'] === 'dokument') {
+        // Změna přílohy uzamyká jedinou verzi a nesnímkuje ostatní nastavení zaměstnance.
+        $document = (int)$plan['document']; $version = (int)$plan['version'];
+        $definitions['hr_dokument'] = ['id_dokument', "SELECT * FROM hr_dokument WHERE id_person={$person} AND id_dokument={$document} AND verze={$version} FOR UPDATE"];
+    } elseif ($plan['group'] === 'osoba' && $person > 0) {
         foreach (['hr_person'=>'id_person','hr_osobni_udaje'=>'id_osobni_udaje','hr_telefon'=>'id_telefon',
             'hr_email'=>'id_email','hr_adresa'=>'id_adresa','hr_nouzovy_kontakt'=>'id_nouzovy_kontakt',
             'hr_bankovni_ucet'=>'id_bankovni_ucet','hr_pracovni_vztah'=>'id_pracovni_vztah',
@@ -88,6 +97,7 @@ function hr_audit_snimky(mysqli $db, array $plan): array
             'pobocky'=>['pobocka'=>'id_pob'],
             'oblasti'=>['cis_oblast_prace'=>'id_oblast_prace','pobocka_oblast_prace'=>'id_pobocka_oblast_prace'],
             'ciselniky'=>['cis_slot'=>'id_slot','cis_funkce'=>'id_funkce','hr_pristupovy_profil'=>'id_person'],
+            'typ_dokumentu'=>['hr_cis_dokument_typ'=>'id_dokument_typ'],
             default=>[],
         };
         foreach ($catalogs as $table=>$pk) $definitions[$table] = [$pk, "SELECT * FROM {$table} ORDER BY {$pk} FOR UPDATE"];

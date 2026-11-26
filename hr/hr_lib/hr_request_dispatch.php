@@ -6,7 +6,7 @@
  * Akce na testovaci osoby odmita pred predanim zapisovacimu handleru.
  * Všechny podporované změny potvrzuje až se společným auditem HR.
  * Pridani pracovniho vztahu ma vlastni auditovanou akci, oddelenou od upravy.
- * Vice dokumentu zamestnance predava spolecne obsluze nahravani.
+ * Dokumenty zaměstnance předává pod sdíleným zámkem nahrávání, úprav, odstranění a obnovy.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/hr_audit.php';
@@ -23,6 +23,18 @@ function cb_hr_request_dispatch(mysqli $db, string $page, array $user): void
     }
 
     $action = trim((string)($_POST['cb_action'] ?? ''));
+    // Ukončení pracovního poměru může zároveň přidat přílohu a audit obojího.
+    if (in_array($action, ['hr_zamestnanec_dokument_pripravit', 'hr_zamestnanec_dokumenty_pridat',
+        'hr_zamestnanec_dokument_upravit', 'hr_zamestnanec_dokument_odstranit',
+        'hr_zamestnanec_dokument_obnovit', 'hr_pracovni_pomer_ukoncit'], true)) {
+        require_once __DIR__.'/hr_dokumenty_zamek.php';
+        try {
+            $documentLock = hr_dokumenty_zamek();
+        } catch (CbUserVisibleException $error) {
+            cb_form_finish(cb_root_url('index.php?m=hr&page=zamestnanec&id='.(int)($_POST['id_person'] ?? 0)
+                .'&sekce='.($action === 'hr_pracovni_pomer_ukoncit' ? 'pracovni_pomer' : 'dokumenty')), false, $error->getMessage());
+        }
+    }
     // Všechny zapisovací handlery sdílejí audit i konečné potvrzení dat formuláře.
     try { hr_audit_zahaj($db, $action, $_POST); }
     catch (Throwable $e) {
@@ -71,6 +83,15 @@ function cb_hr_request_dispatch(mysqli $db, string $page, array $user): void
     if ($action === 'hr_zamestnanec_dokument_pripravit') {
         require_once __DIR__.'/hr_dokumenty_upload.php';
         hr_post_dokument_pripravit($db,(int)($user['id_user']??0));
+    }
+    // Správa dokumentů používá tentýž audit a ochranu karty jako nahrávání.
+    if (in_array($action, ['hr_zamestnanec_dokument_upravit','hr_zamestnanec_dokument_odstranit','hr_zamestnanec_dokument_obnovit'], true)) {
+        require_once __DIR__.'/hr_dokumenty_sprava.php';
+        hr_post_dokument_sprava($db, (int)($user['id_user'] ?? 0), $action);
+    }
+    if ($action === 'hr_dokument_typ_ulozit') {
+        require_once __DIR__.'/hr_dokumenty_sprava.php';
+        hr_post_dokument_typ($db, (int)($user['id_user'] ?? 0));
     }
     if ($action === 'hr_zamestnanec_foto_ulozit') {
         require_once __DIR__ . '/hr_post_zamestnanec_foto.php';

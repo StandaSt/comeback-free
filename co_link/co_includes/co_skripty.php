@@ -1,5 +1,5 @@
 <?php
-/* Co-Link: předá počáteční údaje, společné rozpoznání zobrazení a vypínatelnou diagnostiku před spuštěním klienta. */
+/* Co-Link: předá počáteční údaje, sdílenou obnovu vlastního odběru, rozpoznání zobrazení a diagnostiku. */
 declare(strict_types=1);
 // Cast sablony se vykresluje jen pres povoleny vstup komunikatoru.
 if (!defined('CO_LINK_VIEW')) { http_response_code(404); exit; }
@@ -13,6 +13,7 @@ if (!defined('CO_LINK_VIEW')) { http_response_code(404); exit; }
 <script src="co_js/co_emoji.js?v=<?= filemtime(dirname(__DIR__).'/co_js/co_emoji.js') ?>" defer></script>
 <script src="co_js/co_editor.js?v=<?= filemtime(dirname(__DIR__).'/co_js/co_editor.js') ?>" defer></script>
 <script src="co_js/co_installation.js?v=<?= filemtime(dirname(__DIR__).'/co_js/co_installation.js') ?>" defer></script>
+<script src="../common/js/push_obnova.js?v=<?= filemtime(__DIR__.'/../../common/js/push_obnova.js') ?>" defer></script>
 <script src="co_js/co_push.js?v=<?= filemtime(dirname(__DIR__).'/co_js/co_push.js') ?>" defer></script>
 <script src="co_js/co_auth_restore.js?v=<?= filemtime(dirname(__DIR__).'/co_js/co_auth_restore.js') ?>" defer></script>
 <script src="../common/js/tooltip.js?v=<?= filemtime(dirname(__DIR__).'/../common/js/tooltip.js') ?>" defer></script>

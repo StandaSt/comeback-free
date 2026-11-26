@@ -40,7 +40,7 @@ foreach ([['SERVER','comebacks.cz',''], ['SERVER','www.comebacks.cz',''], ['LOCA
     $GLOBALS['BASE_PATH'] = $base;
     $_SERVER['HTTP_HOST'] = $host;
     $html = domena_vystup($template);
-    domena_over(str_contains($html, 'id="btnPair"'), 'Platný pokus musí vykreslit skutečné dokončení registrace.');
+    domena_over(str_contains($html, 'id="btnPerm"'), 'Platný pokus musí vykreslit skutečné dokončení registrace.');
     preg_match('~endpoint=("[^"\r\n]*")~', $html, $match);
     $endpoint = json_decode($match[1] ?? 'null', true);
     $expected = $base.'/common/mobil/mobil_registrace.php?t='.str_repeat('c',64);
@@ -53,7 +53,7 @@ foreach ([['SERVER','comebacks.cz',''], ['SERVER','www.comebacks.cz',''], ['LOCA
 $GLOBALS['PROSTREDI'] = 'SERVER';
 $GLOBALS['BASE_PATH'] = '';
 $_SERVER['HTTP_HOST'] = 'www.comebacks.cz';
-$legacy = str_replace("\$self=auth_domena_root_url('common/mobil/mobil_registrace.php');", "\$self=auth_domena_public_url('mobil/mobil_registrace.php');", $template);
+$legacy = preg_replace('~\$self=auth_domena_root_url\([^;]+;~', "\$self=auth_domena_public_url('mobil/mobil_registrace.php');", $template);
 $legacyHtml = domena_vystup($legacy);
 domena_over(str_contains($legacyHtml, 'endpoint="https://comebacks.cz/common/mobil/mobil_registrace.php?'), 'Kontrolní reprodukce musí zachytit původní přechod z www na jiný origin.');
 echo 'OK: '.$checks.' kontrol domény a skutečné registrační šablony, bez DB/SMTP/push.'.PHP_EOL;

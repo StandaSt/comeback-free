@@ -9,11 +9,13 @@ require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
  * Stejnou podminku pouziva cteni, dokumenty i kontrola cile zapisove akce.
  * Pri prebrani prav zachova vlastni osobu USER 1 a prevezme jen rozsah zdrojoveho profilu.
  * Testovaci identity ponechava pro prihlaseni, ale nezpristupnuje je jako zamestnance.
+ * Právo 223 má přednost a zpřístupní celé HR výhradně vlastní firmy.
  * Pravo 320 prebiji rozsah role; jeho individualni zakaz zrusi i neomezeny rozsah Admina a Top managera.
  */
 require_once __DIR__ . '/pozadavky.php';
 require_once __DIR__ . '/../../common/lib/firemni_pristup.php';
 require_once __DIR__ . '/../../common/db/db_prava.php';
+require_once __DIR__ . '/../../common/lib/pobocky_pravo_223.php';
 
 /** True rozsiri HR, false je explicitni zakaz; null zachova dosavadni rozsah role bez noveho opravneni. */
 function hr_zamestnanci_pravo_rozsahu(mysqli $db, int $idUser): ?bool
@@ -71,6 +73,9 @@ function hr_zamestnanci_divak(mysqli $db, int $idUser): array
 /** Pravo 320 rozsiri firmy; explicitni zakaz ma prednost i pred vychozim rozsahem nejvyssich roli. */
 function hr_zamestnanci_firmy(mysqli $db, int $idUser): array
 {
+    // Nový rozsah zůstává ve vlastní firmě i při souběhu s právem 320.
+    $allCompany = cb_pobocky_223_firma($db, $idUser);
+    if ($allCompany > 0) return [$allCompany];
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         // Vlastni karta zustava dostupna i pri testu profilu jine firmy; SQL scope stale chrani ostatni.
         $own = $db->query('SELECT id_firma FROM hr_person WHERE id_user=1')->fetch_assoc();
@@ -101,6 +106,9 @@ function hr_zamestnanci_pobocka_sql(mysqli $db, int $idUser, string $alias = 'p'
         return '1 = 0';
     }
     $base = "{$alias}.testovaci = 0";
+    // Rozsah chrání seznamy, přímé detaily, dokumenty i cíle zápisových akcí.
+    $allCompany = cb_pobocky_223_firma($db, $idUser);
+    if ($allCompany > 0) return "{$base} AND {$alias}.id_firma = {$allCompany}";
     $unrestricted = hr_zamestnanci_pravo_rozsahu($db, $idUser);
     if ($unrestricted === true) return $base;
     // Pri odebrani neomezeneho rozsahu nema nejvyssi role jinou osobni pusobnost: zustava vlastni karta.
@@ -142,6 +150,11 @@ function hr_zamestnanci_pobocka_sql(mysqli $db, int $idUser, string $alias = 'p'
 /** Rozsah pobocek pro soucty pozadavku a volby; nizsi role nemaji personalni rozsah. */
 function hr_zamestnanci_pobocky(mysqli $db, int $idUser): array
 {
+    // HR souhrny zahrnují i historické pobočky, vždy pouze vlastní firmy.
+    $allCompany = cb_pobocky_223_firma($db, $idUser);
+    if ($allCompany > 0) {
+        return array_map('intval', array_column($db->query('SELECT id_pob FROM pobocka WHERE id_firma=' . $allCompany)->fetch_all(MYSQLI_ASSOC), 'id_pob'));
+    }
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         return $profile['hr_scope_pobocky'];
     }

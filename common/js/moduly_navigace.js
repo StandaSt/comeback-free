@@ -14,6 +14,7 @@
  * Společný obal PP a místo pro info správce přetrvávají; navigace vyměňuje pouze obsah modulu.
  * Načítání pojmenovává modul i stránku ze serverového menu; fáze popisuje skutečný požadavek a čas znamená pouze uplynulé čekání.
  * Modul ukoly pouziva verejne oznaceni Co-Tym bez zmeny navigacniho klice.
+ * Výslovně označené čtecí filtry obnovují PP bez mezilehlého loaderu a bez nového načítání celé aplikace.
  */
 (function(){
   'use strict';
@@ -447,7 +448,7 @@
     document.body.classList.add('cb-context--' + visualModule);
   }
 
-  function loadModule(moduleName, pushState, params){
+  function loadModule(moduleName, pushState, params, options){
     if (!moduleName) return;
     // Stejny zakaz plati i pro prime volani CB_LOAD_MODULE mimo obsluhu kliknuti.
     if (moduleLoadRunning || pageBusyHandles.length > 0) return false;
@@ -479,7 +480,8 @@
       syncHeader(moduleName);
       renderModuleMenu(moduleName, params, sourceMainModule);
     }
-    showPageLoader(moduleName, params);
+    // U čtecího filtru zůstane výsledek viditelný až do příchodu nové PP; zámek operace zůstává společný.
+    if (!options || options.preservePage !== true || moduleChanged) showPageLoader(moduleName, params);
 
     var body = new URLSearchParams();
     body.set('cb_shell_module', moduleName);
@@ -639,7 +641,21 @@
     if (pageBusyHandles.length > 0) {
       return;
     }
-    if (loadModule(moduleName, true, url.searchParams) !== false) setClickedMenuActive(link);
+    var preservePage = !!link.closest('[data-cb-preserve-page="1"]') && moduleName === activeMainModule;
+    if (loadModule(moduleName, true, url.searchParams, {preservePage:preservePage}) !== false) setClickedMenuActive(link);
+  });
+
+  // Označený GET formulář používá stejnou navigaci a ochranu souběhu jako odkazy, bez úplného reloadu.
+  root.addEventListener('submit', function(event){
+    var form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (!form || !form.matches('[data-cb-module-filter="1"]') || form.method.toLowerCase() !== 'get') return;
+    var url = new URL(form.action || window.location.href, window.location.href);
+    if (url.origin !== window.location.origin || url.pathname !== new URL(shellUrl,window.location.href).pathname) return;
+    var params = new URLSearchParams(new FormData(form));
+    var moduleName = params.get('m') || '';
+    if (moduleName !== activeMainModule || povoleneModuly.indexOf(moduleName) === -1) return;
+    event.preventDefault();
+    loadModule(moduleName, true, params, {preservePage:true});
   });
 
   root.addEventListener('click', function(event){

@@ -11,6 +11,7 @@ declare(strict_types=1);
  * Vydání cookie není důkazem uložení: dokončení vyžaduje její skutečný návrat v dalším požadavku.
  */
 require_once __DIR__.'/zarizeni_historie.php';
+require_once __DIR__.'/telefon_profily.php';
 
 /** Klíč existuje pouze u aktivní registrace; jeho doplnění po ověření nemění historickou identitu. */
 function cb_duveryhodne_zarizeni_klic(mysqli $db, int $user, int $device, bool $create = false, bool $pending = false): string
@@ -77,14 +78,15 @@ function cb_duveryhodne_zarizeni_podle_endpointu(mysqli $db, int $idUser, string
     return $nalezeno ? (int)$idZarizeni : 0;
 }
 
-/* Vrati prvni aktivni zarizeni uzivatele pro bezny 2FA tok. */
+/* Vrátí stabilní kořen telefonu; přidání prohlížeče nezmění identitu výměny ani rozepsaných odkazů. */
 function cb_duveryhodne_zarizeni_aktivni_id(mysqli $db, int $idUser): int
 {
     if ($idUser <= 0) {
         return 0;
     }
 
-    $stmt = $db->prepare("SELECT id FROM push_zarizeni WHERE id_user=? AND aktivni=1 AND overeni_stav='potvrzena' ORDER BY id DESC LIMIT 1");
+    $column=cb_telefon_profily_schema($db)?'COALESCE(telefon_id,id)':'id';
+    $stmt = $db->prepare("SELECT $column AS id FROM push_zarizeni WHERE id_user=? AND aktivni=1 AND overeni_stav='potvrzena' ORDER BY id DESC LIMIT 1");
     if (!$stmt) {
         return 0;
     }
@@ -184,6 +186,7 @@ function cb_duveryhodne_zarizeni_potvrd_cookie(mysqli $db, int $idUser, int $idZ
     $stmt->execute();
     $stmt->close();
     cb_zarizeni_udalost($db,'is',$idUser,1,$idZarizeni,'cookie_potvrzena',$ucel,$idUser);
+    cb_telefon_prohlizec_zaznamenej($db,$idUser,$idZarizeni);
     if($ucel==='registrace')$_SESSION['cb_registrace_prokazana']=['user'=>$idUser,'zarizeni'=>$idZarizeni,'do'=>time()+60];
     return true;
 }

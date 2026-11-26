@@ -116,6 +116,9 @@
   color:#126373
 }
 
+/* Původní autor zůstane čitelný přímo nad obsahem kopie. */
+.co-forward-label { margin:2px 0; color:var(--muted); font-size:12px; font-weight:600; }
+
 .mention {
   background:#e2f1e6;
   padding:1px 3px;

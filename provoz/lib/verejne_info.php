@@ -17,7 +17,7 @@ function cb_provoz_sdeleni_firmy(mysqli $db, int $user): array
 {
     if (!cb_pravo_ma(200)) { throw new CbUserVisibleException('Nemáte přístup do Provozu.',403); }
     if (!cb_provoz_sdeleni_ma_pravo()) { throw new CbUserVisibleException('Nemáte právo spravovat Veřejné info.',403); }
-    $firmy=cb_firemni_pristup_firmy($db,$user);
+    $firmy=cb_firemni_pristup_firmy($db,$user,true);
     if ($firmy===[]) { throw new CbUserVisibleException('Nemáte povolenou žádnou firmu.'); }
     return $firmy;
 }

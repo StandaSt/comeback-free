@@ -1,5 +1,5 @@
 <?php
-/* E-mail: MAIN vedoucich a volba treninku ve sdilenych schrankach; sprava sdilenych schranek s pravem 802, cteci prehled skutecnych pristupu a overeni hesla bez zmeny na mailserveru. */
+/* E-mail: správa s právem 802 zobrazuje pravidla a důvody přístupu ke konkrétní schránce bez společné vstupní podmínky 800; uložení beze změny nic nezapisuje. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/db/db_prava.php';
 
@@ -101,9 +101,9 @@ function em_sprava_sdilenych_cti(mysqli $db): array
 {
     $person=em_osoba($db);em_sdilena_over($person,null);
     $management=em_sprava_cti($db,$person);$accounts=array_values(array_filter($management['accounts'],static fn($a)=>(int)$a['aktivni']===1));
-    $roles=$db->query('SELECT id_role,role FROM cis_role WHERE aktivni=1 ORDER BY role,id_role')->fetch_all(MYSQLI_ASSOC);
+    $roles=$db->query('SELECT id_role,role,aktivni FROM cis_role WHERE aktivni=1 ORDER BY role,id_role')->fetch_all(MYSQLI_ASSOC);
     $name=cb_osoba_jmeno_sql('p.id_person',true);
-    $s=$db->prepare('SELECT p.id_user,'.$name.' AS jmeno FROM hr_person p JOIN user u ON u.id_user=p.id_user WHERE p.id_firma=? AND p.aktivni=1 ORDER BY jmeno,p.id_user');
+    $s=$db->prepare('SELECT p.id_user,p.aktivni,'.$name.' AS jmeno FROM hr_person p JOIN user u ON u.id_user=p.id_user WHERE p.id_firma=? AND p.aktivni=1 ORDER BY jmeno,p.id_user');
     $s->bind_param('i',$person['id_firma']);$s->execute();$users=$s->get_result()->fetch_all(MYSQLI_ASSOC);$ready=em_pristup_schema($db);$trainingReady=$ready && em_pristup_trenink_schema($db);$rules=[];
     if($ready){
         $s=$db->prepare('SELECT n.ucet,n.main_pobocka,'.($trainingReady?'n.zahrnout_trenink':'0').' AS zahrnout_trenink FROM email_pristup_nastaveni n JOIN email_ucet a ON a.id=n.ucet WHERE a.id_firma=?');$s->bind_param('i',$person['id_firma']);$s->execute();
@@ -111,52 +111,95 @@ function em_sprava_sdilenych_cti(mysqli $db): array
         $s=$db->prepare('SELECT c.ucet,c.typ,c.subjekt FROM email_pristup_clen c JOIN email_ucet a ON a.id=c.ucet WHERE a.id_firma=?');$s->bind_param('i',$person['id_firma']);$s->execute();
         foreach($s->get_result()->fetch_all(MYSQLI_ASSOC) as $r)$rules[(int)$r['ucet']][$r['typ']==='role'?'roles':'users'][]=(int)$r['subjekt'];
     }
-    // Starsi MAIN se nabidne jako obe vedouci role; dalsi ulozeni pouziva jediny seznam.
-    foreach($rules as &$rule){if($rule['main'])$rule['roles']=array_values(array_unique(array_merge($rule['roles'],[5,7])));}unset($rule);
-    return ['accounts'=>$accounts,'roles'=>$roles,'users'=>$users,'access'=>$rules,'access_ready'=>$trainingReady];
+    // Každá schránka vrací platný režim. MAIN ani výchozí pravidlo se nikdy nevydávají za uložené role.
+    foreach($accounts as $account)$rules[(int)$account['id']]=em_pristup_pravidlo($rules[(int)$account['id']]??null);
+    // Uložený neaktivní člen nesmí při pouhém otevření a uložení formuláře zmizet.
+    $savedUsers=[];$savedRoles=[];
+    foreach($rules as $rule){array_push($savedUsers,...$rule['users']);array_push($savedRoles,...$rule['roles']);}
+    $missingUsers=array_diff(array_unique($savedUsers),array_map('intval',array_column($users,'id_user')));
+    if($missingUsers){
+        $s=$db->prepare('SELECT p.id_user,p.aktivni,'.$name.' AS jmeno FROM hr_person p WHERE p.id_firma=? AND p.id_user IN ('.implode(',',array_map('intval',$missingUsers)).')');
+        $s->bind_param('i',$person['id_firma']);$s->execute();$users=array_merge($users,$s->get_result()->fetch_all(MYSQLI_ASSOC));
+        foreach(array_diff($missingUsers,array_map('intval',array_column($users,'id_user'))) as $user)$users[]=['id_user'=>$user,'jmeno'=>'Účet č. '.$user,'aktivni'=>0];
+    }
+    $missingRoles=array_diff(array_unique($savedRoles),array_map('intval',array_column($roles,'id_role')));
+    if($missingRoles){
+        $roles=array_merge($roles,$db->query('SELECT id_role,role,aktivni FROM cis_role WHERE id_role IN ('.implode(',',array_map('intval',$missingRoles)).')')->fetch_all(MYSQLI_ASSOC));
+        foreach(array_diff($missingRoles,array_map('intval',array_column($roles,'id_role'))) as $role)$roles[]=['id_role'=>$role,'role'=>'Role č. '.$role,'aktivni'=>0];
+    }
+    $rightNames=array_column($db->query('SELECT id_pravo,nazev FROM cis_prava WHERE id_pravo IN(800,801)')->fetch_all(MYSQLI_ASSOC),'nazev','id_pravo');
+    return ['accounts'=>$accounts,'roles'=>$roles,'users'=>$users,'access'=>$rules,'access_ready'=>$trainingReady,'right_names'=>$rightNames];
 }
 
-/** Pouze popisuje cesty ze spolecneho rozhodnuti; pravo 800 se kontroluje, ale nevypisuje jako duvod. */
-function em_sprava_pristup_duvody(array $paths, array $rights, array $person, ?array $access, array $roleNames, string $branch): array
+/** Vypíše skutečné zdroje účinného práva; individuální zákaz nikdy nepopíše jako povolení. */
+function em_sprava_pravo_duvody(array $rights, int $id, array $rightNames): array
+{
+    if(empty($rights['prava'][$id]) || (int)($rights['prava_stav'][$id]??0)!==1)return [];
+    $label='právo '.$id.' – '.($rightNames[$id]??('ID '.$id));$out=[];
+    foreach($rights['duvody'][$id]['roles']??[] as $name)$out[]='Role '.$name.' → '.$label;
+    if(($rights['duvody'][$id]['individual']??null)===true)$out[]='Individuální povolení → '.$label;
+    return $out?:[$label];
+}
+
+/** Popisuje přístup ke konkrétní schránce; společné vstupní právo 800 v přehledu neopakujeme. */
+function em_sprava_pristup_duvody(array $paths, array $rights, array $person, ?array $access, array $roleNames, string $branch, array $rightNames=[]): array
 {
     $out=[];
     if(in_array('shared',$paths,true)){
-        foreach($rights['duvody'][801]['roles']??[] as $name)$out[]='Role '.$name.' → právo 801';
-        if(($rights['duvody'][801]['individual']??null)===true)$out[]='Individuální právo 801';
+        $out=array_merge($out,em_sprava_pravo_duvody($rights,801,$rightNames));
     }
     if(in_array('assigned',$paths,true)){
-        if(!empty($access['user']))$out[]='Přímé přiřazení ke schránce';
+        if(!empty($access['user']))$out[]='Přímé přiřazení ke schránce'.($branch!==''?' + povolená pobočka '.$branch:'');
         foreach($access['roles']??[] as $id)$out[]='Role '.($roleNames[$id]??$id).(in_array((int)$id,[5,7],true) && $branch!==''?' + MAIN '.$branch.(!empty($person['training'])?' (v tréninku)':''):' přiřazená ke schránce');
     }
-    if(in_array('main',$paths,true))$out[]=implode(' / ',array_values($person['branch_mail_roles']??[])).' + MAIN '.$branch.(!empty($person['training'])?' (v tréninku)':'');
+    if(in_array('main',$paths,true))$out[]='Slot pizzař + MAIN '.$branch.(!empty($person['training'])?' (v tréninku)':'');
     return array_values(array_unique($out));
 }
 
-/** Ulozeny stav jedne schranky cteme v konzistentnim snimku; zadny IMAP ani zmena session dotazovanych lidi. */
+/** U všech schránek ukáže skutečný přístup a výslovná přiřazení k odebrání; samotná role bez odpovídající MAIN do seznamu nepatří. */
 function em_sprava_pristupy_cti(mysqli $db, int $id): array
 {
     $actor=em_osoba($db);em_sdilena_over($actor,null);
     $db->begin_transaction(MYSQLI_TRANS_START_READ_ONLY|MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT);
     try{
-        $s=$db->prepare('SELECT id,id_firma,email,typ,id_pob,aktivni FROM email_ucet WHERE id=?');$s->bind_param('i',$id);$s->execute();$a=$s->get_result()->fetch_assoc();
+        $s=$db->prepare('SELECT id,id_firma,email,typ,id_pob,aktivni,revize FROM email_ucet WHERE id=?');$s->bind_param('i',$id);$s->execute();$a=$s->get_result()->fetch_assoc();
         if(!$a || (int)$a['aktivni']!==1)throw new EmailChyba('Sdílená schránka již není připojená.');em_sdilena_over($actor,$a);
         $management=em_sprava_sdilenych_cti($db);$roleNames=array_column($management['roles'],'role','id_role');$branch='';
+        $rightNames=$management['right_names'];
         if($a['typ']==='pobocka'){$s=$db->prepare('SELECT nazev FROM pobocka WHERE id_pob=? AND id_firma=?');$s->bind_param('ii',$a['id_pob'],$a['id_firma']);$s->execute();$branch=(string)($s->get_result()->fetch_assoc()['nazev']??'');}
-        $users=[];$unresolved=[];
-        foreach($management['users'] as $candidate){
-            $user=(int)$candidate['id_user'];$rights=cb_db_prava_cti($db,$user);
-            if(empty($rights['prava'][800]) || (int)($rights['prava_stav'][800]??0)!==1)continue;
-            try{$person=em_osoba($db,$user);$branches=em_pobocky_main($db,$person);}
-            catch(EmailChyba|DomainException){$unresolved[]=['id'=>$user,'name'=>$candidate['jmeno']];continue;}
-            $shared=!empty($rights['prava'][801]) && (int)($rights['prava_stav'][801]??0)===1;
-            $access=em_pristup_mapa($db,$person)[$id]??null;
-            $paths=em_pristup_cesty($person,$a,$branches,$shared,$access);
-            if(!$paths)continue;
-            $users[]=['id'=>$user,'name'=>$candidate['jmeno'],'reasons'=>em_sprava_pristup_duvody($paths,$rights,$person,$access,$roleNames,$branch)];
+        $users=[];$unresolved=[];$rule=$management['access'][$id]??null;$direct=$rule['users']??[];
+        // Přímé členství musí zůstat odebratelné i po deaktivaci osoby nebo ztrátě práva 800.
+        $candidates=array_column($management['users'],null,'id_user');
+        if($direct){
+            $s=$db->prepare('SELECT p.id_user,'.cb_osoba_jmeno_sql('p.id_person',true).' AS jmeno FROM hr_person p WHERE p.id_firma=? AND p.id_user IN ('.implode(',',array_map('intval',$direct)).')');
+            $s->bind_param('i',$actor['id_firma']);$s->execute();
+            foreach($s->get_result()->fetch_all(MYSQLI_ASSOC) as $candidate)$candidates[(int)$candidate['id_user']]=$candidate;
+            foreach($direct as $user)$candidates[$user]??=['id_user'=>$user,'jmeno'=>'Účet č. '.$user];
         }
+        foreach($candidates as $candidate){
+            $user=(int)$candidate['id_user'];$rights=cb_db_prava_cti($db,$user);
+            $hasModule=!empty($rights['prava'][800]) && (int)($rights['prava_stav'][800]??0)===1;
+            $isDirect=in_array($user,$direct,true);$reasons=[];$blocked=[];$paths=[];
+            if(!$hasModule)$blocked[]='Chybí právo 800 – Přístup do e-mailu v IS';
+            try{$person=em_osoba($db,$user);$branches=em_pobocky_main($db,$person);}
+            catch(EmailChyba|DomainException){$person=null;$unresolved[]=['id'=>$user,'name'=>$candidate['jmeno']];$blocked[]='Chybí platné aktivní zařazení v HR';}
+            if($person!==null){
+                $shared=!empty($rights['prava'][801]) && (int)($rights['prava_stav'][801]??0)===1;
+                $access=em_pristup_mapa($db,$person)[$id]??null;
+                $paths=em_pristup_cesty($person,$a,$branches,$shared,$access);
+                $reasons=em_sprava_pristup_duvody($paths,$rights,$person,$access,$roleNames,$branch,$rightNames);
+                if($a['typ']==='pobocka' && $isDirect && !em_pristup_uzivatel_povoleny($db,$user,$a))$blocked[]='Pobočka '.$branch.' není uživateli povolena';
+            }
+            // Shodná role sama nestačí: ve všech schránkách zobrazujeme jen účinný přístup nebo konkrétní přímé přiřazení.
+            if(!$isDirect && !($hasModule && $person!==null && $paths!==[]))continue;
+            if($isDirect && !in_array('assigned',$paths,true))$reasons[]='Uložené přímé přiřazení bez účinného přístupu';
+            $users[]=['id'=>$user,'name'=>$candidate['jmeno'],'reasons'=>array_values(array_unique($reasons)),
+                'effective'=>$hasModule && $person!==null && $paths!==[], 'blocked'=>$blocked,'direct'=>$isDirect];
+        }
+        usort($users,static fn($left,$right)=>strnatcasecmp($left['name'],$right['name']));
         $db->commit();
-        return ['account'=>['id'=>$id,'email'=>$a['email']],'users'=>$users,'unresolved'=>$unresolved,
-            'custom'=>isset($management['access'][$id]),'checked_at'=>(new DateTimeImmutable('now',new DateTimeZone('Europe/Prague')))->format('d. m. Y H:i:s')];
+        return ['account'=>['id'=>$id,'email'=>$a['email'],'revision'=>(int)$a['revize']],'users'=>$users,'unresolved'=>$unresolved,
+            'custom'=>($rule['mode']??'default')==='custom','checked_at'=>(new DateTimeImmutable('now',new DateTimeZone('Europe/Prague')))->format('d. m. Y H:i:s')];
     }catch(Throwable $e){$db->rollback();throw $e;}
 }
 
@@ -172,7 +215,7 @@ function em_sprava_ids(mixed $values): array
 function em_sprava_sdilenych_zapis(mysqli $db, string $action, array $d): void
 {
     $person=em_osoba($db);em_sdilena_over($person,null);$id=(int)($d['shared_id']??0);$revision=(int)($d['revision']??0);
-    if(!in_array($action,['shared_access','shared_password','shared_remove'],true))throw new EmailChyba('Neplatná správní operace.');
+    if(!in_array($action,['shared_access','shared_password','shared_remove','shared_user_remove'],true))throw new EmailChyba('Neplatná správní operace.');
     $s=$db->prepare('SELECT * FROM email_ucet WHERE id=?');$s->bind_param('i',$id);$s->execute();$a=$s->get_result()->fetch_assoc();
     if(!$a || (int)$a['aktivni']!==1)throw new EmailChyba('Sdílená schránka již není připojená.');em_sdilena_over($person,$a);
     if((int)$a['revize']!==$revision)throw new EmailChyba('Nastavení se mezitím změnilo. Otevřete správu schránky znovu.');
@@ -180,14 +223,27 @@ function em_sprava_sdilenych_zapis(mysqli $db, string $action, array $d): void
     if($action==='shared_access'){
         if(!em_pristup_schema($db))throw new EmailChyba('Nejprve spusťte připravené SQL pro přístupy ke sdíleným schránkám.');
         if(!em_pristup_trenink_schema($db))throw new EmailChyba('Nejprve přidejte sloupec zahrnout_trenink podle připraveného SQL.');
+        // Starý formulář neumí rozlišit platný výchozí režim a vlastní pravidlo; nesmí jej nechtěně nahradit.
+        if(($d['policy_version']??null)!==2 || !in_array($d['mode']??null,['default','custom'],true))throw new EmailChyba('Obnovte stránku a otevřete správu schránky znovu.');
+        if(!is_bool($d['main']??null) || ($d['main'] && $a['typ']!=='pobocka'))throw new EmailChyba('Neplatná volba MAIN pobočky.');
         if(!is_bool($d['training']??null) || ($d['training'] && $a['typ']!=='pobocka'))throw new EmailChyba('Neplatná volba tréninku.');
         $training=$d['training']?1:0;
         $roles=em_sprava_ids($d['roles']??null);$users=em_sprava_ids($d['users']??null);
-        // Starsi otevreny formular nesmi prepsat novou politiku pristupu.
-        if(array_key_exists('main',$d))throw new EmailChyba('Obnovte stránku a otevřete správu schránky znovu.');
+        if($d['mode']==='default' && ($roles || $users || $d['main'] || $d['training']))throw new EmailChyba('Výchozí režim neobsahuje vlastní seznam přístupů.');
         $allowed=em_sprava_sdilenych_cti($db);
-        if(array_diff($roles,array_map('intval',array_column($allowed['roles'],'id_role'))) || array_diff($users,array_map('intval',array_column($allowed['users'],'id_user'))))throw new EmailChyba('Vybraná role nebo uživatel už není dostupný v této firmě.');
-        if(!$roles && !$users && ($d['confirm_empty']??false)!==true)throw new EmailChyba('Potvrďte uložení schránky bez příjemců přístupu.');
+        $current=$allowed['access'][$id];
+        $requested=em_pristup_pravidlo($d['mode']==='custom'?['main'=>$d['main'],'training'=>$d['training'],'roles'=>$roles,'users'=>$users]:null);
+        // Beze změny se nezapisuje vůbec nic: ani nové pravidlo, revize nebo audit změny přístupů.
+        if($requested===$current)return;
+        $activeRoles=array_map('intval',array_column(array_filter($allowed['roles'],static fn($role)=>(int)$role['aktivni']===1),'id_role'));
+        $activeUsers=array_map('intval',array_column(array_filter($allowed['users'],static fn($user)=>(int)$user['aktivni']===1),'id_user'));
+        if(array_diff($roles,$activeRoles,$current['roles']) || array_diff($users,$activeUsers,$current['users']))throw new EmailChyba('Vybraná role nebo uživatel už není dostupný v této firmě.');
+        // Staré chybné členství lze ponechat nebo odebrat; nové přiřazení mimo pobočku nesmí vzniknout.
+        $existing=$allowed['access'][$id]['users']??[];
+        foreach(array_diff($users,$existing) as $user)if(!em_pristup_uzivatel_povoleny($db,$user,$a))throw new EmailChyba('Uživatele č. '.$user.' nelze přidat: nemá povolenou pobočku této schránky.');
+        if($d['mode']==='custom' && !$roles && !$users && !$d['main'] && ($d['confirm_empty']??false)!==true)throw new EmailChyba('Potvrďte uložení schránky bez příjemců přístupu.');
+    }elseif($action==='shared_user_remove'){
+        if(!em_pristup_schema($db) || !is_int($d['user']??null) || $d['user']<1)throw new EmailChyba('Neplatné přímé přiřazení uživatele.');
     }elseif($action==='shared_remove' && ($d['confirm']??'')!==$a['email'])throw new EmailChyba('Potvrďte odebrání vybrané schránky z IS.');
     $lock='email:send:'.$id;$s=$db->prepare('SELECT GET_LOCK(?,0) n');$s->bind_param('s',$lock);$s->execute();
     if((int)$s->get_result()->fetch_assoc()['n']!==1)throw new EmailChyba('Ve schránce právě probíhá jiná operace. Vyčkejte a změnu opakujte.');
@@ -205,13 +261,24 @@ function em_sprava_sdilenych_zapis(mysqli $db, string $action, array $d): void
             elseif($action==='shared_password'){$s=$db->prepare('UPDATE email_ucet SET heslo_sifra=?,revize=revize+1 WHERE id=? AND revize=? AND aktivni=1');$s->bind_param('sii',$cipher,$id,$revision);}
             else{$s=$db->prepare('UPDATE email_ucet SET revize=revize+1 WHERE id=? AND revize=? AND aktivni=1');$s->bind_param('ii',$id,$revision);}
             $s->execute();if($s->affected_rows!==1)throw new EmailChyba('Nastavení se mezitím změnilo. Otevřete správu schránky znovu.');
-            if($action==='shared_access'){
-                $s=$db->prepare('INSERT INTO email_pristup_nastaveni(ucet,main_pobocka,zahrnout_trenink,zmeneno) VALUES(?,0,?,NOW()) ON DUPLICATE KEY UPDATE main_pobocka=0,zahrnout_trenink=VALUES(zahrnout_trenink),zmeneno=NOW()');$s->bind_param('ii',$id,$training);$s->execute();
-                $s=$db->prepare('DELETE FROM email_pristup_clen WHERE ucet=?');$s->bind_param('i',$id);$s->execute();
-                $s=$db->prepare('INSERT INTO email_pristup_clen(ucet,typ,subjekt) VALUES(?,?,?)');
-                foreach(['role'=>$roles,'user'=>$users] as $type=>$values)foreach($values as $subject){$s->bind_param('isi',$id,$type,$subject);$s->execute();}
+            if($action==='shared_user_remove'){
+                // Cílené odebrání zachová všechny role i ostatní členy schránky a používá stejnou revizi a zámek.
+                $s=$db->prepare('DELETE FROM email_pristup_clen WHERE ucet=? AND typ="user" AND subjekt=?');$s->bind_param('ii',$id,$d['user']);$s->execute();
+                if($s->affected_rows!==1)throw new EmailChyba('Přímé přiřazení uživatele již neexistuje. Obnovte přehled.');
             }
-            em_audit($db,$id,$action,$action==='shared_access'?json_encode(['roles'=>$roles,'users'=>$users,'training'=>(bool)$training],JSON_THROW_ON_ERROR):'');$db->commit();
+            if($action==='shared_access'){
+                if($d['mode']==='default'){
+                    $s=$db->prepare('DELETE FROM email_pristup_clen WHERE ucet=?');$s->bind_param('i',$id);$s->execute();
+                    $s=$db->prepare('DELETE FROM email_pristup_nastaveni WHERE ucet=?');$s->bind_param('i',$id);$s->execute();
+                }else{
+                    $main=$d['main']?1:0;
+                    $s=$db->prepare('INSERT INTO email_pristup_nastaveni(ucet,main_pobocka,zahrnout_trenink,zmeneno) VALUES(?,?,?,NOW()) ON DUPLICATE KEY UPDATE main_pobocka=VALUES(main_pobocka),zahrnout_trenink=VALUES(zahrnout_trenink),zmeneno=NOW()');$s->bind_param('iii',$id,$main,$training);$s->execute();
+                    $s=$db->prepare('DELETE FROM email_pristup_clen WHERE ucet=?');$s->bind_param('i',$id);$s->execute();
+                    $s=$db->prepare('INSERT INTO email_pristup_clen(ucet,typ,subjekt) VALUES(?,?,?)');
+                    foreach(['role'=>$roles,'user'=>$users] as $type=>$values)foreach($values as $subject){$s->bind_param('isi',$id,$type,$subject);$s->execute();}
+                }
+            }
+            em_audit($db,$id,$action,$action==='shared_access'?json_encode($requested,JSON_THROW_ON_ERROR):($action==='shared_user_remove'?'Uživatel č. '.$d['user']:''));$db->commit();
         }catch(Throwable $e){$db->rollback();throw $e;}
     }finally{try{$s=$db->prepare('SELECT RELEASE_LOCK(?)');$s->bind_param('s',$lock);$s->execute();}catch(Throwable){}}
 }

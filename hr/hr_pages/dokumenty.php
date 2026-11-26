@@ -2,10 +2,11 @@
 declare(strict_types=1);
 
 /*
- * Ucel souboru: Zobrazi dokumenty zamestnancu dostupne prihlasenemu uzivateli.
+ * Účel: Zobrazí dostupné dokumenty, případně jen končící a propadlé.
  * Samotne soubory odesila chraneny handler v modulu HR; importovane podklady ukazuji podpisy a upozorneni.
  */
-$hrDocuments = hr_fetch_employee_documents($db, $cbHrIdUser);
+$hrDue = ($_GET['konci'] ?? '') === '1';
+$hrDocuments = hr_fetch_employee_documents($db, $cbHrIdUser, null, 2000, ['due'=>$hrDue]);
 require_once __DIR__ . '/../hr_includes/hr_dokument_import_detail.php';
 $hrDocumentOpenUrl = static function (array $document): string {
     return cb_root_url('hr/hr_download/hr_dokument.php?' . http_build_query([
@@ -16,7 +17,8 @@ $hrDocumentOpenUrl = static function (array $document): string {
 ?>
 <section class="hr_panel">
     <div class="hr_panel_header">
-        <h2 class="hr_panel_title">Dokumenty zaměstnanců</h2>
+        <h2 class="hr_panel_title"><?= $hrDue ? 'Dokumenty před koncem platnosti a propadlé' : 'Dokumenty zaměstnanců' ?></h2>
+        <a class="hr_panel_link" href="<?= h(cb_root_url('index.php?m=hr&page=dokumenty'.($hrDue ? '' : '&konci=1'))) ?>"><?= $hrDue ? 'Všechny dokumenty' : 'Končící a propadlé' ?></a>
         <span class="hr_muted"><?= h((string)count($hrDocuments)) ?> souborů</span>
     </div>
     <?php if ($hrDocuments === []): ?>
@@ -38,7 +40,7 @@ $hrDocumentOpenUrl = static function (array $document): string {
                         <tr>
                             <td class="hr_table_cell"><a class="hr_table_link" href="<?= h(cb_root_url('index.php?m=hr&page=zamestnanec&id=' . rawurlencode((string)$document['id_person']))) ?>"><?= h($document['osoba']) ?></a></td>
                             <td class="hr_table_cell"><?= h($document['typ']) ?><?php hr_document_import_detail($document, $hrDocumentOpenUrl($document)); ?></td>
-                            <td class="hr_table_cell"><a class="hr_table_link" href="<?= h($hrDocumentOpenUrl($document)) ?>" target="_blank" rel="noopener"><?= h($document['ulozeny_nazev'] !== '' ? $document['ulozeny_nazev'] : $document['nazev']) ?></a></td>
+                            <td class="hr_table_cell"><a class="hr_table_link" href="<?= h($hrDocumentOpenUrl($document)) ?>" target="_blank" rel="noopener"><?= h($document['nazev']) ?></a></td>
                             <td class="hr_table_cell"><?= h(hr_format_date((string)($document['platnost_do'] ?? ''))) ?></td>
                             <td class="hr_table_cell"><?= h(hr_format_date($document['vytvoreno'])) ?></td>
                         </tr>

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+/* Nabídne reset hesla; po úspěšném odeslání ukáže adresu schránky a třídenní platnost místo dalšího formuláře. */
 
 require_once __DIR__ . '/../funkce/last_aktualizace_systemu.php';
 
@@ -8,9 +9,10 @@ cb_last_aktualizace_systemu();
 $loginDbOk = !empty($cbLoginDbOk);
 $loginDisabled = $loginDbOk ? '' : ' disabled';
 $loginFlash = trim((string)($_SESSION['cb_flash'] ?? ''));
-$forgotPasswordSent = $loginFlash === 'E-mail byl odeslán';
+$resetSentEmail=trim((string)($_SESSION['cb_reset_email_odeslan']['email']??''));
+$forgotPasswordSent = $resetSentEmail!=='';
 $forgotPasswordUnknown = $loginFlash === "Neznámý E-mail,\nkontaktujte admina IS";
-$forgotPasswordRedirect = $forgotPasswordSent || $forgotPasswordUnknown;
+$forgotPasswordRedirect = $forgotPasswordUnknown;
 $resetEmailPrefill = trim((string)($_SESSION['cb_password_reset_email_prefill'] ?? ''));
 unset($_SESSION['cb_flash']);
 unset($_SESSION['cb_password_reset_email_prefill']);
@@ -26,6 +28,13 @@ unset($_SESSION['cb_password_reset_email_prefill']);
       </div>
     </div>
 
+    <?php if($forgotPasswordSent): ?>
+    <div role="status" aria-live="polite">
+      <p class="modal-sub">Email s resetovacím odkazem byl odeslán.<br>Zkontrolujte schránku <strong><?= h($resetSentEmail) ?></strong>.</p>
+      <p class="modal-sub">Odkaz platí 3 dny od odeslání.</p>
+      <p class="modal-login-link"><a href="<?= h(cb_root_url('')) ?>">Zpět k přihlášení</a></p>
+    </div>
+    <?php else: ?>
     <form method="post" action="<?= h(cb_root_url('')) ?>" class="modal-form" id="cbForgotPasswordForm">
       <input type="hidden" name="cb_action" value="zapomenute_heslo">
       <p class="modal-sub">Zadejte Váš e-mail pro přihlášení do IS.<br>Poté zkontrolujte Vaší emailovou schránku,<br>najdete tam odkaz pro nastavení nového hesla.</p>
@@ -39,6 +48,7 @@ unset($_SESSION['cb_password_reset_email_prefill']);
       <p class="modal-login-link"><a href="<?= h(cb_root_url('')) ?>">Zpět k přihlášení</a></p>
       <p class="modal-login-status<?= ($forgotPasswordSent || $forgotPasswordUnknown) ? ' is-result' : '' ?>" aria-live="polite"><?= nl2br(h($loginFlash)) ?></p>
     </form>
+    <?php endif; ?>
   </div>
   <?php if (!empty($cbLoginBackgroundLabel)): ?>
   <p class="modal-login-count"><?= h((string)$cbLoginBackgroundLabel) ?></p>

@@ -1,15 +1,16 @@
-/* E-mail: synchronizace dostupnosti zprav, viditelne vyrizeni a preposlani; predani spolecne zpravy do Ukolu pres overeny dialog. */
+/* E-mail: klient jednotlivych schranek, pristupu a priloh; po odebrani pristupu obnovuje seznam bez technickeho poplachu. */
 (function () {
   'use strict';
-  let root = null, nav = null, state = null, account = 0, aggregate = false, folder = 'INBOX', folders = [], special = {};
+  let root = null, nav = null, state = null, account = 0, folder = 'INBOX', folders = [], special = {};
   let messages = [], selected = null, page = 1, total = 0, compose = null, dirty = false, sending = false, generation = 0, busy = false;
   let controller = null, listSequence = 0, messageSequence = 0, accountSequence = 0, backgroundRunning = false;
   let folderOrder = [], orderDraft = [], orderReset = false, orderDragged = -1, settingsDirty = false;
   let editorModule = null, composeEditor = null, signatureEditor = null;
   let composeEditorTask = null, signatureEditorTask = null;
   let pendingMove = null, moving = false;
+  let messageDragged = null, dropFolder = null;
   let sharedAdmin=null,sharedAdminDirty=false,sharedAdminAccessDirty=false,sharedAdminBusy=false;
-  let accessReportSequence=0;
+  let accessReportSequence=0,accessReportAccount=null;
   let personalConnections=null,pendingDisconnect=null;
   let attachmentUrl=null, attachmentSequence=0;
   let settingsTab='signature', accountOrderDraft=[], settingsSignatureDirty=false, settingsOptionsDirty=false, settingsOrderDirty=false, settingsFoldersDirty=false;
@@ -20,6 +21,7 @@
   const recipientRefreshed=new Map();
   let noticeError=null;
   let activeOperations=0;
+  let accessRecovery=null;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const node = selector => root && root.querySelector(selector);
   const ref = m => ({account:m.account, folder:m.folder, validity:m.validity, uid:m.uid});
@@ -98,6 +100,13 @@
       }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) {
+        // Zmena opravneni ukonci puvodni operaci; zejmena odeslani ani presun se nikdy neopakuje.
+        if(payload.reason==='account_access_changed'){
+          const deniedAccount=Number(data.account) || 0;
+          if(!accessRecovery && state?.accounts.some(a=>a.id===deniedAccount))await recoverAccountAccess(deniedAccount);
+          const stopped=new DOMException('Seznam schránek byl aktualizován.', 'AbortError');
+          stopped.emReason='account_access_changed';throw stopped;
+        }
         const error=new Error(payload.error || payload.err || 'Server IS nevrátil platnou odpověď na poštovní operaci.');
         error.emPublic=true;error.emDetail=payload.error_detail || '';error.emLogged=payload.error_logged ?? !!payload.error_detail;
         error.emValidation=payload.validation===true;error.emReason=payload.reason || '';
@@ -160,10 +169,10 @@
     n.hidden=!error && !confirmation;n.classList.toggle('is-error',error);
     root.classList.toggle('em-has-error',!!error || confirmation);n.setAttribute('role',error?'alert':'status');n.setAttribute('aria-live',error?'assertive':'polite');
   }
-  // Identita plochy se zachyti pred cekanim; souhrn nesmi predstirat jednu konkretni schranku.
+  // Identita schránky a složky se zachytí před čekáním na odpověď.
   function mailErrorContext(id=0,path=null) {
-    const chosen=id>0?id:aggregate?0:account;
-    return {account:chosen,folder:chosen>0?String(path ?? folder):'',scope:chosen>0?'account':aggregate?'aggregate':'none'};
+    const chosen=id>0?id:account;
+    return {account:chosen,folder:chosen>0?String(path ?? folder):'',scope:chosen>0?'account':'none'};
   }
   // Klientske chyby hlasime jednou bez obsahu vyjimky, URL, formulare nebo zasobniku. Selhani hlaseni nespousti dalsi hlaseni.
   function reportClientError(error,operation) {
@@ -204,9 +213,31 @@
     if(root && event.reason instanceof Error && /\/email\/email\.js(?:\?[^\s:]*)?:\d+/.test(event.reason.stack || ''))showError(event.reason,'client');
   });
   function currentAccount() { return (state?.accounts || []).find(a => a.id===account); }
+  // Soubězne odmitnute pozadavky sdileji jednu obnovu; stare odpovedi uz nesmi vratit odebranou postu.
+  async function recoverAccountAccess(deniedAccount) {
+    const ownGeneration=generation;
+    const recovery={};accessRecovery=recovery;
+    listAbort?.abort();listLoading=false;listSequence++;messageSequence++;accountSequence++;
+    invalidateMailCache([deniedAccount]);listCache=null;
+    const wasCurrent=account===deniedAccount;
+    if(wasCurrent){
+      messages=[];selected=null;folders=[];special={};folderOrder=[];total=0;page=1;folder='INBOX';
+      clearAttachment();clearMailFrames(node('[data-em-reader]'));
+      root.classList.remove('em-has-message','em-reader-max');
+      node('[data-em-reader]').replaceChildren();renderList();
+      root.querySelectorAll('[data-em-toolbar] button').forEach(button=>{button.disabled=true;});
+    }
+    try {
+      await loadState(null,false);
+      if(generation!==ownGeneration || !root?.isConnected)return;
+      // Rozepsany text zachovame, ale odesilani z odebrane schranky jiz nenabizime.
+      syncComposeDelivery();
+      notice('Dostupné schránky se změnily. Seznam byl aktualizován.',false,true);
+    } finally {if(accessRecovery===recovery)accessRecovery=null;}
+  }
   // Pamet nikdy nesdilime mezi dvema loginy. Pri mutaci zrusime jen prehledy dotcenych schranek.
   function invalidateMailCache(ids = null) {
-    for(const [key,cache] of viewCaches)if(!ids || cache.sources.some(s=>ids.includes(s.account.id)))viewCaches.delete(key);
+    for(const [key,cache] of viewCaches)if(!ids || ids.includes(cache.account))viewCaches.delete(key);
     for(const [key,entry] of folderCaches)if(!ids || ids.includes(entry.account))folderCaches.delete(key);
   }
   // Lokalne provedene precteni/oznaceni promítneme i do jiz navstivenych prehledu bez stahovani hlavicek.
@@ -219,8 +250,9 @@
     if(['read','flag','claim','release','done','renew'].includes(action)) {
       const seen=new Set();let previousSeen=action==='read'?(messages.find(m=>m.account===Number(data.account) && m.uid===Number(data.uid) && m.folder===data.folder)?.seen??null):null;
       for(const [key,cache] of viewCaches) {
-        if(action==='read' && cache.unseen && cache.sources.some(s=>s.account.id===Number(data.account))){viewCaches.delete(key);continue;}
-        const rows=[...Array.from(cache.pages.values()).flatMap(p=>p.messages),...Array.from(cache.rows?.values() || [])];
+        if(cache.account!==Number(data.account))continue;
+        if(action==='read' && cache.unseen){viewCaches.delete(key);continue;}
+        const rows=Array.from(cache.pages.values()).flatMap(p=>p.messages);
         for(const m of rows)if(!seen.has(m) && m.account===Number(data.account) && m.uid===Number(data.uid) && m.folder===data.folder && m.validity===Number(data.validity)) {
           seen.add(m);if(action==='read'){previousSeen??=m.seen;m.seen=!!data.value;}else if(action==='flag')m.flagged=!!data.value;else if(payload.work)m.work=payload.work;
         }
@@ -245,13 +277,14 @@
         try {
           const result=await api('row_status',{account:first.account,folder:first.folder,validity:first.validity,uids:rows.map(m=>m.uid).join(',')});
           if(seq!==listSequence || !root?.isConnected)return;
-          const snapshot=aggregate?listCache?.sources.find(s=>s.account.id===first.account)?.snapshot:listCache?.snapshot;
+          const snapshot=listCache?.snapshot;
           if(snapshot?.max_uid && result.uidnext>snapshot.max_uid+1)hasNew=true;
           removeMissingRows(rows.filter(m=>(result.missing || []).includes(m.uid)));
           for(const fresh of result.rows) {
             for(const m of messages)if(sameMessage(m,fresh))Object.assign(m,fresh);
             for(const cache of viewCaches.values()) {
-              const cached=[...Array.from(cache.pages.values()).flatMap(p=>p.messages),...Array.from(cache.rows?.values() || [])];
+              if(cache.account!==fresh.account)continue;
+              const cached=Array.from(cache.pages.values()).flatMap(p=>p.messages);
               for(const m of cached)if(m.account===fresh.account && m.uid===fresh.uid && m.folder===fresh.folder && m.validity===fresh.validity)Object.assign(m,fresh);
             }
             // Pracovni stav v detailu obnovime bez opetovneho stahovani tela a vlozenych obrazku.
@@ -290,8 +323,9 @@
     const accounts = state.accounts || [];
     let options = '';
     const personal = accounts.filter(a => a.type==='osobni'), shared = orderedAccounts();
-    if (personal.length) options += '<optgroup label="----- Moje pošta -----">' + personal.map(a => `<option value="${a.id}"${!aggregate && account===a.id?' selected':''}>${esc(mailboxSelectName(a))}</option>`).join('') + '</optgroup>';
-    if (shared.length) options += '<optgroup label="----- Společná pošta -----">' + shared.map(a => `<option value="${a.id===0?'all':a.id}"${a.id===0?aggregate?' selected':'':!aggregate && account===a.id?' selected':''}>${esc(mailboxSelectName(a))}</option>`).join('') + '</optgroup>';
+    const renderOption=a=>`<option value="${a.id}"${account===a.id?' selected':''}>${esc(mailboxSelectName(a))}</option>`;
+    if (personal.length) options += '<optgroup label="----- Moje pošta -----">' + personal.map(renderOption).join('') + '</optgroup>';
+    if (shared.length) options += '<optgroup label="----- Společná pošta -----">' + shared.map(renderOption).join('') + '</optgroup>';
     if(shared.length)options+='<option disabled></option><option value="settings_order">Upravit pořadí schránek…</option>';
     nav.innerHTML = `<button class="em-new" data-em-action="new"${!accounts.length?' disabled':''}>＋ Napsat</button>
       <select aria-label="Výběr schránky" data-em-accounts${!accounts.length?' disabled':''}>${options || '<option>Žádná připojená schránka</option>'}</select>
@@ -304,16 +338,12 @@
   // Pocty predame spolecnemu vyberu jako druhy sloupec; hodnota selectu a jeho change zustavaji puvodni.
   function renderMailboxCounts() {
     const select=nav?.querySelector('[data-em-accounts]');if(!select || !state)return;
-    const shared=state.accounts.filter(a=>a.type!=='osobni');
-    const sharedCount=shared.every(a=>typeof a.unread==='number')?shared.reduce((sum,a)=>sum+a.unread,0):null;
     // Znama nula nema odznak; nezjisteny pocet nadale odlisuje pomlcka.
     const countText=count=>count===0?'':typeof count==='number'?count.toLocaleString('cs-CZ'):'—';
     for(const option of select.options) {
       const a=state.accounts.find(a=>a.id===Number(option.value));
-      const name=option.value==='all'?'Pobočky a info':a?mailboxSelectName(a):null;
-      if(name===null)continue;
-      const count=countText(option.value==='all'?sharedCount:a.unread);
-      option.textContent=name;option.dataset.cbSelectDetail=count;
+      if(!a)continue;
+      option.textContent=mailboxSelectName(a);option.dataset.cbSelectDetail=countText(a.unread);
     }
     window.CB_COLUMN_SELECT?.enhance(select);
   }
@@ -326,11 +356,45 @@
     }
     renderMailboxCounts();folderNavigation();
   }
+  // Nadpis a navigace ukazují stejné české názvy systémových složek.
+  function folderLabel(path, name, systemFolders = special) {
+    switch (path) {
+      case 'INBOX': return 'Příchozí pošta';
+      case systemFolders.sent: return 'Odeslané';
+      case systemFolders.drafts: return 'Rozepsané';
+      case systemFolders.trash: return 'Koš';
+      case systemFolders.junk: return 'Spam';
+      default: return name || path;
+    }
+  }
+  // Po aktualizaci počtů nebo změně schránky sladíme navigaci s viditelným záhlavím.
   function folderNavigation() {
+    const context=node('[data-em-mail-context]');
+    context.hidden=!account;
+    node('[data-em-context-folder]').textContent=folderLabel(folder,folders.find(f=>f.path===folder)?.name);
+    node('[data-em-context-account]').textContent=currentAccount()?.email || '';
     const n = nav?.querySelector('[data-em-folders]'); if (!n) return;
-    const names = {INBOX:'Příchozí pošta', [special.sent]:'Odeslané', [special.drafts]:'Rozepsané', [special.trash]:'Koš', [special.junk]:'Spam'};
-    n.innerHTML = (aggregate ? [{path:'INBOX',name:'Příchozí pošta',selectable:true}] : orderedFolders()).map(f => `<button data-em-folder="${esc(f.path)}"${!f.selectable?' disabled':''} class="${folder===f.path?'is-active':''}"><span>▱ ${esc(names[f.path] || f.name)}</span>${f.unseen?'<b>'+Number(f.unseen)+'</b>':''}</button>`).join('');
-    nav.querySelectorAll('.em-folder-actions button').forEach(b => { b.disabled=aggregate || !account; });
+    n.innerHTML = orderedFolders().map(f => `<button data-em-folder="${esc(f.path)}"${!f.selectable?' disabled':''}${folder===f.path?' class="is-active" aria-current="true"':''}><span>▱ ${esc(folderLabel(f.path,f.name))}</span>${f.unseen?'<b>'+Number(f.unseen)+'</b>':''}</button>`).join('');
+    nav.querySelectorAll('.em-folder-actions button').forEach(b => { b.disabled=!account; });
+  }
+
+  // Menu zavřeme hned; fokus vrátíme do obsahu až po odemčení plochy po načtení pošty.
+  async function runMailboxSelection(task) {
+    const currentRoot=root, menuWasOpen=document.body.classList.contains('cb-menu-open');
+    if (menuWasOpen) document.dispatchEvent(new Event('cb:menu-close'));
+    await run(task);
+    if (menuWasOpen && root===currentRoot && document.activeElement===document.body) node('[data-em-mail-context]')?.focus();
+  }
+
+  // Po výběru jiné složky se nesmí znovu otevřít čekající detail z předchozí složky.
+  function selectFolder(path) {
+    folder=path;page=1;selected=null;messageSequence++;
+    closeAttachmentChoice();clearMailFrames(node('[data-em-reader]'));
+    root.classList.remove('em-has-message','em-reader-max');
+    node('[data-em-reader]').innerHTML='<div class="em-empty">Vyberte zprávu ze seznamu.</div>';
+    root.querySelectorAll('[data-em-toolbar] button').forEach(button=>{button.disabled=true;});
+    folderNavigation();
+    return loadList();
   }
 
   // Vychozi rad zvyrazni dorucenou postu; obe historicke varianty Kose zustanou az za vlastnimi slozkami.
@@ -373,14 +437,12 @@
   // Ulozene ID urcuji poradi jen dostupnych sdilenych uctu; nove ucty se pripoji na konec.
   function orderedAccounts() {
     const ranks=new Map((state?.preferences?.account_order || []).map((id,i)=>[id,i]));
-    if(!ranks.has(0))ranks.set(0,-1); // Starsi ulozene poradi zachova puvodni souhrn nahore.
     const shared=(state?.accounts || []).filter(a=>a.type!=='osobni');
-    if(state?.shared && shared.length)shared.unshift({id:0,email:'Pobočky a info'});
     return shared.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity));
   }
   async function signatureDialog(tab='signature') {
     accountOrderDraft=orderedAccounts();settingsSignatureDirty=false;settingsOptionsDirty=false;settingsOrderDirty=false;settingsFoldersDirty=false;
-    orderDraft=aggregate?[]:orderedFolders();orderReset=false;renderOrder();
+    orderDraft=orderedFolders();orderReset=false;renderOrder();
     const canOrder=canOrderFolders();
     node('[data-em-folder-order-hint]').textContent=canOrder?'Schránka: '+currentAccount().email+'. Složky přetáhněte nebo posouvejte šipkami. Pořadí je vaše osobní.':'Pro pořadí složek nejprve otevřete konkrétní odemčenou schránku v nabídce pošty.';
     node('[data-em-action=order_reset]').disabled=!canOrder || !state.preferences?.ready;
@@ -420,8 +482,8 @@
     navigation();return result;
   }
 
-  // Poradi slozek patri konkretni odemcene schrance, souhrn zadne vlastni slozky nema.
-  function canOrderFolders() {return !aggregate && !!account && !!currentAccount()?.unlocked && folders.length>0;}
+  // Pořadí složek patří právě otevřené odemčené schránce.
+  function canOrderFolders() {return !!account && !!currentAccount()?.unlocked && folders.length>0;}
   function renderOrder(focusIndex = -1) {
     const names={INBOX:'Příchozí pošta',[special.sent]:'Odeslané',[special.drafts]:'Rozepsané',[special.junk]:'Spam',[special.trash]:'Koš'};
     node('[data-em-order-list]').innerHTML=orderDraft.map((f,i)=>`<div class="em-order-row" draggable="${!!state.preferences?.ready}" data-em-order-index="${i}"><span aria-hidden="true">⠿</span><span>${esc(names[f.path] || f.name)}</span><button type="button" data-em-order-up="${i}" aria-label="Posunout ${esc(names[f.path] || f.name)} nahoru"${i===0 || !state.preferences?.ready?' disabled':''}>↑</button><button type="button" data-em-order-down="${i}" aria-label="Posunout ${esc(names[f.path] || f.name)} dolů"${i===orderDraft.length-1 || !state.preferences?.ready?' disabled':''}>↓</button></div>`).join('');
@@ -446,7 +508,6 @@
       if (nav) nav.innerHTML='<p>Schránky budou dostupné po dokončení nastavení modulu.</p>';
       return;
     }
-    if (!state.shared) aggregate=false;
     if (!state.accounts.some(a => a.id===account)) account=state.accounts[0]?.id || 0;
     navigation();
     if (!account) {
@@ -472,27 +533,25 @@
       if(e.name!=='AbortError' && sequence===accountSequence && generation===ownGeneration && root?.isConnected && list){list.innerHTML='<div class="em-empty">Schránku se nepodařilo načíst. Příčina je uvedena v chybovém hlášení.</div>';}
       throw e;
     }};
-    return window.CB_DIAG?window.CB_DIAG.run('email','loadaccount',{account,aggregate:aggregate?1:0},task,diagnosticGroup):task(null);
+    return window.CB_DIAG?window.CB_DIAG.run('email','loadaccount',{account},task,diagnosticGroup):task(null);
   }
+  // Při výměně schránky vyřadíme starý seznam a načteme její vlastní složky.
   async function loadAccountCore(diagnosticGroup = null) {
     const ownSequence=++accountSequence, ownAccount=account;
     listAbort?.abort();listLoading=false;
     listSequence++; messageSequence++;
-    clearMailFrames(root);selected=null; messages=[]; folders=[]; folderOrder=[]; root.classList.remove('em-has-message','em-reader-max');
+    closeAttachmentChoice();clearMailFrames(root);selected=null; messages=[]; folders=[]; folderOrder=[]; root.classList.remove('em-has-message','em-reader-max');
     // Stare radky nesmi byt klikatelne, kdyz uz jejich data nepatri aktualni schrance.
     total=0;node('[data-em-list]').innerHTML='<div class="em-empty">Načítám schránku…</div>';node('[data-em-list]').setAttribute('aria-busy','false');pageControls();folderNavigation();
     node('[data-em-reader]').innerHTML='<div class="em-empty">Vyberte zprávu ze seznamu.</div>';
     root.querySelectorAll('[data-em-toolbar] button').forEach(b => { b.disabled=true; });
     if (!currentAccount()?.unlocked) { node('[data-em-list]').innerHTML='<div class="em-empty">Schránka je zamčená.</div>'; unlockDialog(); return; }
     notice('Načítám složky…');
-    if (!aggregate) {
-      const folderKey=JSON.stringify([state.owner,ownAccount]);let result=folderCaches.get(folderKey)?.data;
-      if(!result){result=await api('folders',{account:ownAccount},false,null,null,diagnosticGroup);if(ownSequence===accountSequence){folderCaches.set(folderKey,{account:ownAccount,data:result});const inbox=result.folders.find(f=>f.path==='INBOX');if(inbox)applyUnreadCounts({[ownAccount]:inbox.unseen});}}
-      if (ownSequence!==accountSequence) {diagnosticGroup?.outcome('superseded');return;}
-      folders=result.folders; special=result.special; folderOrder=result.order || [];
-      if (!folders.some(f => f.path===folder)) folder='INBOX';
-    }
+    const folderKey=JSON.stringify([state.owner,ownAccount]);let result=folderCaches.get(folderKey)?.data;
+    if(!result){result=await api('folders',{account:ownAccount},false,null,null,diagnosticGroup);if(ownSequence===accountSequence){folderCaches.set(folderKey,{account:ownAccount,data:result});const inbox=result.folders.find(f=>f.path==='INBOX');if(inbox)applyUnreadCounts({[ownAccount]:inbox.unseen});}}
     if (ownSequence!==accountSequence) {diagnosticGroup?.outcome('superseded');return;}
+    folders=result.folders;special=result.special;folderOrder=result.order || [];
+    if (!folders.some(f=>f.path===folder)) folder='INBOX';
     folderNavigation(); await loadList(diagnosticGroup,false,true);
   }
   // Rozpracovany text neni filtr: vyhledavani potvrzuje pouze submit (Enter nebo lupa).
@@ -519,11 +578,10 @@
   function clearSearch() {
     node('[data-em-search]').elements.search.value='';return submitSearch();
   }
-  // Souhrn dela nejvyse dva samostatne dotazy soucasne; pomala schranka nesmaze uspesne vysledky ostatnich.
   // Vypinatelne mereni cele operace zachova puvodni vysledek i chybu.
   async function loadList(diagnosticGroup = null, background = false, reuse = false) {
     const task=group=>loadListCore(group,background,reuse);
-    return window.CB_DIAG?window.CB_DIAG.run('email','loadlist',{account,page,aggregate:aggregate?1:0,search_chars:appliedSearch.length,body:appliedBody?1:0,background:background?1:0},task,diagnosticGroup):task(null);
+    return window.CB_DIAG?window.CB_DIAG.run('email','loadlist',{account,page,search_chars:appliedSearch.length,body:appliedBody?1:0,background:background?1:0},task,diagnosticGroup):task(null);
   }
   // Lokalni uloziste pamatuje pouze velikost stranky daneho uzivatele, nikoli postu nebo filtr.
   function loadPageSize() {
@@ -531,8 +589,6 @@
     if(owner!==pagePreferenceOwner){pagePreferenceOwner=owner;pageSize=50;try{const saved=Number(localStorage.getItem('cb.email.page_size.'+owner));if([25,50,100].includes(saved))pageSize=saved;}catch{}}
     node('[data-em-page-size]').value=String(pageSize);
   }
-  // Shodne datum rozhodne ucet a UID vzestupne, v ramci schranky stejne jako serverovy SORT.
-  function compareMessages(a,b) {return (Date.parse(b.date)||0)-(Date.parse(a.date)||0) || a.account-b.account || a.uid-b.uid;}
   // Paticka odlisuje zobrazeny rozsah od celkoveho poctu shod na serveru.
   function pageControls() {
     const start=messages.length?(page-1)*pageSize+1:0,end=messages.length?start+messages.length-1:0;
@@ -547,97 +603,61 @@
     const hasSelection=!!root && [...root.querySelectorAll('[data-em-check]:checked')].some(c=>!!messages[Number(c.dataset.emCheck)]);
     root?.querySelectorAll('[data-em-action="bulk_move"],[data-em-action="bulk_trash"],[data-em-action="bulk_read"]').forEach(b=>{b.disabled=listLoading || !hasSelection;});
   }
-  // Pamet patri jednomu prehledu; obnoveni nebo zmena dat ji zrusi. Sdilene proudy se slucuji postupne.
+  // Paměť patří jedné schránce, složce a filtru. Stránky sdílejí stejný snímek UID.
   async function loadListCore(diagnosticGroup = null, background = false, reuse = false) {
-    if (!account || !state) return;
+    const mailbox=currentAccount();
+    if (!mailbox) return;
     const seq=++listSequence;listAbort?.abort();const abort=new AbortController();listAbort=abort;listLoading=true;
-    const shared=aggregate,targetPage=page,size=pageSize,search=appliedSearch,body=appliedBody;
-    const accounts=shared?state.accounts.filter(a=>a.type!=='osobni'):[currentAccount()];
-    const request={background:background?1:0,folder:shared?'INBOX':folder,search,body:body?1:0,unseen:node('[data-em-search]').elements.unseen.checked?1:0,paged:1};
-    const key=JSON.stringify([state.owner,accounts.map(a=>a.id),shared,request.folder,search,body,request.unseen]);
-    const cache=reuse && viewCaches.has(key)?viewCaches.get(key):{key,unseen:request.unseen,merged:[],rows:new Map(),pages:new Map(),snapshot:null,total:0,errors:new Map(),sources:accounts.map(a=>({account:a,items:[],position:0,nextPage:1,total:null,snapshot:null,done:false}))};
+    const search=appliedSearch,body=appliedBody;
+    const request={account:mailbox.id,background:background?1:0,folder,search,body:body?1:0,unseen:node('[data-em-search]').elements.unseen.checked?1:0,paged:1,page,limit:pageSize};
+    const key=JSON.stringify([state.owner,mailbox.id,request.folder,search,body,request.unseen]);
+    const cache=(reuse?viewCaches.get(key):null) || {account:mailbox.id,unseen:request.unseen,pages:new Map(),snapshot:null,total:0};
     viewCaches.set(key,cache);
-    cache.errorDetails ||= new Map();
     listCache=cache;messages=[];total=cache.total;renderList();node('[data-em-list]').setAttribute('aria-busy','true');
     node('[data-em-page]').textContent='…';notice(search?'Hledám zprávy…':'Načítám zprávy…');
     const active=()=>!abort.signal.aborted && seq===listSequence;
-    // Casovy limit i zruseni patri pouze tomuto cteni, odesilani se nemeni.
-    const fetchPage=async(a,serverPage,limit,snapshot,extra={})=>{
-      const one=new AbortController();let timedOut=false;const stop=()=>one.abort();abort.signal.addEventListener('abort',stop,{once:true});
-      const timeout=setTimeout(()=>{timedOut=true;one.abort();},35000);
-      try {
-        const data={...request,account:a.id,page:serverPage,limit,...(shared?{aggregate_part:1}:{}),...(snapshot?{snapshot_validity:snapshot.validity,max_uid:snapshot.max_uid}:{}),...extra};
-        const result=await api('list',data,false,null,one.signal,diagnosticGroup);
-        if(!active()){diagnosticGroup?.outcome('superseded');return null;}
-        if(result.errors.length){cache.errors.set(a.id,result.errors.join(' '));cache.errorDetails.set(a.id,(result.error_details || []).join('\n\n'));diagnosticGroup?.outcome('incomplete');}
-        return result;
-      } catch(e) {
-        if(!active()){diagnosticGroup?.outcome('superseded');return null;}
-        // Casovy limit je skutecna chyba; vedome zruseni pri prepnuti schranky se naproti tomu nehlasi.
-        if(timedOut){const timeoutError=new Error('Načítání pošty překročilo časový limit.');timeoutError.emKind='network';reportClientError(timeoutError,'list');e=timeoutError;}
-        if(!state){abort.abort();listLoading=false;notice(e,true);return null;}
-        diagnosticGroup?.outcome(timedOut?'timeout':'incomplete');cache.errors.set(a.id,a.email+': '+(timedOut?'vypršel čas načítání.':e.message));cache.errorDetails.set(a.id,e.emDetail || '');return null;
-      } finally {clearTimeout(timeout);abort.signal.removeEventListener('abort',stop);}
-    };
-    // Pro porovnani schranek cteme jen datum a UID; predmety, adresy, prilohy a pracovni stavy zatim ne.
-    const fetchSource=async source=>{
-      const result=await fetchPage(source.account,source.nextPage,50,source.snapshot,{index_only:1});if(!active())return;
-      if(!result){source.done=true;return;}
-      source.items.push(...result.messages);source.total=result.total;source.snapshot=result.snapshot;source.nextPage++;
-      source.done=!!result.errors.length || result.messages.length<50 || source.items.length>=source.total;
-      cache.total=cache.sources.reduce((n,s)=>n+(s.total || 0),0);total=cache.total;
-      notice('Zjišťuji nejnovější zprávy · '+cache.sources.filter(s=>s.total!==null || s.done).length+'/'+accounts.length+' schránek');
-    };
-    // Nejvyse dva IMAP pozadavky soucasne, vcetne doplnovani starsich stran.
-    const fetchSources=async sources=>{
-      let next=0;const worker=async()=>{while(next<sources.length && active())await fetchSource(sources[next++]);};
-      await Promise.all(Array.from({length:Math.min(2,sources.length)},worker));
-    };
     try {
-      if(!shared) {
-        const pageKey=size+':'+targetPage;let result=cache.pages.get(pageKey);
-        if(!result){result=await fetchPage(accounts[0],targetPage,size,cache.snapshot);if(result && active()){cache.pages.set(pageKey,result);cache.snapshot=result.snapshot;cache.total=result.total;}}
-        if(!active())return;messages=result?.messages || [];total=cache.total;
-      } else {
-        await fetchSources(cache.sources.filter(s=>s.total===null && !s.done));
-        // Pred vyberem dalsi zpravy musime znat celo kazde nevycerpane schranky. Strany zpet pouziji hotovy prefix.
-        while(active() && cache.merged.length<targetPage*size) {
-          await fetchSources(cache.sources.filter(s=>s.position>=s.items.length && !s.done));if(!active())return;
-          const heads=cache.sources.filter(s=>s.position<s.items.length);if(!heads.length)break;
-          heads.sort((a,b)=>compareMessages(a.items[a.position],b.items[b.position]));
-          const source=heads[0];cache.merged.push(source.items[source.position++]);
-        }
-        if(!active())return;
-        const selectedIndex=cache.merged.slice((targetPage-1)*size,targetPage*size),tasks=[];
-        // Uplne radky nacitame az po globalnim vyberu, dohromady nejvyse velikost prave zobrazovane stranky.
-        for(const source of cache.sources) {
-          const missing=selectedIndex.filter(m=>m.account===source.account.id && !cache.rows.has(m.account+':'+m.uid));
-          for(let offset=0;offset<missing.length;offset+=50)tasks.push({source,uids:missing.slice(offset,offset+50).map(m=>m.uid)});
-        }
-        let taskIndex=0;const detailsWorker=async()=>{
-          while(taskIndex<tasks.length && active()) {
-            const task=tasks[taskIndex++];const result=await fetchPage(task.source.account,1,50,task.source.snapshot,{uids:task.uids.join(',')});
-            if(result && active())for(const m of result.messages)cache.rows.set(m.account+':'+m.uid,m);
+      const pageKey=request.limit+':'+request.page;
+      let result=cache.pages.get(pageKey),error=null;
+      if(!result) {
+        // Přepnutí schránky ruší čtení bez chyby. Časový limit hlásíme jen u stále otevřeného seznamu.
+        const one=new AbortController();let timedOut=false;
+        const stop=()=>one.abort();abort.signal.addEventListener('abort',stop,{once:true});
+        const timeout=setTimeout(()=>{timedOut=true;one.abort();},35000);
+        try {
+          const snapshot=cache.snapshot;
+          const data={...request,...(snapshot?{snapshot_validity:snapshot.validity,max_uid:snapshot.max_uid}:{})};
+          result=await api('list',data,false,null,one.signal,diagnosticGroup);
+          if(!active()){diagnosticGroup?.outcome('superseded');return;}
+          if(result.errors.length) {
+            error=new Error(result.errors.join(' '));error.emDetail=(result.error_details || []).join('\n\n');
+            diagnosticGroup?.outcome('incomplete');
+          } else {
+            cache.pages.set(pageKey,result);cache.snapshot=result.snapshot;cache.total=result.total;
           }
-        };
-        if(tasks.length)notice('Načítám stránku · '+selectedIndex.length+' zpráv');
-        await Promise.all(Array.from({length:Math.min(2,tasks.length)},detailsWorker));if(!active())return;
-        messages=selectedIndex.map(m=>cache.rows.get(m.account+':'+m.uid)).filter(Boolean);total=cache.total;
+        } catch(e) {
+          if(!active()){diagnosticGroup?.outcome('superseded');return;}
+          if(timedOut){e=new Error('Načítání pošty překročilo časový limit.');e.emKind='network';reportClientError(e,'list');}
+          if(!state){abort.abort();listLoading=false;notice(e,true);return;}
+          diagnosticGroup?.outcome(timedOut?'timeout':'incomplete');error=e;
+        } finally {clearTimeout(timeout);abort.signal.removeEventListener('abort',stop);}
       }
-      listLoading=false;renderList();const errors=Array.from(cache.errors.values());
-      if(errors.length){const error=new Error('Neúplné výsledky · '+errors.join(' '));error.emDetail=Array.from(cache.errorDetails.values()).filter(Boolean).join('\n\n');notice(error,true);}
-      else notice((shared?'Společná pošta':currentAccount()?.email || '')+(search?' · Hledání „'+search+'“':'')+' · '+total.toLocaleString('cs-CZ')+' zpráv');
-      if(errors.length && !messages.length)node('[data-em-list]').innerHTML='<div class="em-empty">Seznam se nepodařilo načíst celý. Zkuste přehled obnovit.</div>';
+      messages=result?.messages || [];total=result?.total ?? cache.total;
+      listLoading=false;renderList();
+      if(error) {
+        notice(error,true);
+        if(!messages.length)node('[data-em-list]').innerHTML='<div class="em-empty">Seznam se nepodařilo načíst celý. Zkuste přehled obnovit.</div>';
+      } else notice(mailbox.email+(search?' · Hledání „'+search+'“':'')+' · '+total.toLocaleString('cs-CZ')+' zpráv');
     } finally {
       if(active() && root?.isConnected){listLoading=false;node('[data-em-list]').setAttribute('aria-busy','false');pageControls();}
     }
   }
-  // Cekani a prazdny hotovy vysledek maji odlisny text; rozpracovany souhrn zatim nelze strankovat.
+  // Čekání na zprávy se zobrazuje odlišně od prázdné složky.
   function renderList() {
     // Stavy odpovedi, preposlani a vyrizeni sdileji ikony pred predmetem; pracovni prubeh ukolu zustava pod nim.
-    node('[data-em-action="bulk_trash"]').textContent=!aggregate && folder===special.trash?'Smazat':'Do koše';
+    node('[data-em-action="bulk_trash"]').textContent=folder===special.trash?'Smazat':'Do koše';
     node('[data-em-action="trash"]').textContent=selected && selected.folder===special.trash?'Smazat':'♲ Do koše';
-    node('[data-em-list]').innerHTML=messages.map((m,i) => `<div class="em-message-row${m.seen?'':' is-unseen'}${selected && selected.account===m.account && selected.uid===m.uid?' is-selected':''}" role="listitem"><input type="checkbox" data-em-check="${i}" aria-label="Vybrat ${esc(m.subject)}"><button data-em-message="${i}"><span class="em-message-top"><span class="em-sender">${esc(label(m.from))}</span><time>${esc(m.date?new Date(m.date).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'')}</time></span><span class="em-subject">${m.shared?workMarkup(m.work,true):''}${m.answered || (m.shared && m.work?.stav==='odpovezeno')?'<span class="em-answered" title="Odpovězeno" aria-label="Odpovězeno"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17A8 8 0 1 0 6 7L3 10m0-6v6h6"/></svg></span> ':''}${m.forwarded?'<span class="em-forwarded" title="Přeposláno" aria-label="Přeposláno"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M11 1 20 9 11 17v-5H1V6h10Z"/></svg></span> ':''}${m.flagged?'⚑ ':''}${esc(m.subject || '(bez předmětu)')}</span>${Number(m.attachment_count)>0?'<span class="em-attachment-count" aria-label="Počet příloh: '+Number(m.attachment_count)+'"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9-9"/></svg><small>'+Number(m.attachment_count)+'</small></span>':''}${aggregate?'<span class="em-mailbox-label">'+esc(m.mailbox)+'</span>':''}${m.shared && m.work?.stav!=='nove' && (m.work?.stav!=='odpovezeno' || m.work?.ukol) && !workDone(m.work)?'<span class="em-work-label">'+workMarkup(m.work)+'</span>':''}</button></div>`).join('') || '<div class="em-empty">'+(listLoading?(appliedSearch?'Hledám zprávy…':'Načítám zprávy…'):'Ve vybraném přehledu nejsou žádné zprávy.')+'</div>';
+    node('[data-em-list]').innerHTML=messages.map((m,i) => `<div class="em-message-row${m.seen?'':' is-unseen'}${selected && selected.account===m.account && selected.uid===m.uid?' is-selected':''}" role="listitem"><input type="checkbox" data-em-check="${i}" aria-label="Vybrat ${esc(m.subject)}"><button type="button" data-em-message="${i}" draggable="true"><span class="em-message-top"><span class="em-sender">${esc(label(m.from))}</span><time>${esc(m.date?new Date(m.date).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'')}</time></span><span class="em-subject">${m.shared?workMarkup(m.work,true):''}${m.answered || (m.shared && m.work?.stav==='odpovezeno')?'<span class="em-answered" title="Odpovězeno" aria-label="Odpovězeno"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 17A8 8 0 1 0 6 7L3 10m0-6v6h6"/></svg></span> ':''}${m.forwarded?'<span class="em-forwarded" title="Přeposláno" aria-label="Přeposláno"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M11 1 20 9 11 17v-5H1V6h10Z"/></svg></span> ':''}${m.flagged?'<span class="em-flagged" title="Označená zpráva" aria-label="Označená zpráva"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M3 2h2v2h12l-3 4 3 4H5v6H3z"/></svg></span> ':''}${esc(m.subject || '(bez předmětu)')}</span>${Number(m.attachment_count)>0?'<span class="em-attachment-count" aria-label="Počet příloh: '+Number(m.attachment_count)+'"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9-9"/></svg><small>'+Number(m.attachment_count)+'</small></span>':''}${m.shared && m.work?.stav!=='nove' && (m.work?.stav!=='odpovezeno' || m.work?.ukol) && !workDone(m.work)?'<span class="em-work-label">'+workMarkup(m.work)+'</span>':''}</button></div>`).join('') || '<div class="em-empty">'+(listLoading?(appliedSearch?'Hledám zprávy…':'Načítám zprávy…'):'Ve vybraném přehledu nejsou žádné zprávy.')+'</div>';
     window.CB_TOOLTIP?.init(node('[data-em-list]'));
     pageControls();
   }
@@ -667,8 +687,9 @@
   function renderMessageAttachments(m) {
     const files=m.attachments.filter(a=>!(m.images_visible && a.cid && m.inline_shown?.has(a.cid)));
     const host=node('[data-em-reader] .em-attachments'); if(!host)return;
+    closeAttachmentChoice();
     host.hidden=!files.length;
-    host.innerHTML='<b class="em-attachments-label">Přílohy:</b>'+files.map(a=>`<button data-em-attachment="${esc(a.part)}" title="${esc(a.name)}" aria-label="Otevřít přílohu ${esc(a.name)}"><span class="em-attachment-name">${esc(a.name)}</span><small>(${Math.ceil(a.size/1024)} kB)</small></button>`).join('');
+    host.innerHTML='<b class="em-attachments-label">Přílohy:</b>'+files.map(a=>`<button type="button" data-em-attachment="${esc(a.part)}" title="${esc(a.name)}" aria-label="Akce přílohy ${esc(a.name)}"><span class="em-attachment-name">${esc(a.name)}</span><small>(${Math.ceil(a.size/1024)} kB)</small></button>`).join('');
     window.CB_TOOLTIP?.init(host);
   }
   // Adresy i ovladani sdileji radek; zobrazeni obrazku je oddelene od ulozene osobni volby.
@@ -723,6 +744,33 @@
   }
 
   // Docasny obsah uvolnime pri zavreni nebo zmene modulu; opozdena odpoved uz nesmi otevrit jinou prilohu.
+  // Jedna nabídka se kotví k vybrané příloze a vejde se i nad tlačítko u spodního okraje.
+  function showAttachmentChoice(trigger) {
+    const choice=node('[data-em-attachment-choice]');
+    const wasOpen=choice.matches(':popover-open');
+    closeAttachmentChoice();
+    if (wasOpen && choice.dataset.part===trigger.dataset.emAttachment) return;
+    choice.dataset.part=trigger.dataset.emAttachment;
+    choice.showPopover({source:trigger});
+    const rect=trigger.getBoundingClientRect(), gap=8;
+    const left=Math.max(gap,Math.min(rect.left,innerWidth-choice.offsetWidth-gap));
+    const height=choice.offsetHeight;
+    const below=rect.bottom+4;
+    const top=below+height<=innerHeight-gap?below:Math.max(gap,rect.top-height-4);
+    choice.style.left=left+'px';choice.style.top=top+'px';
+  }
+  // Při výměně detailu nesmí nabídka odkazovat na část předchozí zprávy.
+  function closeAttachmentChoice() {
+    const choice=node('[data-em-attachment-choice]');
+    if (choice?.matches(':popover-open')) choice.hidePopover();
+  }
+  // Stažení používá stejná ověřená data jako náhled a originál zprávy.
+  function downloadBlob(blob, filename) {
+    const url=URL.createObjectURL(blob), link=document.createElement('a');
+    link.href=url;link.download=filename;link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
   function clearAttachment() {
     attachmentSequence++;
     if (attachmentUrl) URL.revokeObjectURL(attachmentUrl);
@@ -733,13 +781,17 @@
   }
   // Podporovane formaty otevreme primo v IS; ostatni zustavaji dostupne ke stazeni do vlastni aplikace.
   // Vypinatelne mereni cele operace zachova puvodni vysledek i chybu.
-  async function openAttachment(part, diagnosticGroup = null) {
-    const task=group=>openAttachmentCore(part, group);
+  async function openAttachment(part, mode, diagnosticGroup = null) {
+    const task=group=>openAttachmentCore(part, mode, group);
     return window.CB_DIAG?window.CB_DIAG.run('email','openattachment',{account:selected?.account,uid:selected?.uid},task,diagnosticGroup):task(null);
   }
-  async function openAttachmentCore(part, diagnosticGroup = null) {
+  async function openAttachmentCore(part, mode, diagnosticGroup = null) {
     const message=selected, attachment=message?.attachments.find(a=>String(a.part)===String(part));
     if (!attachment) throw new Error('Příloha již není dostupná.');
+    if (mode==='save') {
+      const {blob}=await api('attachment',{...ref(message),part},false,null,null,diagnosticGroup);
+      downloadBlob(blob,attachment.name);return;
+    }
     clearAttachment(); const seq=attachmentSequence;
     const dialog=node('[data-em-attachment-dialog]'), preview=node('[data-em-attachment-preview]');
     node('[data-em-attachment-title]').textContent=attachment.name;
@@ -792,11 +844,43 @@
     form.querySelector('.em-form-error').replaceChildren();node('[data-em-admin-feedback]').textContent='';
     node('[data-em-admin-access]').disabled=!sharedAdmin.access_ready;
     form.querySelector('[data-em-action="shared_save_access"]').disabled=!a || !sharedAdmin.access_ready;
-    node('[data-em-admin-access-hint]').textContent=!sharedAdmin.access_ready?'Pro nastavení přístupu je potřeba spustit připravené SQL. Dosavadní přístup zůstává zachovaný.':rule?'Přístup určují vybrané role a uživatelé.':'Zatím platí dosavadní přístup podle 801 a pobočky MAIN. Uložením jej nahradíte tímto výběrem.';
-    node('[data-em-admin-roles]').innerHTML=sharedAdmin.roles.map(r=>`<label><input type="checkbox" name="access_role" value="${Number(r.id_role)}"${(rule?rule.roles.includes(Number(r.id_role)):a?.typ==='pobocka' && [5,7].includes(Number(r.id_role)))?' checked':''}><span>${esc(r.role)}</span></label>`).join('');
-    node('[data-em-admin-users]').innerHTML=sharedAdmin.users.map(u=>`<label><input type="checkbox" name="access_user" value="${Number(u.id_user)}"${rule?.users.includes(Number(u.id_user))?' checked':''}><span>${esc(u.jmeno || 'Uživatel '+u.id_user)}</span></label>`).join('');
+    // Zaškrtnutí vychází pouze z uložených hodnot; výchozí režim má vlastní přesný popis.
+    form.elements.access_mode.value=rule?.mode || 'default';
+    node('[data-em-admin-roles]').innerHTML=sharedAdmin.roles.map(r=>{const checked=!!rule?.roles.includes(Number(r.id_role));return `<label><input type="checkbox" name="access_role" value="${Number(r.id_role)}"${checked?' checked':''}${Number(r.aktivni)===0 && !checked?' disabled':''}><span>${esc(r.role)}${Number(r.aktivni)===0?' (neaktivní)':''}</span></label>`;}).join('');
+    node('[data-em-admin-users]').innerHTML=sharedAdmin.users.map(u=>{const checked=!!rule?.users.includes(Number(u.id_user));return `<label><input type="checkbox" name="access_user" value="${Number(u.id_user)}"${checked?' checked':''}${Number(u.aktivni)===0 && !checked?' disabled':''}><span>${esc(u.jmeno || 'Uživatel '+u.id_user)}${Number(u.aktivni)===0?' (neaktivní)':''}</span></label>`;}).join('');
     node('[data-em-admin-filter]').value='';node('[data-em-admin-main]').hidden=a?.typ!=='pobocka';
+    node('[data-em-admin-main-rule]').hidden=a?.typ!=='pobocka';
+    form.elements.access_main.checked=a?.typ==='pobocka' && !!rule?.main;
     form.elements.access_training.checked=a?.typ==='pobocka' && !!rule?.training;
+    renderSharedAccessMode();
+  }
+  // Stejná normalizovaná hodnota slouží pro rozpoznání skutečné změny i odeslání formuláře.
+  function sharedAccessDraft() {
+    const form=node('[data-em-shared-admin-form]'),a=sharedAdmin?.accounts.find(a=>Number(a.id)===Number(form.elements.managed_account.value));
+    const mode=form.elements.access_mode.value,custom=mode==='custom';
+    const ids=name=>custom?[...form.querySelectorAll('[name='+name+']:checked')].map(i=>Number(i.value)).sort((a,b)=>a-b):[];
+    return {mode,main:custom && a?.typ==='pobocka' && form.elements.access_main.checked,
+      training:custom && a?.typ==='pobocka' && form.elements.access_training.checked,roles:ids('access_role'),users:ids('access_user')};
+  }
+  // Přepnutí režimu mění jen rozepsaný formulář; návrat k původním hodnotám není neuložená změna.
+  function renderSharedAccessMode() {
+    const form=node('[data-em-shared-admin-form]'),a=sharedAdmin?.accounts.find(a=>Number(a.id)===Number(form.elements.managed_account.value));
+    const custom=form.elements.access_mode.value==='custom',ready=!!sharedAdmin?.access_ready;
+    const stored=sharedAdmin?.access?.[a?.id];
+    sharedAdminAccessDirty=JSON.stringify(sharedAccessDraft())!==JSON.stringify(stored);
+    sharedAdminDirty=sharedAdminAccessDirty || form.elements.managed_password.value!=='';
+    // Neaktivní hodnoty zůstanou odebratelné, ale po chybě ukládání se nesmějí nabídnout jako nové přístupy.
+    form.querySelectorAll('[name=access_role]').forEach(input=>{input.disabled=!ready || (Number(sharedAdmin.roles.find(r=>Number(r.id_role)===Number(input.value))?.aktivni)===0 && !stored?.roles.includes(Number(input.value)));});
+    form.querySelectorAll('[name=access_user]').forEach(input=>{input.disabled=!ready || (Number(sharedAdmin.users.find(u=>Number(u.id_user)===Number(input.value))?.aktivni)===0 && !stored?.users.includes(Number(input.value)));});
+    form.elements.access_mode.disabled=!ready;
+    node('[data-em-admin-default]').hidden=custom;
+    node('[data-em-admin-access]').hidden=!custom;node('[data-em-admin-access]').disabled=!ready || !custom;
+    node('[data-em-admin-default-right]').textContent='Právo 801 – '+(sharedAdmin.right_names?.[801] || 'ID 801')+' umožňuje přístup ke schránce.';
+    node('[data-em-admin-default-required]').textContent='Pro každého uživatele je současně nutné právo 800 – '+(sharedAdmin.right_names?.[800] || 'ID 800')+'.';
+    node('[data-em-admin-default-main]').hidden=a?.typ!=='pobocka';
+    node('[data-em-admin-default-main]').textContent='Všichni s platným slotem pizzaře mají přístup podle MAIN této pobočky, bez tréninku.';
+    const description=custom?'Pouze tento seznam a samostatné pravidlo MAIN. Právo 801 jej nenahrazuje.':'Právo 801 nebo platný slot pizzaře podle MAIN, bez vlastního seznamu.';
+    node('[data-em-admin-access-hint]').textContent=!ready?'Nastavení přístupu není připravené k úpravě.':(sharedAdminAccessDirty?'Neuložená změna pravidla: ':'Aktuálně platí: ')+description;
   }
   // Prehled vzdy cte ulozeny stav. Otevreni ani zavreni nemeni rozpracovany vyber pristupu v rodicovskem okne.
   async function sharedAccessReport() {
@@ -805,18 +889,39 @@
     const dialog=node('[data-em-access-report]'),button=form.querySelector('[data-em-action="shared_access_report"]'),sequence=++accessReportSequence;
     const unsaved=sharedAdminAccessDirty;
     button.disabled=true;node('[data-em-access-account]').textContent=a.email;node('[data-em-access-summary]').textContent='Načítám uložené přístupy…';
-    node('[data-em-access-results]').hidden=true;node('[data-em-access-users]').replaceChildren();node('[data-em-access-unresolved]').hidden=true;dialog.querySelector('.em-form-error').replaceChildren();dialog.showModal();
+    accessReportAccount=null;
+    node('[data-em-access-results]').hidden=true;node('[data-em-access-users]').replaceChildren();node('[data-em-access-unresolved]').hidden=true;dialog.querySelector('.em-form-error').replaceChildren();if(!dialog.open)dialog.showModal();
     try{
       const result=await api('shared_access_report',{shared_id:id});
       if(sequence!==accessReportSequence || !dialog.open || !root?.isConnected)return;
-      const count=result.users.length,label=count===1?'účet':count>=2 && count<=4?'účty':'účtů';
-      node('[data-em-access-summary]').textContent='Uložený stav · '+count+' '+label+' · '+result.checked_at+'.'+(unsaved?' Neuložené změny nejsou zahrnuté.':'');
-      node('[data-em-access-users]').innerHTML=result.users.map(u=>`<tr><td>${esc(u.name || 'Uživatel '+u.id)}</td><td><ul>${u.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul></td></tr>`).join('') || '<tr><td colspan="2">Přístup nemá žádný uživatel.</td></tr>';
+      accessReportAccount=result.account;
+      // Hlavní seznam obsahuje skutečný přístup; chybné přímé členství se ukáže odděleně jen pro odebrání.
+      const effective=result.users.filter(u=>u.effective),inactiveDirect=result.users.filter(u=>!u.effective && u.direct);
+      const count=effective.length,label=count===1?'účet':count>=2 && count<=4?'účty':'účtů';
+      node('[data-em-access-summary]').textContent='Skutečný přístup · '+count+' '+label+' · '+result.checked_at+'.'+(unsaved?' Neuložené změny nejsou zahrnuté.':'');
+      const renderUser=u=>`<tr><td>${esc(u.name || 'Uživatel '+u.id)} <small>· ID ${Number(u.id)}</small></td><td><ul>${u.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul></td><td>${u.effective?'Přístup povolen':'Přístup nemá'}${u.blocked?.length?'<ul>'+u.blocked.map(r=>`<li>${esc(r)}</li>`).join('')+'</ul>':''}</td><td>${u.direct?`<button type="button" data-em-action="shared_remove_user" data-user="${Number(u.id)}">Odebrat přiřazení</button>`:'—'}</td></tr>`;
+      node('[data-em-access-users]').innerHTML=(effective.map(renderUser).join('') || '<tr><td colspan="4">Přístup nemá žádný uživatel.</td></tr>')
+        +(inactiveDirect.length?'<tr><th colspan="4">Přímá přiřazení bez přístupu – možnost odebrání</th></tr>'+inactiveDirect.map(renderUser).join(''):'');
       node('[data-em-access-results]').hidden=false;
       const warning=node('[data-em-access-unresolved]');warning.hidden=!result.unresolved.length;
       warning.textContent=result.unresolved.length?'Nepodařilo se ověřit HR zařazení: '+result.unresolved.map(u=>u.name || 'Uživatel '+u.id).join(', ')+'.':'';
     }catch(e){if(e.name!=='AbortError' && sequence===accessReportSequence && dialog.open){node('[data-em-access-summary]').textContent='';errorContent(dialog.querySelector('.em-form-error'),e);}}
     finally{if(button.isConnected)button.disabled=false;}
+  }
+  // Cílené odebrání nepřepisuje role ani ostatní uživatele; verze pochází z právě zobrazeného přehledu.
+  async function sharedRemoveUser(user) {
+    if(!accessReportAccount || sharedAdminBusy || !Number.isInteger(user) || user<1)return;
+    if(!confirm('Odebrat přímé přiřazení uživatele č. '+user+' ke schránce '+accessReportAccount.email+'?'))return;
+    if(sharedAdminAccessDirty && !confirm('Neuložený výběr přístupů se zahodí. Pokračovat odebráním?'))return;
+    const dialog=node('[data-em-access-report]'),current=accessReportAccount;
+    sharedAdminBusy=true;dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
+    dialog.querySelector('.em-form-error').replaceChildren();
+    try {
+      await api('shared_user_remove',{shared_id:current.id,revision:current.revision,user},true);
+      sharedAdmin=await api('shared_admin');renderSharedAdmin(current.id);
+      sharedAdminBusy=false;await sharedAccessReport();
+    } catch(e) {if(e.name!=='AbortError')errorContent(dialog.querySelector('.em-form-error'),e);}
+    finally {sharedAdminBusy=false;dialog.querySelectorAll('button').forEach(b=>b.disabled=false);}
   }
   // Kazdy zapis nese revizi; pri chybe zustanou rozpracovane hodnoty a opakovany klik neposle druhy pozadavek.
   async function sharedAdminChange(kind) {
@@ -824,8 +929,8 @@
     if(!a || sharedAdminBusy)return;let action='',data={shared_id:id,revision:Number(a.revize)};
     if(kind==='shared_save_access'){
       if(form.elements.managed_password.value && !confirm('Neuložené heslo se zahodí. Pokračovat uložením přístupů?'))return;
-      if(!sharedAdmin.access_ready)return;action='shared_access';data.roles=[...form.querySelectorAll('[name=access_role]:checked')].map(i=>Number(i.value));data.users=[...form.querySelectorAll('[name=access_user]:checked')].map(i=>Number(i.value));data.training=a.typ==='pobocka' && form.elements.access_training.checked;
-      if(!data.roles.length && !data.users.length){if(!confirm('Ke schránce nebude mít v IS nikdo přístup. Opravdu uložit prázdný seznam?'))return;data.confirm_empty=true;}
+      if(!sharedAdmin.access_ready)return;action='shared_access';data={...data,policy_version:2,...sharedAccessDraft()};
+      if(data.mode==='custom' && !data.roles.length && !data.users.length && !data.main){if(sharedAdminAccessDirty && !confirm('Ke schránce nebude mít v IS nikdo přístup. Opravdu uložit prázdný seznam?'))return;data.confirm_empty=true;}
     }else if(kind==='shared_update_password'){
       if(form.elements.managed_password.value===''){errorContent(form.querySelector('.em-form-error'),new Error('Vyplňte heslo nastavené na poštovním serveru.'));return;}
       if(sharedAdminAccessDirty && !confirm('Neuložený výběr přístupů se zahodí. Pokračovat uložením hesla?'))return;
@@ -841,7 +946,7 @@
       sharedAdmin=await api('shared_admin');renderSharedAdmin(sharedAdmin.accounts.some(a=>Number(a.id)===id)?id:sharedAdmin.accounts[0]?.id || 0);
       await loadState(null,false);node('[data-em-admin-feedback]').textContent=action==='shared_remove'?'Schránka byla odebrána z IS.':action==='shared_password'?'Nové připojení bylo ověřeno a uloženo.':'Přístup byl uložen.';
     }catch(e){if(e.name!=='AbortError')errorContent(form.querySelector('.em-form-error'),saved?new Error('Změna byla uložena, ale přehled se nepodařilo obnovit. Zavřete správu a otevřete ji znovu.'):e);node('[data-em-admin-feedback]').textContent='';}
-    finally{sharedAdminBusy=false;form.elements.managed_password.value='';if(!saved)sharedAdminDirty=sharedAdminAccessDirty;controls.forEach(c=>c.disabled=false);form.elements.managed_account.disabled=!sharedAdmin?.accounts.length;node('[data-em-admin-access]').disabled=!sharedAdmin?.access_ready;form.querySelector('[data-em-action="shared_save_access"]').disabled=!sharedAdmin?.access_ready || !sharedAdmin?.accounts.length;}
+    finally{sharedAdminBusy=false;form.elements.managed_password.value='';if(!saved)sharedAdminDirty=sharedAdminAccessDirty;controls.forEach(c=>c.disabled=false);form.elements.managed_account.disabled=!sharedAdmin?.accounts.length;renderSharedAccessMode();form.querySelector('[data-em-action="shared_save_access"]').disabled=!sharedAdmin?.access_ready || !sharedAdmin?.accounts.length;}
   }
 
   // Pripojeni se obnovi pri kazdem otevreni, aby zobrazilo i adresy mezitim pripojene z jineho okna.
@@ -1087,6 +1192,16 @@
     form.elements.account.value=String(source?.account || account);form.elements.account.disabled=!!source;form.elements.account.hidden=!!source;
     node('[data-em-compose-sender]').hidden=!source;node('[data-em-compose-sender]').textContent=form.elements.account.selectedOptions[0]?.textContent || '';
     if (!form.elements.account.value) throw new Error('Nejdříve otevřete připojenou schránku.');
+    // Dokument se jen přiloží do konceptu. Adresáta i odeslání volí uživatel jako u běžné zprávy.
+    const hrLink=new URL(location.href);
+    let hrFile=null;
+    if (kind==='new' && hrLink.searchParams.has('hr_dokument')) {
+      const base=new URL('./',hrLink);
+      const {hrDokumentPriloha}=await import(new URL('common/js/hr_dokument_priloha.js',base).href);
+      hrFile=await hrDokumentPriloha(hrLink.searchParams,base,Number(state.attachment_limit) || 20*1048576);
+      hrLink.searchParams.delete('hr_dokument');hrLink.searchParams.delete('hr_verze');
+      history.replaceState(history.state,'',hrLink);
+    }
     node('[data-em-compose-title]').textContent=({new:'Nová zpráva',reply:'Odpověď',reply_all:'Odpověď všem',forward:'Přeposlání',edit_draft:'Úprava konceptu'})[kind];
     if (source) {
       const own=source.mailbox.toLowerCase();
@@ -1117,6 +1232,7 @@
       else {const pre=document.createElement('pre');pre.textContent=quoteText;node('[data-em-quote-preview]').append(pre);}
     }
     compose={kind:kind==='edit_draft'?(draftContext?.kind || 'new'):kind,source:originalRef,draft_ref:kind==='edit_draft'?ref(source):null,version,token:crypto.randomUUID(),compose_format:4,delivery:null,account_locked:!!source,stored_files:['forward','edit_draft'].includes(kind)?source.attachments.filter(a=>!a.cid):[],uploads:[],quote_encoding:draftContext?.quote_encoding || source?.encoding?.selected || 'auto'}; dirty=false;
+    if (hrFile) {compose.uploads.push(hrFile);dirty=true;}
     editor.setHtml(bodyHtml);renderComposeFiles();syncComposeDelivery();dialog.showModal();node('[data-em-compose-content]').scrollTop=0;hideRecipients();node('[data-em-recipient-status]').hidden=true;refreshRecipients();
     if (kind==='forward' || kind==='new') form.elements.to.focus(); else editor.focus();
   }
@@ -1155,11 +1271,15 @@
     form.querySelectorAll('input,select,textarea,button').forEach(el=>{el.disabled=locked;});
     composeEditor?.enable(!locked);form.elements.account.disabled=locked || compose.account_locked;
     const submit=form.querySelector('[type=submit]');submit.disabled=sending;
+    // Odesilatele odpovedi nesmime po zmene prav potichu nahradit jinou adresou.
+    const senderUnavailable=!state.accounts.some(a=>a.id===Number(form.elements.account.value));
+    if(senderUnavailable){submit.disabled=true;form.querySelectorAll('[data-em-action="draft"]').forEach(button=>{button.disabled=true;});}
     submit.textContent=pending?(sending?'Čekejte…':(['sent','expired'].includes(pending.stage)?'Zkusit uložit znovu':'Zkontrolovat stav')):'Odeslat';
     for(const button of form.querySelectorAll('[data-em-close],[data-em-action="draft"]'))button.hidden=!!pending;
     form.closest('dialog').classList.toggle('em-delivery-pending',!!pending);
     const status=form.querySelector('.em-form-error');status.setAttribute('role',pending?'status':'alert');status.setAttribute('aria-live',pending?'polite':'assertive');
     if(!pending){status.removeAttribute('data-em-upload');status.style.removeProperty('--em-upload');}
+    if(senderUnavailable)status.textContent='Schránka odesílatele již není dostupná. Rozepsaný text zůstal zachován.';
     form.setAttribute('aria-busy',String(sending));hideRecipients();
   }
   // Kratke prodlevy maji stejny AbortSignal jako API, aby neprezily konec prihlaseni nebo modulu.
@@ -1297,6 +1417,8 @@
         notice('Koncept uložen do schránky.');
       }else await resolveDelivery(attempt,result);
     }catch(e){
+      // Odmitnuti pred pristupem ke schrance potvrzuje, ze tento pokus o SMTP vubec nezacal.
+      if(e.emReason==='account_access_changed' && compose===attempt){attempt.delivery=null;attempt.token=crypto.randomUUID();}
       if(e.name!=='AbortError' && compose===attempt && state){
         // Serverova validace potvrzuje, ze SMTP nezacalo. Zachovame obsah a dalsimu pokusu dame novou identitu.
         if(e.emValidation){attempt.delivery=null;attempt.token=crypto.randomUUID();errorContent(form.querySelector('.em-form-error'),e);}
@@ -1335,6 +1457,7 @@
   // Vyber cilove slozky probiha v IS; hromadny kos rozdeli souhrn podle puvodnich schranek.
   async function moveRows(rows, trash = false) {
     if (moving || node('[data-em-move]').open) return;
+    const ownGeneration=generation, ownAccountSequence=accountSequence, ownFolder=folder;
     rows=rows.filter(Boolean);
     // Ocekavana validace neni technicka chyba a nesmi odesilat administratorsky poplach.
     if (!rows.length) {notice(trash && folder===special.trash?'Vyberte zprávy ke smazání.':(trash?'Vyberte zprávy k přesunu do koše.':'Vyberte zprávy k přesunu.'),true);syncBulkActions();return;}
@@ -1348,6 +1471,7 @@
     let options=[];
     for (const group of groups.values()) {
       const result=await api('folders',{account:group.account});
+      if (ownGeneration!==generation || ownAccountSequence!==accountSequence || ownFolder!==folder || moving || node('[data-em-move]').open) return;
       const available=result.folders.filter(f=>f.selectable && !group.messages.some(m=>m.folder===f.path));
       if (trash) {
         if (permanent) {
@@ -1355,8 +1479,7 @@
         } else if (!available.some(f=>f.path===result.special.trash)) throw new Error('Koš není dostupný nebo jsou vybrané zprávy již v koši.');
         group.target=result.special.trash;
       } else {
-        const names={INBOX:'Příchozí pošta',[result.special.sent]:'Odeslané',[result.special.drafts]:'Rozepsané',[result.special.trash]:'Koš',[result.special.junk]:'Spam'};
-        options=available.map(f=>`<option value="${esc(f.path)}">${esc(names[f.path] || f.name)}</option>`);
+        options=available.map(f=>`<option value="${esc(f.path)}">${esc(folderLabel(f.path,f.name,result.special))}</option>`);
       }
     }
     if (!trash && !options.length) throw new Error('Není dostupná jiná cílová složka.');
@@ -1377,7 +1500,40 @@
     else dialog.showModal();
   }
 
-  // Zapis az po potvrzeni dialogu; dokoncene schranky pri chybe znovu nepresouvame.
+  // Obě cesty používají stejný požadavek. Dokončené schránky se při chybě nepřesouvají znovu.
+  async function executeMove(task, target) {
+    while (task.groups.length) {
+      const group=task.groups[0];
+      await api(task.permanent?'delete':'move',{account:group.account,messages:group.messages,target:task.trash?group.target:target,...(task.permanent?{confirm:'smazat'}:{})},true);
+      task.completed+=group.messages.length;task.groups.shift();
+    }
+  }
+
+  // Po úspěchu znovu načteme složky a zprávy, aby se promítly nové počty a platné reference.
+  async function refreshAfterMove(task) {
+    selected=null;page=1;
+    await loadAccount();
+    notice((task.permanent?'Trvale smazáno zpráv: ':(task.trash?'Do koše přesunuto zpráv: ':'Přesunuto zpráv: '))+task.completed);
+  }
+
+  // Puštění na složku už určuje cíl. Vlastní přesun a ověření provede stávající API.
+  async function moveDroppedMessage(message, target) {
+    if (moving || node('[data-em-move]').open) return;
+    const ownGeneration=generation;
+    const task={groups:[{account:message.account,messages:[ref(message)]}],trash:false,permanent:false,completed:0};
+    moving=true;
+    try {
+      await executeMove(task,target);
+      await refreshAfterMove(task);
+    } catch(e) {
+      if (e.emMoveIncomplete || e.emKind==='network') invalidateMailCache([message.account]);
+      throw e;
+    } finally {
+      if (ownGeneration===generation) moving=false;
+    }
+  }
+
+  // Tlačítko Přesunout předá zvolenou složku ze svého formuláře; koš má vlastní volbu.
   async function confirmMove(form) {
     if (!pendingMove || moving) return;
     const task=pendingMove; moving=true;
@@ -1385,13 +1541,9 @@
     form.querySelector('.em-form-error').textContent='';
     try {
       if(task.trash && form.elements.skip_confirm.checked) {await savePreferences({confirm_delete:false});form.elements.skip_confirm.checked=false;}
-      while (task.groups.length) {
-        const group=task.groups[0];
-        await api(task.permanent?'delete':'move',{account:group.account,messages:group.messages,target:task.trash?group.target:form.elements.target.value,...(task.permanent?{confirm:'smazat'}:{})},true);
-        task.completed+=group.messages.length; task.groups.shift();
-      }
-      pendingMove=null; form.closest('dialog').close(); selected=null; page=1;
-      await loadAccount(); notice((task.permanent?'Trvale smazáno zpráv: ':(task.trash?'Do koše přesunuto zpráv: ':'Přesunuto zpráv: '))+task.completed);
+      await executeMove(task,form.elements.target.value);
+      pendingMove=null;form.closest('dialog').close();
+      await refreshAfterMove(task);
     } catch(e) {
       if (e.name!=='AbortError') errorContent(form.querySelector('.em-form-error'),e,task.completed?'Dokončeno pro '+task.completed+' zpráv. ':'');
       // Po nepotvrzene zmene nelze opakovat stary vyber: nektere zpravy uz mohou byt v cili.
@@ -1404,11 +1556,11 @@
   }
 
   // Obsluha je delegovana jen do vlastni PP a vlastni navigace; nezasahuje do cizich formularu.
-  async function action(name) {
+  async function action(name, target) {
     if(name==='max' || name==='normal'){root.classList.toggle('em-reader-max',name==='max');node(name==='max'?'[data-em-action=normal]':'[data-em-action=max]')?.focus();return;}
     if (name==='signature') return signatureDialog();
     if (name==='original' && selected) {
-      const {blob}=await api('original',ref(selected));const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='zprava.eml';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      const {blob}=await api('original',ref(selected));downloadBlob(blob,'zprava.eml');return;
     }
     if (name==='order') return signatureDialog('folders');
     if (name==='order_reset' && canOrderFolders() && state.preferences?.ready) {orderDraft=orderedFolders([]);orderReset=true;settingsDirty=true;settingsFoldersDirty=true;return renderOrder();}
@@ -1421,6 +1573,7 @@
     }
     if (name==='manage_shared') return sharedAdminDialog();
     if (name==='shared_access_report') return sharedAccessReport();
+    if (name==='shared_remove_user') return sharedRemoveUser(Number(target?.dataset.user));
     if (['shared_save_access','shared_update_password','shared_delete'].includes(name))return sharedAdminChange(name);
     if (name==='disconnect') {
       const owner=personalOwner();if(!owner?.accounts.length)return;
@@ -1458,8 +1611,8 @@
     }
     if (['new','reply','reply_all','forward','edit_draft'].includes(name)) return composeMessage(name);
     if (name==='clear_search') return clearSearch();
-    if (name==='refresh') {invalidateMailCache(aggregate?state.accounts.filter(a=>a.type!=='osobni').map(a=>a.id):[account]);return loadAccount();}
-    if (name==='back') return root.classList.remove('em-has-message','em-reader-max');
+    if (name==='refresh') {invalidateMailCache([account]);return loadAccount();}
+    if (name==='back') {closeAttachmentChoice();return root.classList.remove('em-has-message','em-reader-max');}
     if (name==='prev' && !listLoading && page>1) {page--; return loadList(null,false,true);}
     if (name==='next' && !listLoading && page*pageSize<total) {page++; return loadList(null,false,true);}
     if (name==='draft') return send(true);
@@ -1502,21 +1655,27 @@
   // Pri vymene modulu zrusime i samostatne pozadavky schranek, aby neprepsaly novou obrazovku.
   function initialize() {
     const next=document.querySelector('[data-email-root]'); if (next===root) return;
-    hideRecipients();recipientRefreshed.clear();
+    hideRecipients();recipientRefreshed.clear();clearMessageDrag();
     listAbort?.abort();listAbort=null;listLoading=false;appliedSearch='';appliedBody=false;
     pageSize=50;pagePreferenceOwner='';listCache=null;
     if (controller) controller.abort(); clearAttachment(); clearMailFrames(root); generation++; root=next; controller=root?new AbortController():null;
     window.CB_COLUMN_SELECT?.destroy(nav?.querySelector('[data-em-accounts]'));
-    nav=null; state=null; selected=null; compose=null; dirty=false; sending=false; account=0; aggregate=false; folder='INBOX'; page=1;
+    nav=null; state=null; selected=null; compose=null; dirty=false; sending=false; account=0; folder='INBOX'; page=1;
+    accessRecovery=null;
     composeEditor=null; signatureEditor=null; composeEditorTask=null; signatureEditorTask=null; settingsDirty=false; folderOrder=[];
-    pendingMove=null; moving=false;sharedAdmin=null;sharedAdminDirty=false;sharedAdminAccessDirty=false;sharedAdminBusy=false;
+    pendingMove=null; moving=false;sharedAdmin=null;sharedAdminDirty=false;sharedAdminAccessDirty=false;sharedAdminBusy=false;accessReportAccount=null;
     personalConnections=null;pendingDisconnect=null;
     accessReportSequence++;
     if (!root) return;
     window.CB_TOOLTIP?.init(root.querySelector('.em-list-toolbar'));
     const list=document.querySelector('.obal_main > .blok_menu .blok_menu_list') || document.querySelector('.blok_menu .blok_menu_list');
     if (list) {nav=document.createElement('li'); nav.className='em-navigation'; list.replaceChildren(nav);}
-    run(async()=>{await loadState();const q=new URL(location.href).searchParams;const target=Number(q.get('uk_account'));if(target&&state?.accounts?.some(a=>a.id===target)){account=target;aggregate=false;await loadAccount();folder=q.get('uk_folder')||'INBOX';folderNavigation();await openMessage({account:target,folder,validity:Number(q.get('uk_validity')),uid:Number(q.get('uk_uid'))});}});
+    run(async()=>{await loadState();const q=new URL(location.href).searchParams;const target=Number(q.get('uk_account'));if(target&&state?.accounts?.some(a=>a.id===target)){account=target;await loadAccount();folder=q.get('uk_folder')||'INBOX';folderNavigation();await openMessage({account:target,folder,validity:Number(q.get('uk_validity')),uid:Number(q.get('uk_uid'))});}
+      if(q.has('hr_dokument')){
+        if(currentAccount()?.unlocked) await composeMessage('new');
+        else notice('Odemkněte schránku a zvolte Nová zpráva. Dokument HR se pak přiloží.');
+      }
+    });
   }
   document.addEventListener('click',event=>{
     const option=event.target.closest?.('[data-em-recipient-option]');
@@ -1541,14 +1700,18 @@
     else if (target.hasAttribute('data-em-shared-edit')) {event.preventDefault(); node('[data-em-connect-form]').elements.shared_id.value=target.dataset.emSharedEdit; connectFields(true);}
     else if (target.hasAttribute('data-em-order-up')) {event.preventDefault(); const i=Number(target.dataset.emOrderUp); moveOrder(i,i-1);}
     else if (target.hasAttribute('data-em-order-down')) {event.preventDefault(); const i=Number(target.dataset.emOrderDown); moveOrder(i,i+1);}
-    else if (target.hasAttribute('data-em-action')) {event.preventDefault(); run(()=>action(target.dataset.emAction),target.dataset.emAction);}
-    else if (target.hasAttribute('data-em-folder')) {event.preventDefault(); folder=target.dataset.emFolder; page=1; folderNavigation(); run(loadList);}
+    else if (target.hasAttribute('data-em-action')) {event.preventDefault(); run(()=>action(target.dataset.emAction,target),target.dataset.emAction);}
+    else if (target.hasAttribute('data-em-folder') && !target.disabled) {event.preventDefault();runMailboxSelection(()=>selectFolder(target.dataset.emFolder));}
     else if (target.hasAttribute('data-em-message')) {
       // Klik musi patrit stale pripojenemu radku aktualniho seznamu, nikoli odstranenemu DOM pri prepnuti schranky.
       const row=messages[Number(target.dataset.emMessage)];
       if(!listLoading && node('[data-em-list]').contains(target) && row)run(()=>openMessage(row),'message');
     }
-    else if (target.hasAttribute('data-em-attachment')) run(()=>openAttachment(target.dataset.emAttachment),'attachment');
+    else if (target.hasAttribute('data-em-attachment')) showAttachmentChoice(target);
+    else if (target.hasAttribute('data-em-file-action')) {
+      const part=node('[data-em-attachment-choice]').dataset.part;
+      closeAttachmentChoice();run(()=>openAttachment(part,target.dataset.emFileAction),'attachment');
+    }
     else if (target.hasAttribute('data-em-close')) {
       const dialog=target.closest('dialog');
       if(dialog.hasAttribute('data-em-shared-admin')){if(sharedAdminBusy || (sharedAdminDirty && !confirm('Zahodit neuložené nastavení sdílené schránky?')))return;sharedAdminDirty=false;dialog.querySelector('[name=managed_password]').value='';dialog.close();return;}
@@ -1567,7 +1730,7 @@
       if(event.target.name==='managed_account'){
         if(sharedAdminBusy || (sharedAdminDirty && !confirm('Zahodit neuložené nastavení této schránky?'))){event.target.value=event.target.dataset.previous;return;}
         sharedAdminDirty=false;renderSharedAdmin(Number(event.target.value));
-      }else if(event.target.matches('[type=checkbox]')){sharedAdminDirty=true;sharedAdminAccessDirty=true;}
+      }else if(event.target.matches('[type=checkbox],[name=access_mode]')){sharedAdminDirty=true;sharedAdminAccessDirty=true;renderSharedAccessMode();}
       return;
     }
     if (!root) return;
@@ -1591,14 +1754,14 @@
     }
     if(root.contains(event.target) && event.target.matches('[data-em-compose-form] [name=account]')) refreshRecipients();
     if (event.target.matches('[data-em-accounts]') && nav?.contains(event.target)) {
-      if(event.target.value==='settings_order'){event.target.value=aggregate?'all':String(account);renderMailboxCounts();run(()=>signatureDialog('accounts'));return;}
+      if(event.target.value==='settings_order'){event.target.value=String(account);renderMailboxCounts();run(()=>signatureDialog('accounts'));return;}
       // Pamatuj filtr prenese jen potvrzene hledani; rozepsany text se nikdy sam nestane dotazem.
       const searchForm=node('[data-em-search]');
       if(!searchForm.elements.remember.checked) {appliedSearch='';appliedBody=false;}
       searchForm.elements.search.value=appliedSearch;
       if(appliedSearch)searchForm.elements.body.checked=appliedBody;
       searchIndicator();
-      aggregate=event.target.value==='all'; account=aggregate?state.accounts.find(a=>a.type!=='osobni').id:Number(event.target.value); folder='INBOX'; page=1;renderMailboxCounts();run(loadAccount);
+      account=Number(event.target.value);folder='INBOX';page=1;renderMailboxCounts();runMailboxSelection(loadAccount);
     }
     if (root.contains(event.target) && event.target.matches('[name=type]')) {
       connectFields(true);
@@ -1654,17 +1817,54 @@
       const active=list.children[recipientActive];recipientInput.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});
     }
   });
+  // Cíl přetažení musí být jiná dostupná složka téže právě otevřené schránky.
+  function messageDropTarget(target) {
+    const button=target.closest?.('[data-em-folder]:not(:disabled)');
+    return messageDragged && !listLoading && !moving && messageDragged.account===account && messageDragged.folder===folder
+      && button && nav?.contains(button) && button.dataset.emFolder!==folder ? button : null;
+  }
+  // Zvýraznění patří vždy jediné složce pod kurzorem.
+  function highlightDropFolder(button) {
+    if (button===dropFolder) return;
+    dropFolder?.classList.remove('is-drop-target');dropFolder=button;
+    dropFolder?.classList.add('is-drop-target');
+  }
+  // Zrušení tažení, dokončení i výměna modulu uvolní stejný dočasný výběr.
+  function clearMessageDrag() {
+    highlightDropFolder(null);messageDragged=null;
+  }
   document.addEventListener('dragstart',event=>{
+    const message=event.target.closest?.('[data-em-message][draggable="true"]');
+    if (message && root?.contains(message) && !listLoading && !moving && event.dataTransfer) {
+      messageDragged=messages[Number(message.dataset.emMessage)] || null;
+      if (messageDragged) {event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-cb-email','1');}
+      return;
+    }
     const row=event.target.closest?.('[data-em-order-index]');
     if (!row || !root?.contains(row)) return;
     orderDragged=Number(row.dataset.emOrderIndex); event.dataTransfer.effectAllowed='move'; event.dataTransfer.setData('text/plain',String(orderDragged));
   });
-  document.addEventListener('dragover',event=>{if (orderDragged>=0 && root?.contains(event.target) && event.target.closest?.('[data-em-order-index]')) event.preventDefault();});
+  document.addEventListener('dragover',event=>{
+    if (messageDragged) {
+      const button=messageDropTarget(event.target);highlightDropFolder(button);
+      if (button) {event.preventDefault();event.dataTransfer.dropEffect='move';}
+      return;
+    }
+    if (orderDragged>=0 && root?.contains(event.target) && event.target.closest?.('[data-em-order-index]')) event.preventDefault();
+  });
+  document.addEventListener('dragleave',event=>{
+    if (dropFolder?.contains(event.target) && !dropFolder.contains(event.relatedTarget)) highlightDropFolder(null);
+  });
   document.addEventListener('drop',event=>{
+    if (messageDragged) {
+      const button=messageDropTarget(event.target), message=messageDragged;clearMessageDrag();
+      if (button) {event.preventDefault();run(()=>moveDroppedMessage(message,button.dataset.emFolder),'move');}
+      return;
+    }
     const row=event.target.closest?.('[data-em-order-index]'); if (!row || !root?.contains(row) || orderDragged<0) return;
     event.preventDefault(); moveOrder(orderDragged,Number(row.dataset.emOrderIndex)); orderDragged=-1;
   });
-  document.addEventListener('dragend',()=>{orderDragged=-1;});
+  document.addEventListener('dragend',()=>{orderDragged=-1;clearMessageDrag();});
   document.addEventListener('submit',event=>{
     if (!root || !root.contains(event.target)) return;
     const form=event.target; event.preventDefault();

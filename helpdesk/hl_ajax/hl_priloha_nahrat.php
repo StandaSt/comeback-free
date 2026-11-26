@@ -1,4 +1,5 @@
 <?php
+// Web Push zařazený s tiketem se spouští až po potvrzení transakce.
 // helpdesk/hl_ajax/hl_priloha_nahrat.php * Verze: V1 * Aktualizace: 20.06.2026
 declare(strict_types=1);
 /* Účel: Přijímá přílohu tiketu a její evidenci i historii ukládá společně; při neúspěchu odstraní nově uložený soubor. */
@@ -84,6 +85,7 @@ try {
     }
 
     $conn->commit();
+    cb_notifikace_po_commitu($conn);
     echo json_encode([
         'ok' => true,
         'priloha' => $priloha,

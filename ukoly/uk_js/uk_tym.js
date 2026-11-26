@@ -1,11 +1,6 @@
-/* Co-Tým eviduje vlastní připojení, verze odběrů a pozorované oprávnění; registraci IS ani jiné workery nemění. */
+/* Co-Tým eviduje vlastní připojení a předává správu i diagnostiku oznámení společné obnově. */
 (() => {
   'use strict';
-  /** Prevede verejny VAPID klic na binarni tvar pro systemovy push dialog. */
-  function ukKlic(value) {
-    const text = atob((value + '='.repeat((4 - value.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
-    return Uint8Array.from(text, char => char.charCodeAt(0));
-  }
   /** Kazdy koren inicializuje jen jednou i po navigaci uvnitr IS. */
   async function ukInit(root) {
     if (root.dataset.ukReady) return;
@@ -15,7 +10,14 @@
       const select = type.form.querySelector('[name="prijemci[]"]');
       const due = type.form.querySelector('[name="termin"]');
       /** Projekt vzdy jeden resitel a povinny termin; server ma stejnou kontrolu. */
-      const change = () => { const project = type.value === 'projekt'; select.multiple = !project; select.size = project ? 1 : 5; due.required = project || !!due.max; };
+      const change = () => {
+        const project = type.value === 'projekt';
+        const selected = select.selectedOptions[0]?.value;
+        select.multiple = !project;
+        select.size = project ? 1 : 5;
+        if (project) select.value = selected ?? '';
+        due.required = project || !!due.max;
+      };
       type.addEventListener('change', change); change();
     }
     // Evidenci a push spravuje jen samostatný vstup; vložený modul v IS má vlastní společný shell.
@@ -25,7 +27,7 @@
     try {
       const workerUrl=new URL(root.dataset.sw,location.href);
       const scope=new URL('./',workerUrl).href;
-      const sw = await navigator.serviceWorker.register(workerUrl.href,{scope});
+      const sw = await navigator.serviceWorker.register(workerUrl.href,{scope,updateViaCache:'none'});
       if(sw.scope!==scope)throw new Error('Nesprávný rozsah aplikace Co-Tým.');
       if (!window.isSecureContext) return;
       let token;
@@ -47,7 +49,18 @@
         try { localStorage.setItem('uk_zarizeni', token); } catch (_) { /* Evidence funguje i po dobu teto session. */ }
       };
       const subscription = await sw.pushManager?.getSubscription();
-      await save(subscription?.toJSON() || null);
+      // Doklad patří stávajícímu tokenu připojení. Obnovu provádí až společný klient s kontrolou verze.
+      await save(null);
+      const {create,post}=window.CB_PUSH_OBNOVA;
+      const renewal = create({
+        root:scope, workerFile:'uk_sw.js', vapid:root.dataset.vapid, label:'Co-Tým',proof:token,
+        request:async data=>{
+          const saved=await post(root.dataset.renew,root.dataset.csrf,data);
+          if(saved.saved&&panel)panel.hidden=true;
+          return saved;
+        }
+      });
+      renewal.start();
       // V IS panel vubec neni; uzke okno PC ani dotykovy notebook nejsou mobilni aplikace.
       const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
       const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -62,11 +75,8 @@
       root.querySelector('[data-uk-tym-enable]')?.addEventListener('click', async event => {
         event.currentTarget.disabled = true;
         try {
-          const permission = await Notification.requestPermission();
-          if (permission !== 'granted') { result.textContent = 'Notifikace můžete povolit později v nastavení prohlížeče.'; return; }
-          if (!root.dataset.vapid) throw new Error('Oznámení zatím nejsou připravena.');
-          const sub = await sw.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:ukKlic(root.dataset.vapid)});
-          await save(sub.toJSON()); panel.hidden = true;
+          const saved = await renewal.sync(true);
+          if (saved?.saved) panel.hidden = true;
         } catch (error) { result.textContent = error.message; }
         finally { event.currentTarget.disabled = false; }
       });

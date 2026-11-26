@@ -1,6 +1,6 @@
 <?php
 
-// Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
+// Rozsah míst výkonu práce doplňuje právo 223 pro všechny pobočky vlastní firmy.
 // Ukládá finální denní report až po ověření povinných důvodů všech storen a vrací bezpečnou odpověď.
 // Datum před první objednávkou a neotevřená pobočka nejsou platným cílem uložení.
 declare(strict_types=1);
@@ -70,6 +70,10 @@ if ($allowedResult instanceof mysqli_result) {
     $allowedResult->free();
 }
 $stmtAllowed->close();
+// Stejný firemní rozsah 223 musí platit i při přímém zápisu z formuláře.
+if (cb_pobocky_223_firma($conn, $currentUserId) > 0) {
+    $isAllowed = cb_pobocky_223_ma_pobocku($conn, $currentUserId, $idPob);
+}
 if (!$isAllowed) {
     $sendJson(403, ['ok' => false, 'err' => 'Pobocka neni povolena']);
 }
@@ -86,6 +90,9 @@ if ($stmtMainBranch !== false) {
     }
     $stmtMainBranch->close();
 }
+
+// Držitel 223 s právem editace nemusí mít cílovou pobočku jako MAIN.
+$isMainBranch = $isMainBranch || cb_pobocky_223_ma_pobocku($conn, $currentUserId, $idPob);
 
 $historyData = (!$isCurrentWorkday) ? cb_denni_report_history_load($conn, $idPob, $datum) : null;
 $historyReportExists = is_array($historyData) && (int)(($historyData['report']['id_reportu'] ?? 0)) > 0;

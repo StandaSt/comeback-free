@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Po potvrzeném zveřejnění odešle a audituje oznámení; síťová ani auditní chyba neruší zveřejnění či telefonní registraci. */
+/* Po zveřejnění předá oznámení společné službě; rozpis ani telefonní registraci doručování nemění. */
 
 /** Síťové chyby nevracejí publikaci zpět; výsledek doručení je oddělený od souhlasu zaměstnance. */
 function cb_smeny_push_publikace(mysqli $db, int $plan, int $version): int
@@ -30,9 +30,9 @@ function cb_smeny_push_publikace(mysqli $db, int $plan, int $version): int
             error_log('Směny push #'.$id.': '.$e->getMessage());
         }
         if ($state === 'ceka') $failed++;
-        // Stav ceka zde znamená nedoručeno. Žádný automatický další pokus se neplánuje.
+        // Další pokusy vlastní společná fronta. Její potvrzený úspěch už zde nepřepíšeme.
         cb_smeny_planovani_sql($db,
-            'UPDATE smeny_oznameni SET push_stav=?,push_dalsi_pokus=NULL WHERE id_smeny_oznameni=?',
+            "UPDATE smeny_oznameni SET push_stav=IF(push_stav='odeslano',push_stav,?),push_dalsi_pokus=NULL WHERE id_smeny_oznameni=?",
             'si', [$state, $id])->close();
     }
     return $failed;

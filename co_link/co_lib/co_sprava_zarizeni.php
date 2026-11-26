@@ -1,5 +1,5 @@
 <?php
-/* Co-Link spravuje pouze vlastní připojení a verzované odběry; registrace telefonu IS je výhradně čtecí. */
+/* Co-Link spravuje vlastní odběry a při obnově měří ověření zařízení; registrace IS je čtecí. */
 declare(strict_types=1);
 require_once __DIR__ . '/co_chyba.php';
 require_once __DIR__ . '/co_cookie.php';
@@ -7,6 +7,18 @@ require_once __DIR__ . '/co_transakce.php';
 require_once __DIR__ . '/../co_db/co_audit_vlozit.php';
 require_once __DIR__ . '/../co_db/co_sprava_zarizeni_db.php';
 require_once __DIR__.'/../../common/lib/zarizeni_historie.php';
+require_once __DIR__.'/../../common/lib/push_obnova.php';
+require_once __DIR__.'/../../common/lib/push_obnova_dohled.php';
+
+/** Ověřené připojení z API zůstane stejné; zámek chrání výměnu vlastní verze odběru. */
+function co_zarizeni_push_obnovit(int $id, array $data, int $user): array
+{
+    return co_transakce(static function() use ($id,$data,$user): array {
+        $device=cb_push_obnova_zamknout(static fn()=>co_sprava_zarizeni_audit_nacist($id,$user));
+        if (!$device || $device['zruseno']!==null) co_chyba('Zařízení není dostupné.',401);
+        return cb_push_obnova_vyrid(db(),'co_link',$user,$id,$data);
+    });
+}
 
 /** Odpoved obsahuje stejne udaje i oznaceni aktualniho zarizeni jako dosavadni API. */
 function co_zarizeni_seznam(int $user, int $current): array
@@ -39,15 +51,12 @@ function co_zarizeni_odhlasit(int $id, int $user): void
     co_cookie('', time() - 3600);
 }
 
-/** Zachova puvodni whitelist poskytovatelu; server nesmi prijmout libovolny cil push. */
+/** Původní i nový klient používají stejnou kontrolu poskytovatele a klíčů, včetně Google služby Chromia. */
 function co_zarizeni_push_ulozit(int $id, array $d, int $user): void
 {
+    cb_push_obnova_validace($d);
     $endpoint = (string)($d['endpoint'] ?? '');
     $keys = (array)($d['keys'] ?? []);
-    $host = strtolower((string)parse_url($endpoint, PHP_URL_HOST));
-    // Odmitnuti ciziho endpointu zabrani serverovym HTTP pozadavkum do vnitrni site.
-    $allowed = $host === 'fcm.googleapis.com' || $host === 'updates.push.services.mozilla.com' || str_ends_with($host, '.push.services.mozilla.com') || str_ends_with($host, '.push.apple.com') || $host === 'web.push.apple.com' || str_ends_with($host, '.notify.windows.com');
-    if (parse_url($endpoint, PHP_URL_SCHEME) !== 'https' || !$allowed || strlen($endpoint) > 2048 || !preg_match('/^[A-Za-z0-9_-]{60,200}$/D', (string)($keys['p256dh'] ?? '')) || !preg_match('/^[A-Za-z0-9_-]{16,100}$/D', (string)($keys['auth'] ?? ''))) co_chyba('Nepodporovaný odběr upozornění.');
     co_transakce(static function() use ($id,$endpoint,$keys,$user): void {
         $device=co_sprava_zarizeni_audit_nacist($id,$user);
         if (!$device || $device['zruseno']!==null) co_chyba('Zařízení není dostupné.',401);

@@ -3,11 +3,6 @@
 declare(strict_types=1);
 
 /*
- * Modulovy vstup administrace.
- * Pripravi modul, preda akce dispatcheru a nacte vybrany pohled.
- */
-
-/*
  * Modulový vstup Administrace.
  * Sem nepatří SQL dotazy, HTML bloky, AJAX handlery ani pomocné funkce.
  * Soubor má pouze připravit modul, předat akce dispatcheru, vybrat stránku/pohled a načíst modulový layout.

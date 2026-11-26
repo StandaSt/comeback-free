@@ -14,7 +14,18 @@ function uk_tym_vetve(array $a,array $assignments,array $members): array
 {
     $visible=[];
     foreach($members as $m)if($m['odebran']===null&&uk_tym_je($a,(int)$m['uzivatel_typ'],(int)$m['uzivatel']))$visible[(int)$m['prideleni']]=true;
-    do{$changed=false;foreach($assignments as $p)if(!isset($visible[(int)$p['id']])&&isset($visible[(int)($p['nadrazene_id']??0)])){$visible[(int)$p['id']]=true;$changed=true;}}while($changed);
+    $children = [];
+    foreach ($assignments as $branch) {
+        if (!empty($branch['nadrazene_id'])) $children[(int)$branch['nadrazene_id']][] = (int)$branch['id'];
+    }
+    $queue = array_keys($visible);
+    for ($i=0; $i<count($queue); $i++) {
+        foreach ($children[$queue[$i]] ?? [] as $id) {
+            if (isset($visible[$id])) continue;
+            $visible[$id] = true;
+            $queue[] = $id;
+        }
+    }
     return $visible;
 }
 

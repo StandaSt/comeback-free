@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Vyhodnocuje platnost a stav přihlášení, seskupuje profily a řadí Online nahoru podle poslední akce; bez dotazů a zápisů.
+// Vyhodnocuje platnost a stav přihlášení včetně aktivity do 10 minut; seskupuje profily a řadí Aktivní a Online nahoru bez dotazů a zápisů.
 
 /** Přihlášení platí šest hodin od poslední skutečné akce, bez pevného ranního konce. */
 function cb_login_platnost_do(int $start): DateTimeImmutable
@@ -8,7 +8,7 @@ function cb_login_platnost_do(int $start): DateTimeImmutable
     return (new DateTimeImmutable('@' . ($start + 6 * 60 * 60)))->setTimezone(new DateTimeZone('Europe/Prague'));
 }
 
-/** Vyhodnocuje poslední login profilu; ztráta kontaktu nikdy sama neznamená odhlášení. */
+/** Vyhodnocuje poslední login profilu; skutečná akce do 10 minut má přednost před kontaktem zařízení. */
 function cb_login_stav(array $row, DateTimeImmutable $now, int $contactTimeout = 300): array
 {
     $tz = new DateTimeZone('Europe/Prague');
@@ -32,10 +32,14 @@ function cb_login_stav(array $row, DateTimeImmutable $now, int $contactTimeout =
         if ($reason === 'nahrazeno_prihlasenim') $state['tooltip'] = 'V tomto profilu prohlížeče proběhlo nové přihlášení.';
         return $state;
     }
+    // Aktivní je platný login s nedávnou skutečnou akcí, i když už zařízení přestalo komunikovat.
+    if (new DateTimeImmutable($activity, $tz) >= $now->modify('-10 minutes')) {
+        return ['text'=>'Aktivní', 'tooltip'=>'Poslední skutečná akce proběhla před nejvýše 10 minutami.', 'online'=>true];
+    }
     $lastSeen = !empty($row['last_seen']) ? new DateTimeImmutable($row['last_seen'], $tz) : null;
     $online = $lastSeen !== null && $lastSeen >= $now->modify('-' . $contactTimeout . ' seconds');
     return $online
-        ? ['text'=>'Online', 'tooltip'=>'Otevřený IS komunikuje se serverem. Činnost uživatele ukazuje Poslední akce.', 'online'=>true]
+        ? ['text'=>'Online', 'tooltip'=>'Zařízení komunikuje se serverem, ale poslední skutečná akce je starší než 10 minut.', 'online'=>true]
         : ['text'=>'Offline', 'tooltip'=>'Zařízení déle než ' . $contactTimeout . ' sekund nekomunikuje. Přihlášení zatím platí.', 'online'=>false];
 }
 
@@ -63,7 +67,7 @@ function cb_login_prehled_seskupit(array $logins): array
     return array_values($groups);
 }
 
-/** Stav vyhodnotíme jednou; Online má přednost, uvnitř skupin rozhoduje poslední akce od nejnovější. */
+/** Stav vyhodnotíme jednou; Aktivní a Online mají přednost, uvnitř skupin rozhoduje poslední akce od nejnovější. */
 function cb_login_prehled_seradit(array $rows, DateTimeImmutable $now, int $contactTimeout = 300): array
 {
     foreach ($rows as &$row) $row['login_state'] = cb_login_stav($row, $now, $contactTimeout);

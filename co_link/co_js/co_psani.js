@@ -1,7 +1,9 @@
-/* Co-Link: psaní zpráv, přílohy a vložené obrázky; odeslání čeká na dokončení všech uploadů. */
+/* Co-Link: psaní zpráv, přílohy včetně dokumentu z HR a obrázky; odeslání čeká na dokončení přenosu. */
 (window.CoLinkParts ||= Object.create(null)).psani=function(ctx){
   'use strict';
   const {$,state}=ctx;
+  const hrDocument=new URL(location.href).searchParams;
+  let hrDocumentLoading=false;
   // Vazby mezi oblastmi se vyhodnoti az pri volani; vsechny pouzivaji jednu instanci stavu.
   const node=(...args)=>ctx.node(...args);
   const button=(...args)=>ctx.button(...args);
@@ -54,6 +56,21 @@
   async function upload(input=$('file')){
     const files=[...input.files];input.value='';await uploadFiles(files);
   }
+  // K příloze se vracíme až v otevřené konverzaci a po vědomém výběru akce.
+  async function uploadHrDocument(){
+    if(hrDocumentLoading)return;
+    hrDocumentLoading=true;
+    const cid=state.cid, thread=state.thread;
+    try{
+      const base=new URL('../',location.href);
+      const {hrDokumentPriloha}=await import(new URL('common/js/hr_dokument_priloha.js',base).href);
+      const settings=await api('nastaveni');
+      const file=await hrDokumentPriloha(hrDocument,base,Number(settings.nastaveni.priloha_mb)*1048576);
+      if(cid!==state.cid || thread!==state.thread)throw new Error('Konverzace se změnila. Dokument nebyl přiložen.');
+      await uploadFiles([file]);
+      hrDocument.delete('hr_dokument');
+    }finally{hrDocumentLoading=false;}
+  }
   // Prenasi prilohy po blocich; soubezne vlozeni nesmi obejit limity ani predcasne povolit odeslani.
   async function uploadFiles(files,onUploaded=null){
     if(!files.length)return;
@@ -84,8 +101,11 @@
     ctx.composerEditor.footer.prepend($('attach'));const sends=node('div',undefined,'send-actions');sends.append($('send-message'),$('send-reminder'));const task=button('',()=>{},'send send-task');task.id='send-task';task.type='submit';task.setAttribute('aria-label','Odeslat a zadat úkol');task.append(node('span','Odeslat a zadat úkol','send-label'));const taskSymbol=node('span','➤','send-symbol');taskSymbol.setAttribute('aria-hidden','true');taskSymbol.append(node('sup','✓'));task.append(taskSymbol);task.hidden=!state.ukoly;sends.append(task);ctx.composerEditor.footer.append(sends);
     // Enter v editoru zustava nativnim novym radkem; odeslani vyzaduje jedno z odesilacich tlacitek.
     $('composer').addEventListener('submit',e=>{e.preventDefault();if(!['send-message','send-reminder','send-task'].includes(e.submitter?.id))return;if(!ctx.composerEditor.text.trim()&&!stagedIds().length){notice('Zpráva je prázdná, není co odeslat',null,'error');return;}const remind=e.submitter?.id==='send-reminder';if(remind&&!state.vyrizeni?.pripraveno){notice('Osobní připomínky zatím nejsou připravené.');return;}const text=ctx.composerEditor.value;if(ctx.composerEditor.text.length>20000){notice('Zpráva může mít nejvýše 20 000 znaků.');return;}if($('attach').disabled){notice('Počkejte na dokončení nahrávání příloh.');return;}const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');state.queue.push({klient_id:id,konverzace:state.cid,rodic:state.thread||null,text,pripomenout:remind,ukol_po_odeslani:e.submitter?.id==='send-task',prilohy:stagedIds(),failed:false});persist();ctx.composerEditor.clear();CoEmoji.close();saveDraft();state.staged=[];renderStaged();resizeComposer();pending();flush();});
-    $('attach').addEventListener('click',()=>{const p=panel('Přiložit ke zprávě');p.append(button('Vybrat fotografie nebo soubory',()=>{$('panel').close();$('file').click();}),button('Vyfotit na telefonu',()=>{$('panel').close();$('camera').click();}));});$('file').addEventListener('change',()=>upload($('file')).catch(fail));$('camera').addEventListener('change',()=>upload($('camera')).catch(fail));
+    $('attach').addEventListener('click',()=>{const p=panel('Přiložit ke zprávě');
+      if(hrDocument.has('hr_dokument'))p.append(button('Přiložit dokument z HR',()=>{$('panel').close();uploadHrDocument().catch(fail);}));
+      p.append(button('Vybrat fotografie nebo soubory',()=>{$('panel').close();$('file').click();}),button('Vyfotit na telefonu',()=>{$('panel').close();$('camera').click();}));});$('file').addEventListener('change',()=>upload($('file')).catch(fail));$('camera').addEventListener('change',()=>upload($('camera')).catch(fail));
   }
 
-  return {storageKey,restore,persist,draftKey,saveDraft,loadDraft,resizeComposer,pending,flush,renderStaged,upload,mentions,bindComposer};
+  return {storageKey,restore,persist,draftKey,saveDraft,loadDraft,resizeComposer,pending,flush,renderStaged,upload,mentions,bindComposer,
+    hrDocumentPending:()=>hrDocument.has('hr_dokument')};
 };

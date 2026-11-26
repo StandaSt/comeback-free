@@ -1,32 +1,24 @@
 <?php
-/* Co-Tým doručuje a audituje vlastní push; žádná chyba nemaže odběr, souhlas ani registraci telefonu. */
+/* Předá Web Push Co-Týmu společné službě a zachová e-mailovou náhradu. */
 declare(strict_types=1);
 require_once __DIR__.'/uk_tym_pozvanka.php';
-require_once __DIR__.'/../../common/lib/zarizeni_historie.php';
+require_once __DIR__.'/../../common/notifikace/notifikace.php';
 
-/** Transport nacte Composer az pri skutecnem serverovem odesilani. */
+/** Každý ověřený příjemce má vlastní typ účtu a obsah bez soukromých údajů z úkolu. */
 function uk_tym_dorucit(mysqli $db,array $a,array $job,array $devices): void
 {
     if(($GLOBALS['PROSTREDI']??'')!=='SERVER')throw new RuntimeException('Transport je dostupný pouze na serveru.');
-    $ok=false;$failed=false;
-    if($devices){
-        try{
-        require_once dirname(__DIR__,3).'/vendor/autoload.php';
-        $sender=new Minishlink\WebPush\WebPush(['VAPID'=>['subject'=>CB_VAPID_SUBJECT,'publicKey'=>CB_VAPID_PUBLIC,'privateKey'=>CB_VAPID_PRIVATE]],['TTL'=>3600],5,['allow_redirects'=>false,'connect_timeout'=>3]);
-        }catch(Throwable $error){
-            cb_zarizeni_push_vysledek($db,'co_tym',(int)$a['id'],(int)$a['typ'],0,false,null,'Příprava transportu: '.get_class($error).': '.$error->getMessage());
-            throw $error;
-        }
-        foreach($devices as $device){
-            try{
-                $sub=Minishlink\WebPush\Subscription::create(['endpoint'=>$device['endpoint'],'publicKey'=>$device['klic_public'],'authToken'=>$device['klic_auth'],'contentEncoding'=>'aes128gcm']);
-                $report=$sender->sendOneNotification($sub,json_encode(['body'=>$job['obsah'],'tag'=>'uk-'.$job['id'],'url'=>uk_tym_url(['id'=>(int)$job['zadani']])],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
-                cb_zarizeni_push_vysledek($db,'co_tym',(int)$a['id'],(int)$a['typ'],(int)$device['id'],$report->isSuccess(),$report->getResponse()?->getStatusCode(),$report->getReason(),(int)$device['odber_id']);
-                if($report->isSuccess())$ok=true;else $failed=true;
-            }catch(Throwable $e){$failed=true;cb_zarizeni_push_vysledek($db,'co_tym',(int)$a['id'],(int)$a['typ'],(int)$device['id'],false,null,get_class($e).': '.$e->getMessage(),(int)($device['odber_id']??0));}
-        }
+    $request = ['zdroj'=>'co_tym','druh'=>(string)$job['druh'],'aplikace'=>'co_tym',
+        'prijemce'=>(int)$a['id'],'typ_prijemce'=>(int)$a['typ'],'klic'=>'uk:'.$job['id'],
+        'vazba'=>(int)$job['id'],'vyprsi'=>time()+3600,'opakovat'=>false];
+    $payload = ['body'=>$job['obsah'],'tag'=>'uk-'.$job['id'],'url'=>cb_notifikace_detail('co_tym',['id'=>(int)$job['zadani']])];
+    $ok = false;
+    if (!$devices) cb_notifikace_bez_pokusu($db, $request, 'Není uložen použitelný odběr.');
+    foreach ($devices as $device) {
+        $result = cb_notifikace_odeslat($db, $request, (int)$device['id'], $payload);
+        if ($result['stav']==='ceka') throw new RuntimeException('Pokus Web Push právě zpracovává společná fronta.');
+        $ok = $ok || $result['stav'] === 'prijato';
     }
     // Bez funkcniho push prijde obecne upozorneni emailem; zadny obsah komunikace se nerozesila.
-    if(!$ok){uk_tym_mail($a['email'],'Co-Tým — upozornění',$job['obsah']."\n\n".uk_tym_url_abs(['id'=>(int)$job['zadani']]),['user'=>(int)$a['id'],'typ'=>(int)$a['typ']]);$ok=true;}
-    if(!$ok)throw new RuntimeException('Upozornění čeká na opakování doručení.');
+    if(!$ok)uk_tym_mail((string)$a['email'],'Co-Tým — upozornění',$job['obsah']."\n\n".uk_tym_url_abs(['id'=>(int)$job['zadani']]),['user'=>(int)$a['id'],'typ'=>(int)$a['typ'],'vazba'=>(int)$job['id']]);
 }

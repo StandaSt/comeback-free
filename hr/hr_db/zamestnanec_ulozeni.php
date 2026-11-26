@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/* Účel: Založí zaměstnance s HR údaji a aktuální fotografií podle přiděleného ID; změnu potvrzuje s auditem. */
+/* Účel: Založí zaměstnance s HR údaji a fotografií podle ID; před zápisem ověří duplicity HR kontaktů a změnu potvrdí s auditem. */
+require_once __DIR__ . '/hr_kontakty_duplicity.php';
 require_once __DIR__ . '/../hr_lib/hr_audit.php';
 require_once __DIR__ . '/../hr_lib/hr_fotografie.php';
 
@@ -129,6 +130,8 @@ function hr_insert_employee(mysqli $db, array $data, array $files, int $zadalUse
     try {
         hr_audit_transaction_begin($db);
         $transactionStarted = true;
+        // Kontrola zahrnuje hlavní i vedlejší telefon a proběhne před vytvořením účtu či osoby.
+        hr_kontakty_overit($db, 0, $email, [$telefon, $telefonZahranicni]);
         $db->query('SELECT id_oblast_prace FROM cis_oblast_prace ORDER BY id_oblast_prace LOCK IN SHARE MODE')->free();
         hr_mista_vyber_overit($db,$oblasti,$pobocky,$idFirma);
         if ($zdrPoj > 0) {

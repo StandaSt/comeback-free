@@ -22,6 +22,8 @@ $project=['id'=>1,'typ'=>'projekt','zadavatel'=>1,'zadavatel_typ'=>1,'projekt_id
 $task=array_replace($project,['id'=>2,'typ'=>'ukol','zadavatel'=>2,'projekt_id'=>1,'nazev'=>'Pec']);
 $other=array_replace($task,['id'=>3,'nazev'=>'Prostory']);
 $assign=[['id'=>10,'zadani'=>1,'nadrazene_id'=>null,'zadal'=>1,'zadal_typ'=>1],['id'=>20,'zadani'=>2,'nadrazene_id'=>null,'zadal'=>2,'zadal_typ'=>1],['id'=>21,'zadani'=>2,'nadrazene_id'=>20,'zadal'=>4,'zadal_typ'=>1],['id'=>30,'zadani'=>3,'nadrazene_id'=>null,'zadal'=>2,'zadal_typ'=>1]];
+foreach($assign as &$branch)$branch['stav']='resi';
+unset($branch);
 $members=[['id'=>1,'prideleni'=>10,'uzivatel_typ'=>1,'uzivatel'=>2,'odebran'=>null,'prijato'=>'ano'],['id'=>2,'prideleni'=>20,'uzivatel_typ'=>1,'uzivatel'=>4,'odebran'=>null,'prijato'=>'ano'],['id'=>3,'prideleni'=>21,'uzivatel_typ'=>2,'uzivatel'=>3,'odebran'=>null,'prijato'=>'ano'],['id'=>4,'prideleni'=>30,'uzivatel_typ'=>1,'uzivatel'=>3,'odebran'=>null,'prijato'=>'ano']];
 $r=uk_tym_opravneni($external,$task,$project,$assign,$members);
 over($r['vidi']&&!$r['plny']&&isset($r['vetve'][21])&&!isset($r['vetve'][20]),'Externista vidi pouze vlastni delegaci, nikoli historii fransizanta');
@@ -112,10 +114,22 @@ $environment=$GLOBALS['PROSTREDI'];$GLOBALS['PROSTREDI']='SERVER';$_SERVER['HTTP
 require __DIR__.'/../uk_lib/uk_tym_dokoncit.php';
 $db4=new mysqli();$db4->tasks=[1=>$project,2=>$task,3=>$other];$db4->assign=$assign;$db4->members=$members;
 $finish=['id'=>2,'verze'=>1,'prideleni'=>21,'obsah'=>'Pec byla osazena a vyzkoušena.','rozhodnuti'=>'odevzdat'];uk_tym_dokoncit($db4,$external,$finish);
-over($db4->tasks[2]['stav']==='hotovo'&&$db4->tasks[2]['procenta']===100,'Resitel odevzda, ale sam nepotvrdi uzavreni');
-$finish['verze']=2;$finish['rozhodnuti']='uzavrit';odmitne(fn()=>uk_tym_dokoncit($db4,$external,$finish),'Resitel nesmi potvrdit vlastni ukol');
-$finish['rozhodnuti']='vratit';uk_tym_dokoncit($db4,$zu,$finish);over($db4->tasks[2]['stav']==='resi','Zadavatel vrati vysledek k dopracovani');
-$finish['verze']=3;$finish['rozhodnuti']='odevzdat';uk_tym_dokoncit($db4,$external,$finish);$finish['verze']=4;$finish['rozhodnuti']='uzavrit';uk_tym_dokoncit($db4,$zu,$finish);
+over($db4->tasks[2]['stav']==='resi'&&$db4->tasks[2]['procenta']===20&&$db4->assign[2]['stav']==='hotovo','Delegace neodevzda cely ukol');
+$finish['verze']=2;$finish['rozhodnuti']='potvrdit_vetev';
+odmitne(fn()=>uk_tym_dokoncit($db4,$external,$finish),'Resitel nesmi potvrdit vlastni delegaci');
+uk_tym_dokoncit($db4,$franchise,$finish);
+$finish['verze']=3;$finish['prideleni']=20;$finish['rozhodnuti']='odevzdat';
+uk_tym_dokoncit($db4,$franchise,$finish);
+over($db4->tasks[2]['stav']==='hotovo'&&$db4->tasks[2]['procenta']===100,'Ukol je ke kontrole po potvrzeni delegace a odevzdani prime prace');
+$nestedReturn=array_replace($finish,['verze'=>4,'prideleni'=>21,'rozhodnuti'=>'vratit','procenta'=>'65']);
+odmitne(fn()=>uk_tym_dokoncit($db4,$franchise,$nestedReturn),'Delegaci nelze vratit pod odevzdanou primou praci');
+$finish['verze']=4;$finish['rozhodnuti']='vratit';
+odmitne(fn()=>uk_tym_dokoncit($db4,$zu,$finish),'Vraceni vyzaduje potvrdit procenta');
+$finish['procenta']='65';uk_tym_dokoncit($db4,$zu,$finish);
+over($db4->tasks[2]['stav']==='resi'&&$db4->tasks[2]['procenta']===65&&$db4->assign[1]['stav']==='resi'&&$db4->assign[2]['stav']==='uzavreno','Vraceni znovu otevre jen dotcenou vetev');
+over(uk_tym_vetev_vratitelna(uk_tym_vetve_stav(uk_tym_kontext($db4,2,$franchise)),21),'Po vraceni prime prace lze poslat k dopracovani i drive potvrzenou delegaci');
+$finish['verze']=5;$finish['rozhodnuti']='odevzdat';uk_tym_dokoncit($db4,$franchise,$finish);
+$finish['verze']=6;$finish['rozhodnuti']='uzavrit';$finish['prideleni']=0;uk_tym_dokoncit($db4,$zu,$finish);
 over($db4->tasks[2]['stav']==='uzavreno','Zadavatel potvrdi a uzavre hotovy ukol');
 // Ani odevzdani nesmi prepsat projekt na 100 %, dokud zbyva otevreny ukol.
 $projectSubmit=['id'=>1,'verze'=>$db4->tasks[1]['verze'],'prideleni'=>10,'obsah'=>'Predcasne odevzdani celku','rozhodnuti'=>'odevzdat'];
@@ -125,8 +139,43 @@ $db4->tasks[1]['stav']='hotovo';$projectFinish=['id'=>1,'verze'=>$db4->tasks[1][
 class EmailValidace extends DomainException{public function __construct(string $message,string $kind){parent::__construct($message);}}
 require __DIR__.'/../../email/em_lib/em_ukoly_tym.php';
 $db5=new mysqli();$db5->tasks=[1=>$project,2=>$task,3=>$other];$db5->assign=$assign;$db5->members=$members;$db5->members[1]['prijato']=null;
+// Poštovní úkol bez delegace lze celý odevzdat z E-mailu.
+$db5->members[2]['odebran']='ano';
 odmitne(fn()=>em_ukoly_tym_akce($db5,2,2,'claim'),'Emailovy adapter nedovoli autorovi prevzit cizi prideleni');
 em_ukoly_tym_akce($db5,4,2,'claim');over($db5->members[1]['prijato']!==null,'Prevzeti z Emailu prijme spravnou vetev Co-Tymu');
 em_ukoly_tym_akce($db5,4,2,'done');over($db5->tasks[2]['stav']==='hotovo','Dokonceni z Emailu odevzda novy ukol ke kontrole');
 over(!array_filter($db5->queries,static fn($q)=>str_contains($q[0],'email_stav')),'Adapter nemeni vlastnictvi ani zamky emailovych zprav');
+
+// Kontrolujeme skutečně zapsané příjemce, stav fronty i hranice větví.
+$newJobs=array_values(array_filter($db3->notifications,static fn($job)=>$job['druh']==='zadani'));
+over(count($newJobs)===1&&$newJobs[0]['uzivatel']===3&&$newJobs[0]['uzivatel_typ']===1&&str_contains($newJobs[0]['obsah'],'přidělený úkol'),'Novy ukol upozorni jen noveho resitele');
+$whole=array_values(array_filter($db4->notifications,static fn($job)=>$job['druh']==='odevzdano'));
+over(count($whole)===2&&$whole[0]['odeslano']==='storno'&&$whole[1]['odeslano']===null&&$whole[1]['uzivatel']===2,'Po vraceni dostane zadavatel jen aktualni odevzdani');
+$done=array_values(array_filter($db4->notifications,static fn($job)=>$job['druh']==='uzavrit'));
+over(count($done)===2&&array_column($done,'uzivatel_typ')===[1,2],'Potvrzeni obdrzi interni i externi resitel');
+$scopeDb=new mysqli();$scopeDb->tasks=[1=>$project,2=>$task,3=>$other];$scopeDb->assign=$assign;$scopeDb->members=$members;
+uk_tym_prace($scopeDb,$franchise,['id'=>2,'verze'=>1,'prideleni'=>20,'obsah'=>'Interní zpráva'],'komentar');
+over(!in_array(2,array_column($scopeDb->notifications,'uzivatel_typ'),true)&&!in_array(4,array_column($scopeDb->notifications,'uzivatel'),true),'Soukroma zprava neupozorni externi vetev ani autora');
+$externContext=uk_tym_kontext($scopeDb,2,$external);
+odmitne(fn()=>uk_tym_oznameni_overit($externContext,$external,['prideleni'=>20,'druh'=>'komentar'],$settings,$now),'Stara fronta respektuje aktualni vetev');
+$scopedNames=[['typ'=>1,'id'=>3],['typ'=>2,'id'=>3],['typ'=>1,'id'=>3]];
+uk_tym_oznameni($scopeDb,$zu,2,'zadani','test:unique',$scopedNames,20);
+uk_tym_oznameni($scopeDb,$zu,2,'zadani','test:unique',$scopedNames,20);
+over(isset($scopeDb->notifications['test:unique:1:3'],$scopeDb->notifications['test:unique:2:3']),'Deduplicita klice nezameni interni a externi ucet');
+$scopeDb->members[]=['id'=>99,'prideleni'=>21,'uzivatel_typ'=>1,'uzivatel'=>3,'odebran'=>null,'prijato'=>null];
+$branches=uk_tym_vetve_stav(uk_tym_kontext($scopeDb,2,$external));
+over(!uk_tym_vetev_k_odevzdani($branches,21),'Praci za vetev nelze odevzdat pred prijetim spoluřesitelem');
+$review=array_replace($stale,['stav'=>'hotovo','termin'=>'2026-11-12 12:00:00']);
+over(!uk_tym_pripominka_platna($review,'poterminu',$settings,$now)&&uk_tym_pripominka_platna($review,'kontrola',$settings+['opakovani_hodin'=>24],$now),'Odevzdana prace upozorni na kontrolu misto terminu');
+over(!uk_tym_pripominka_platna($due,'predterminem',$settings,$now,str_repeat('f',64)),'Zastaraly otisk terminu nebo prace zrusi pripominku');
+
+require_once __DIR__.'/../uk_db/uk_tym_detail_obsah.php';
+for($i=1;$i<=30;$i++)$scopeDb->files[]=['id'=>$i,'zadani'=>2,'prideleni'=>21,'nazev'=>'Příloha '.$i,'velikost'=>1000];
+$scopeDb->files[]=['id'=>31,'zadani'=>2,'prideleni'=>20,'nazev'=>'Interní','velikost'=>1000];
+$files1=uk_tym_detail_obsah($scopeDb,2,$externContext['pristup'],1,1);
+$files2=uk_tym_detail_obsah($scopeDb,2,$externContext['pristup'],1,2);
+over($files1['moreFiles']&&count($files1['files'])===25&&$files1['files'][0]['id']===30&&array_column($files2['files'],'id')===[5,4,3,2,1],'Strankovani priloh zachova izolaci vetve i starsi dokumenty');
+require_once __DIR__.'/../uk_lib/uk_tym_rozepsano.php';
+uk_tym_rozepsano_ulozit($external,2,['akce'=>'postup','prideleni'=>21,'obsah'=>'Tento zápis zůstává.','procenta'=>'45']);
+over(uk_tym_rozepsano($external,2)['obsah']==='Tento zápis zůstává.'&&uk_tym_rozepsano($solver,2)===[],'Rozepsany text je vazany na typ i ID prihlaseneho uctu');
 echo 'Co-Tym: '.$n." kontrol proslo, zadna skutecna DB nebyla otevrena.\n";

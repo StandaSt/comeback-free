@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Změnu existujícího telefonu předává jen výslovný účel spotřebovaného e-mailu, nikoli běžné přihlášení.
+/* Dokončuje pouze běžné přihlášení; staré registrační odkazy předá vlastnímu jednoúčelovému vstupu.
  * Ucel souboru: Dokonci prihlaseni e-mailovym odkazem. GET pouze ulozi token
  * do session a odstrani jej z URL. Az POST s CRF tokenem ho jednorazove spotrebuje;
  * běžný náhled odkazu jej nezneplatní. Odmítnutí rozlišuje skutečné vypršení, použití, zrušení a změnu identity.
@@ -29,6 +29,13 @@ try {
         if (!cb_login_email_format($token)) {
             throw new CbUserVisibleException('Přihlašovací odkaz je neplatný. Vyžádejte si nový.');
         }
+        $hash=hash('sha256',$token);
+        $stmt=db()->prepare('SELECT ucel FROM user_login_email_token WHERE token_hash=? LIMIT 1');
+        $stmt->bind_param('s',$hash);$stmt->execute();$legacy=$stmt->get_result()->fetch_assoc();$stmt->close();
+        if(in_array($legacy['ucel']??'', ['parovani','zmena_telefonu'],true)){
+            $entry=$legacy['ucel']==='parovani'?'registrace_email_vstup.php':'vymena_email_vstup.php';
+            header('Location: '.cb_root_url('common/lib/'.$entry.'?t='.rawurlencode($token)),true,303);exit;
+        }
         $_SESSION['cb_login_email_odkaz'] = $token;
         header('Location: ' . cb_root_url('common/lib/login_email_vstup.php'), true, 303);
         exit;
@@ -39,7 +46,7 @@ try {
         }
         $token = (string)($_SESSION['cb_login_email_odkaz'] ?? '');
         unset($_SESSION['cb_login_email_odkaz']);
-        $vstup = cb_login_email_spotrebuj(db(), $token, $emailReason);
+        $vstup = cb_login_email_spotrebuj(db(), $token, $emailReason, 'login');
         if ($vstup === null) {
             throw new CbUserVisibleException(cb_login_email_chyba((string)$emailReason));
         }
@@ -48,23 +55,7 @@ try {
         unset($_SESSION['cb_prvni_vstup_user_id'], $_SESSION['cb_obnoveni_hesla_user_id']);
         $_SESSION['cb_login_target_module'] = $vstup['module'];
         $_SESSION['cb_login_metoda']='email_'.(string)$vstup['ucel'];
-        if (in_array($vstup['ucel'] ?? '', ['parovani','zmena_telefonu'], true)) {
-            // Párování povoluje pouze registrační účel spotřebovaného odkazu; běžný login toto oprávnění nevydává.
-            $_SESSION['cb_parovani_overeno'] = ['user'=>(int)$vstup['user']['id_user'],
-                'identita'=>cb_login_email_identita($vstup['user']), 'do'=>time()+1800,
-                'zmena_telefonu'=>($vstup['ucel'] ?? '') === 'zmena_telefonu'];
-            $_SESSION['cb_auth_ok'] = 1;
-            $_SESSION['cb_local_login_user_id'] = (int)$vstup['user']['id_user'];
-            $_SESSION['cb_user'] = ['id_user'=>(int)$vstup['user']['id_user']];
-            // Na telefonu už nezobrazujeme vlastní QR ke skenování; oprávnění právě prokázal spotřebovaný e-mail.
-            $ua=(string)($_SERVER['HTTP_USER_AGENT']??'');
-            if (preg_match('/Android|iPhone|iPad|iPod/i',$ua)===1 || ($_SERVER['HTTP_SEC_CH_UA_MOBILE']??'')==='?1') {
-                require_once __DIR__.'/parovani_zarizeni.php';
-                $pair=cb_parovani_priprav(db(),$vstup['user']);
-                header('Location: '.cb_public_url('mobil/mobil_registrace.php?t='.rawurlencode($pair['token'])),true,303);
-            } else { header('Location: ' . cb_login_url(), true, 303); }
-            exit;
-        }
+        unset($_SESSION['cb_email_opakovat'],$_SESSION['cb_vstup_volba'],$_SESSION['cb_login_email_odeslan']);
         cb_prvni_vstup_dokonci_login(db(), $vstup['user']);
         header('Location: ' . cb_login_target_url(), true, 303);
         exit;

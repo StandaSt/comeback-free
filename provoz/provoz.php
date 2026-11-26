@@ -277,9 +277,10 @@ if (
             SELECT p.nazev
             FROM hr_person hp
             INNER JOIN pobocka p ON p.id_pob = ? AND p.aktivni = 1
-            WHERE hp.id_person = ? AND (EXISTS (
+            WHERE hp.id_person = ? AND (' . cb_pobocky_223_sql(db(), $archiveUserId) . ' OR EXISTS (
                 SELECT 1 FROM ' . cb_hr_pracoviste_sql(db()) . ' prac WHERE prac.id_person = hp.id_person AND prac.id_pob = p.id_pob AND prac.platny = 1
             ))
+            AND (' . cb_pobocky_223_sql(db(), $archiveUserId, 'p', true) . ')
             LIMIT 1
         ');
         if ($archiveTitleStmt !== false) {

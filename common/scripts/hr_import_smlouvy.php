@@ -2,7 +2,7 @@
 /*
  * Ucel souboru: Doplnovaci import schvaleneho planu smlouvy_all.zip bez resetu HR.
  * Pouziva pevne prirazeni, overuje obsah, kopiruje cele originaly a uklada podpisy,
- * rozsahy casti a upozorneni. Samostatne URL ani nacteni souboru import nespousti.
+ * rozsahy casti a upozorneni. Zapis je chraneny pred soubehem s odstranenim priloh.
  */
 declare(strict_types=1);
 
@@ -207,6 +207,8 @@ function hr_smlouvy_personal(mysqli $db, array $plan, int $idUser): void
 /** Doplnovaci zapis v jedne transakci; cizi soubory ani existujici dokumenty neprepisuje. */
 function hr_smlouvy_import(mysqli $db, int $idUser, callable $progress): array
 {
+    require_once __DIR__.'/../../hr/hr_lib/hr_dokumenty_zamek.php';
+    $documentLock = hr_dokumenty_zamek();
     $lockPath = dirname(__DIR__) . '/tmp/hr_import_smlouvy.lock';
     $lock = fopen($lockPath, 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {

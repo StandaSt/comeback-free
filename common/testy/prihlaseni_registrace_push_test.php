@@ -45,10 +45,10 @@ $_SESSION['cb_local_login_user_id']=7;
 $_SESSION['cb_2fa_token']=str_repeat('a',64);
 $_POST=['cb_action'=>'prihlaseni_email','cb_crf'=>cb_crf_token()];
 register_shutdown_function(static function():void {
-    odber_over(count(db()->mailTokens)===1,'Přímý náhradní vstup musí vytvořit jeden přihlašovací e-mail.');
-    odber_over(array_values(db()->mailTokens)[0]['ucel']==='login','Náhradní přihlášení není registrace ani změna telefonu.');
+    odber_over(db()->mailTokens===[],'Starý univerzální vstup nesmí vydat odkaz.');
+    odber_over(db()->mails===[],'Zastaralý formulář nesmí automaticky odeslat email.');
     odber_over(db()->devices[70]['aktivni']===1,'Náhradní přihlášení musí zachovat telefon.');
-    odber_over(($_SESSION['cb_login_email_odeslan']['ucel']??'')==='login','Výsledek musí zobrazit přihlašovací, ne registrační informaci.');
+    odber_over(!empty($_SESSION['cb_flash']),'Zastaralý formulář dostane srozumitelnou informaci o obnovení stránky.');
     echo 'OK: '.$GLOBALS['checks']." kontrol registrace a náhradního přihlášení, bez skutečné DB/SMTP/push.\n";
     ob_end_flush();
 });

@@ -1,4 +1,4 @@
-/* Co-Link: spuštění a komunikace včetně evidence pozorovaného oprávnění oznámení; data registrace IS nepřepisuje. */
+/* Co-Link: spuštění komunikace, přechod z HR s přílohou a obnova vlastního push odběru. */
 (() => {
   'use strict';
   const parts=window.CoLinkParts ||= Object.create(null);
@@ -12,7 +12,7 @@
   const embedded=(()=>{try{return new URL(location.href).searchParams.get('is')==='1'&&window.parent!==window&&window.parent.location.origin===location.origin;}catch(_){return false;}})();
   const ctx={boot,$,state,embedded,pollTimer:null,noticeTimer:null,panelCleanup:null,homeQrTimer:null,activeRefresh:null,shellList:null,shellSearch:null,shellDirectory:null,composerEditor:null,searchOpen:false};
   // Verzi menit spolecne pri zmene kterekoli casti; stare HTML pouzije tento aktualni seznam take.
-  const partVersion='20261114-device-history-1';
+  const partVersion='20261120-preposlani-6';
   // Co-Link nerozhoduje podle typu přihlášení ani uložené ruční volby; úzká plocha a dotyk potřebují jeden panel.
   const compactQuery=matchMedia('(max-width:900px), (max-width:1100px) and (pointer:coarse)');
   const mobileLayout=()=>compactQuery.matches;
@@ -24,7 +24,7 @@
   }
   syncDeviceLayout();compactQuery.addEventListener('change',syncDeviceLayout);
   window.addEventListener('resize',syncDeviceLayout,{passive:true});
-  const partNames=["ukoly","rozhrani","zpravy","vyrizeni","psani","adresar","sprava_konverzaci","nastaveni","vyuziti"];
+  const partNames=["ukoly","rozhrani","zpravy","vyrizeni","psani","adresar","preposlani","sprava_konverzaci","nastaveni","vyuziti"];
   // Vstup zustava samostatne pouzitelny i pres puvodni app.js; casti se nactou pred jedinym init.
   async function loadParts(){
     await Promise.all(partNames.map(name=>new Promise((resolve,reject)=>{
@@ -76,7 +76,7 @@
     const url=new URL('api.php',location.href);url.searchParams.set('akce',action);Object.entries(query).forEach(([k,v])=>url.searchParams.set(k,String(v)));
     const control=new AbortController();const timer=setTimeout(()=>control.abort(),30000);
     window.CB_DIAG?.identity(state.me?.csrf);
-    const ownDiagnosticGroup=!diagnosticGroup && ['odeslat','nahrat','upravit','smazat','reakce','ztisit'].includes(action)
+    const ownDiagnosticGroup=!diagnosticGroup && ['odeslat','preposlat','nahrat','upravit','smazat','reakce','ztisit'].includes(action)
       ?window.CB_DIAG?.action('co_link',action,{conversation:Number(data?.konverzace || 0)}):null;
     diagnosticGroup=diagnosticGroup || ownDiagnosticGroup;
     const measure=window.CB_DIAG?.request('co_link',action,url.href,{conversation:Number(query.konverzace || data?.konverzace || 0),search_chars:String(query.hledat || '').length,background:!diagnosticGroup && ['stav','zpravy'].includes(action)?1:0},diagnosticGroup);
@@ -288,10 +288,12 @@
     return window.CB_DIAG?window.CB_DIAG.run('co_link','open_colink',{},task):task(null);
   }
   async function startCore(diagnosticGroup=null){
+    CoPush.configure(boot.vapid,state.me.csrf);
     await api('push_opravneni',{permission:'Notification'in window?Notification.permission:'unsupported'});
     $('welcome').hidden=true;$('app').hidden=false;$('my-name').textContent=state.me.jmeno;restore();await contacts();await refresh(diagnosticGroup);
     const wanted=Number(new URL(location.href).searchParams.get('konverzace'));
     if(wanted&&state.conversations.some(c=>Number(c.id)===wanted))await openChat(wanted);else await home();
+    if(ctx.hrDocumentPending?.())notice('Vyberte konverzaci a v nabídce příloh zvolte Přiložit dokument z HR.');
     // První dokončené otevření zapisujeme jednou za instanci aplikace, nikdy při pollingu.
     if(!ctx.openAuditStarted){ctx.openAuditStarted=true;api('otevreno',{prostredi:embedded?'is':'pwa'}).catch(()=>{ctx.openAuditStarted=false;});}
     // Zvláštní evidence rozlišuje PC/mobil a návrat po neaktivitě; původní audit zůstává zachován.

@@ -1,5 +1,6 @@
 <?php
-/* E-mail: kompaktni plocha, hromadne oznaceni vybranych zprav jako prectene a formular s povinnym predmetem. */
+/* E-mail: poštovní klient a správa schránek zobrazující skutečný režim přístupu včetně slotu pizzaře a MAIN; přehled uvádí všechny platné důvody a umožňuje odebrání přímého člena. */
+/* Klient má mobilní záhlaví aktuální složky a společnou nabídku akcí přílohy. */
 declare(strict_types=1);
 if (!defined('CB_EMBEDDED_MODULE') || CB_EMBEDDED_MODULE!=='email' || empty($_SESSION['login_ok'])) { http_response_code(404); exit; }
 require_once __DIR__.'/core.php';
@@ -11,6 +12,7 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
 ?>
 <section class="pp em-client" data-module="email" data-page="prehled" data-email-root data-api="<?= h(cb_root_url('email/email_pozadavky.php')) ?>" data-editor-src="<?= h(cb_root_url('email/editor.js').'?v='.filemtime(__DIR__.'/editor.js')) ?>" aria-label="E-mail">
     <div class="em-notice" role="status" aria-live="polite" data-em-notice hidden></div>
+    <div class="em-mail-context" data-em-mail-context tabindex="-1" hidden><strong data-em-context-folder></strong><span data-em-context-account></span></div>
     <div class="em-list-panel">
         <div class="em-list-toolbar"><button type="button" data-em-action="refresh" title="Zkontrolovat nové zprávy">↻ Obnovit</button><button type="button" data-em-action="select">Vybrat vše</button><button type="button" data-em-action="bulk_move">Přesunout</button><button type="button" data-em-action="bulk_trash">Do koše</button><button type="button" class="em-bulk-read" data-em-action="bulk_read" title="Označit vybrané zprávy jako přečtené" aria-label="Označit vybrané zprávy jako přečtené" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
         <form class="em-search" data-em-search><div class="em-search-query"><button type="button" class="em-search-clear" data-em-action="clear_search" data-em-search-clear aria-label="Vymazat hledání a obnovit seznam" title="Vymazat hledání a obnovit seznam" hidden>×</button><input name="search" type="search" maxlength="200" placeholder="Hledat v poště…" aria-label="Hledat v poště"><button type="submit" title="Hledat v předmětu a adresách; potvrďte Enterem nebo lupou" aria-label="Hledat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button><label title="Pouze nepřečtené"><input type="checkbox" name="unseen"> Nepřečtené</label></div><div class="em-search-options"><label class="em-search-body" title="Pomalejší hledání také v textu zpráv; potvrďte Enterem nebo lupou"><input type="checkbox" name="body"> Hledat také v obsahu</label><label title="Při změně schránky zachovat potvrzené hledání"><input type="checkbox" name="remember"> Pamatuj filtr</label></div></form>
@@ -23,6 +25,9 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
             <button type="button" data-em-action="reply" disabled>↶ Odpovědět</button><button type="button" data-em-action="reply_all" disabled>↶ Všem</button><button type="button" data-em-action="forward" disabled>➜ Přeposlat</button><button type="button" data-em-action="trash" disabled>♲ Do koše</button><button type="button" data-em-action="unread" disabled>Nepřečtené</button><button type="button" data-em-action="flag" disabled>⚑ Označit</button>
         </div>
         <div class="em-reader" data-em-reader><div class="em-empty">Vyberte zprávu ze seznamu.</div></div>
+    </div>
+    <div class="em-attachment-choice" data-em-attachment-choice popover="auto" role="group" aria-label="Akce přílohy">
+        <button type="button" data-em-file-action="save">Uložit jako</button><button type="button" data-em-file-action="preview">Zobrazit</button>
     </div>
     <dialog class="em-dialog em-attachment-dialog" data-em-attachment-dialog>
         <form><h2 data-em-attachment-title>Příloha</h2><div class="em-attachment-preview" data-em-attachment-preview></div>
@@ -76,13 +81,16 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
             <p data-em-admin-empty hidden>Žádná sdílená schránka není připojená. Připojení zůstává v „Připojení a ověřování“.</p>
             <div data-em-admin-content>
                 <h3>Přístup ke schránce</h3><p data-em-admin-access-hint></p>
+                <label class="em-admin-field">Pravidlo<select name="access_mode" aria-label="Pravidlo přístupu"><option value="default">Právo 801 a MAIN</option><option value="custom">Vlastní seznam přístupů</option></select></label>
+                <div data-em-admin-default><ul><li data-em-admin-default-right></li><li data-em-admin-default-main></li></ul><p class="em-admin-note" data-em-admin-default-required></p></div>
                 <fieldset data-em-admin-access>
                     <div class="em-admin-members">
                         <div><strong>Role z IS</strong><div class="em-admin-checks" data-em-admin-roles></div></div>
                         <div><strong>Jednotliví uživatelé</strong><input type="search" data-em-admin-filter aria-label="Hledat uživatele" placeholder="Hledat uživatele…"><div class="em-admin-checks" data-em-admin-users></div></div>
                     </div>
+                    <label class="em-admin-main" data-em-admin-main-rule><input type="checkbox" name="access_main"> Pizzaři podle MAIN této pobočky</label>
                     <label class="em-admin-main" data-em-admin-main><input type="checkbox" name="access_training"> Zahrnout i osoby v tréninku</label>
-                    <p class="em-admin-note">U pobočkové schránky platí vedoucí role jen pro její MAIN. Ostatní role a jednotliví uživatelé mají přístup podle výběru.</p>
+                    <p class="em-admin-note">Pravidlo MAIN zpřístupní pobočkovou schránku všem s platným slotem pizzaře a MAIN této pobočky. Jednotlivé uživatele lze přidat pouze z povolené pobočky. Pro vstup do E-mailu je nutné právo 800.</p>
                 </fieldset>
                 <div class="em-admin-access-actions"><button type="button" data-em-action="shared_access_report">Kdo má přístup?</button><button type="button" class="em-admin-save" data-em-action="shared_save_access">Uložit přístup</button></div>
                 <!-- Uprava hesla zustava viditelna; ovladani tvori jeden kompaktni radek podle sirky displeje. -->
@@ -102,12 +110,12 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
             <div class="em-dialog-actions"><button type="button" class="em-admin-remove" data-em-action="shared_delete">Odebrat z IS</button><button type="button" data-em-close>Zavřít</button></div>
         </form>
     </dialog>
-    <!-- Cteci prehled vychazi z ulozeneho stavu; neulozene zmeny spravniho formulare zustavaji zachovane. -->
+    <!-- Přehled zahrnuje i neúčinná uložená přiřazení a umožňuje samostatně odebrat přímého člena. -->
     <dialog class="em-dialog em-access-report" data-em-access-report aria-labelledby="em-access-report-title">
         <h2 id="em-access-report-title">Kdo má přístup?</h2>
         <p class="em-access-account" data-em-access-account></p><p data-em-access-summary role="status"></p>
         <div class="em-form-error" role="alert"></div>
-        <div class="em-access-table" data-em-access-results hidden><table><thead><tr><th>Uživatel</th><th>Proč má přístup</th></tr></thead><tbody data-em-access-users></tbody></table></div>
+        <div class="em-access-table" data-em-access-results hidden><table><thead><tr><th>Uživatel</th><th>Co umožňuje přístup</th><th>Stav přístupu</th><th></th></tr></thead><tbody data-em-access-users></tbody></table></div>
         <p data-em-access-unresolved hidden></p>
         <div class="em-dialog-actions"><button type="button" data-em-close>Zavřít</button></div>
     </dialog>
@@ -150,7 +158,7 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
             <div class="em-settings-tabs" role="tablist" aria-label="Osobní nastavení pošty">
                 <button type="button" role="tab" id="em-tab-signature" aria-controls="em-panel-signature" data-em-settings-tab="signature" aria-selected="true">Podpis</button>
                 <button type="button" role="tab" id="em-tab-settings" aria-controls="em-panel-settings" data-em-settings-tab="settings" aria-selected="false" tabindex="-1">Nastavení</button>
-                <button type="button" role="tab" id="em-tab-accounts" aria-controls="em-panel-accounts" data-em-settings-tab="accounts" aria-selected="false" tabindex="-1">Pořadí ve společné schránce</button>
+                <button type="button" role="tab" id="em-tab-accounts" aria-controls="em-panel-accounts" data-em-settings-tab="accounts" aria-selected="false" tabindex="-1">Pořadí sdílených schránek</button>
                 <button type="button" role="tab" id="em-tab-folders" aria-controls="em-panel-folders" data-em-settings-tab="folders" aria-selected="false" tabindex="-1">Pořadí složek</button>
             </div>
             <div class="em-settings-content">
@@ -159,7 +167,7 @@ if (($_GET['page']??'')==='uprava_profilu') { require __DIR__.'/../common/pages/
                     <label>Obrázky ve zprávách<select name="show_images"><option value="0">Zobrazovat až na vyžádání</option><option value="1">Vždy zobrazovat ihned</option></select></label>
                     <label>Mazání pošty<select name="confirm_delete"><option value="1">S potvrzením</option><option value="0">Ihned bez potvrzování</option></select></label>
                 </section>
-                <section role="tabpanel" id="em-panel-accounts" aria-labelledby="em-tab-accounts" data-em-settings-panel="accounts" hidden><p>Šipkami změňte vlastní pořadí společných schránek. Přesunout můžete i souhrn Všechny pobočky a INFO. Osobní schránka zůstává nahoře.</p><div data-em-account-order class="em-account-order"></div></section>
+                <section role="tabpanel" id="em-panel-accounts" aria-labelledby="em-tab-accounts" data-em-settings-panel="accounts" hidden><p>Šipkami změňte vlastní pořadí sdílených schránek. Osobní schránka zůstává nahoře.</p><div data-em-account-order class="em-account-order"></div></section>
                 <section role="tabpanel" id="em-panel-folders" aria-labelledby="em-tab-folders" data-em-settings-panel="folders" hidden><p data-em-folder-order-hint></p><div class="em-order-list" data-em-order-list></div><button type="button" data-em-action="order_reset">Výchozí pořadí</button></section>
             </div>
             <div class="em-form-error" role="alert"></div><div class="em-dialog-actions"><button type="button" data-em-close>Zrušit</button><button type="submit">Uložit</button></div>

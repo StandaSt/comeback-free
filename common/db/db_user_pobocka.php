@@ -5,15 +5,20 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib/hr_pracoviste_main.php';
 
 require_once __DIR__ . '/../lib/firemni_pristup.php';
+require_once __DIR__ . '/../lib/pobocky_pravo_223.php';
 
 /*
  * Účel souboru: Jednotné vyhodnocení přístupu osoby k pobočkám podle HR.
- * pristup_vsechny_pobocky=1 znamená všechny aktivní pobočky firmy osoby.
+ * Volitelný rozsah Provozu/HR uplatní právo 223; ostatní moduly zachovají vlastní pravidla.
  * Prebrani prav pouziva zachycene pobocky zdrojoveho profilu, nikoli adminovu DB roli.
  */
 
-function cb_db_user_ma_pobocku(mysqli $db, int $idUser, int $idPob): bool
+function cb_db_user_ma_pobocku(mysqli $db, int $idUser, int $idPob, bool $provozHr = false): bool
 {
+    // Výslovné zapnutí zabraňuje rozšíření jiných modulů právem Provozu a HR.
+    if ($provozHr && cb_pobocky_223_firma($db, $idUser) > 0) {
+        return cb_pobocky_223_ma_pobocku($db, $idUser, $idPob);
+    }
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         return in_array($idPob, array_map('intval', array_column($profile['pobocky'], 'id_pob')), true);
     }
@@ -58,8 +63,17 @@ function cb_db_user_ma_pobocku(mysqli $db, int $idUser, int $idPob): bool
 }
 
 /** @return array<int,array{id_pob:int,nazev:string,oblast:string,main:int}> */
-function cb_db_user_pobocky(mysqli $db, int $idUser): array
+function cb_db_user_pobocky(mysqli $db, int $idUser, bool $provozHr = false): array
 {
+    // Právo 223 rozšíří pouze volající z Provozu a HR, nikoli například Směny.
+    $allCompany = $provozHr ? cb_pobocky_223_firma($db, $idUser) : 0;
+    if ($allCompany > 0) {
+        $rows = $db->query('SELECT id_pob, nazev, oblast, 0 AS main FROM pobocka WHERE aktivni=1 AND id_firma=' . $allCompany . ' ORDER BY nazev')->fetch_all(MYSQLI_ASSOC);
+        // Zachováme datové typy společného zdroje i pro nově rozšířenou nabídku.
+        foreach ($rows as &$row) { $row['id_pob'] = (int)$row['id_pob']; $row['main'] = 0; }
+        unset($row);
+        return $rows;
+    }
     if (($profile = cb_prebrani_prav_profil($idUser)) !== null) {
         return $profile['pobocky'];
     }

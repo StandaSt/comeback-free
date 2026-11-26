@@ -9,6 +9,7 @@ declare(strict_types=1);
  * Z neplatného QR nabídne výslovnou registraci telefonu po ověření hesla a e-mailu.
  * U uctu bez hesla nabizi primo pod vysvetlenim prechod na nastaveni hesla s predvyplnenym e-mailem.
  * Při nejasné identifikaci nabízí okamžitou volbu Automaticky / Mobil / PC a předává nepovinnou diagnostiku odděleně od ověřování telefonu.
+ * Obnovu oznámení existujícího telefonu spouští samostatně podle ověřené cookie, bez nového párování.
  */
 
 require_once __DIR__ . '/../funkce/last_aktualizace_systemu.php';
@@ -101,6 +102,7 @@ unset($_SESSION['cb_flash'], $_SESSION['cb_login_nastavit_heslo']);
   <p class="modal-login-note">Případná podoba s kýmkoliv je čistě náhodná</p>
 </div>
 <script src="<?= h(cb_public_url('js/zarizeni.js') . '?v=' . filemtime(__DIR__ . '/../js/zarizeni.js')) ?>"></script>
+<?php require __DIR__.'/../includes/push_obnova_skript.php'; ?>
 <script>
 (function(){
   'use strict';
