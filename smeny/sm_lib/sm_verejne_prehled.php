@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Sestaví bezpečný denní přehled zveřejněných směn, viditelné stavy akceptace, nabídku poboček a navigaci; načtení souboru neprovádí dotazy. */
+/* Účel: Sestaví bezpečný denní přehled zveřejněných směn podle širšího oprávnění nebo vlastní směny na pobočce v daný den, stavy akceptace, filtry a navigaci; načtení neprovádí dotazy. */
 
 /** Krátký viditelný stav zachová výhrady i změnu; chybějící ověření nikdy nevydává za souhlas. */
 function cb_smeny_verejne_stav(array $row): array
@@ -26,14 +26,16 @@ function cb_smeny_verejne_rozsah(mysqli $db): array
     return $branches;
 }
 
-/** Vlastní řádky mimo povolené rozpisy přidají jen vlastní osobu, nikdy kolegy z další pobočky. */
+/** Vlastni publikovane smeny urci dvojice pobocka/den; filtrovani nikdy neopravnuje dalsi dny ani pobocky. */
 function cb_smeny_verejne_prehled(array $rows, array $ownRows, array $branches, array $query, int $person, bool $forceOwn, array $ownBranches=[]): array
 {
     $filters=cb_smeny_verejne_filtry_hodnoty($query);
     $own=$forceOwn || $filters['moje'];
     // Druhá kontrola chrání přehled i při změně nebo chybném použití jeho datového zdroje.
     $ownRows=$person>0?array_values(array_filter($ownRows,static fn(array $r):bool=>(int)$r['id_person']===$person)):[];
-    $rows=array_values(array_filter($rows,static fn(array $r):bool=>isset($branches[(int)$r['id_pob']])));
+    $ownDays=[];
+    foreach ($ownRows as $row) $ownDays[(int)$row['id_pob']][(string)$row['datum']]=true;
+    $rows=array_values(array_filter($rows,static fn(array $r):bool=>isset($branches[(int)$r['id_pob']]) || isset($ownDays[(int)$r['id_pob']][(string)$r['datum']])));
     $options=[];
     // Názvy dalších vlastních poboček smí dodat pouze čtecí zdroj navázaný na přihlášenou osobu.
     if ($person>0) $options=$ownBranches;
@@ -53,7 +55,8 @@ function cb_smeny_verejne_prehled(array $rows, array $ownRows, array $branches, 
     $index=array_search($current,$ids,true);
     $previous=$browse && $index>0?$ids[$index-1]:0;
     $next=$browse && $index!==false && $index<count($ids)-1?$ids[$index+1]:0;
-    $source=$own?$ownRows:array_merge($rows,array_values(array_filter($ownRows,static fn(array $r):bool=>!isset($branches[(int)$r['id_pob']]))));
+    // SQL uz obsahuje i vlastni smeny; jejich opetovne pripojeni by zdvojilo radky obsazeni.
+    $source=$own?$ownRows:$rows;
     $slots=cb_smeny_verejne_moznosti($source,'id_slot','slot');
     $applied=$filters;
     if (!$own) $applied['pobocka']=$current;

@@ -5,6 +5,7 @@ declare(strict_types=1);
  * Modulový vstup Směny.
  * Sem nepatří SQL dotazy, HTML bloky, AJAX handlery ani pomocné funkce.
  * Soubor má pouze připravit modul, předat akce dispatcheru, vybrat stránku/pohled a načíst modulový layout.
+ * Mé a Naplánované směny zobrazují při přebrání práv osobu a vzhled zdrojového účtu; autor zápisů zůstává vlastní.
  */
 
 require_once __DIR__ . '/../common/lib/session_boot.php';
@@ -72,8 +73,9 @@ if ($smPage === 'bez_prava') {
     http_response_code(403);
 }
 
-// Jedna preference v DB platí pro každou stránku i částečnou výměnu obsahu Směn.
-$smStyl = $smPage !== 'bez_prava' ? cb_smeny_styl_nacist(db()) : 1;
+// Jen oba osobní čtecí přehledy přebírají také vzhled zdrojového účtu, včetně částečné navigace.
+$smPublicProfile = in_array($smPage, ['me_smeny','naplanovane_smeny'], true) ? cb_prebrani_prav_profil() : null;
+$smStyl = $smPage !== 'bez_prava' ? cb_smeny_styl_nacist(db(), $smPublicProfile !== null ? (int)$smPublicProfile['id_user_zdroj'] : null) : 1;
 
 // Čtecí přehledy smějí do historie, ale zápisové týdny plánovače se tím nemění.
 if (in_array($smPage, ['prehled','zadane_pozadavky'], true)) {
@@ -131,11 +133,13 @@ if ($smPage === 'planovani_smen') {
 
 if (in_array($smPage, ['me_smeny','naplanovane_smeny'], true)) {
     $smDb = db();
-    $smPublicPerson = cb_smeny_sablony_id_person($smDb);
+    // Stejná čtecí osoba řídí vlastní směny, obsazení, filtry i osobní oznámení.
+    $smPublicPerson = cb_smeny_planovani_rozsah_osoba($smDb);
     $smPublicWeeks = cb_smeny_planovani_tydny();
     $smPublicBranches = $smPage === 'naplanovane_smeny' && cb_smeny_planovani_vidi() ? cb_smeny_sablony_pobocky($smDb) : [];
     if ($smPage === 'me_smeny') {
-        cb_smeny_verejne_potvrdit($smDb, $smPublicPerson);
+        // Zobrazení cizích oznámení nepřenáší jejich osobní potvrzení na přihlášeného admina.
+        cb_smeny_verejne_potvrdit($smDb, cb_smeny_sablony_id_person($smDb));
     }
 }
 

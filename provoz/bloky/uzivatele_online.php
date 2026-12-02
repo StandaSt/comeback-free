@@ -13,7 +13,8 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
  * Technicky heartbeat zarizeni neni uzivatelska aktivita.
  * Jen v tomto bloku barvi jmena podle skutecne HR role zobrazovane osoby.
  * Opakovana prihlaseni ze stejneho profilu sdileji radek i po odhlaseni.
- * Android a iPhone oznacuje ikonou mobilu; vice PC profilu rozlisuje PC1, PC2.
+ * Android a iPhone oznacuje ikonou mobilu; vice nepobockovych PC profilu rozlisuje PC1, PC2.
+ * Potvrzeny pobockovy PC oznacuje pouze nazvem pobocky a nezahrnuje jej do cislovani profilu.
  * Za jmeno doplni pobocku potvrzeneho PC podle profilu prihlaseni, nezavisle na MAIN a oblasti osoby.
  * Starsi prihlaseni bez zachovane vazby neslucuje odhadem podle user-agentu.
  */
@@ -112,10 +113,11 @@ require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
         echo '<section class="blok"><h2 class="blok_title">Dnes aktivní uživatelé</h2><p class="txt_cervena">Data se nepodařilo načíst.</p></section>';
         return;
     }
-    // PC profily cislime podle jejich prvniho prihlaseni za den; dalsi prihlaseni cislo nemeni.
+    // Cislovani rozlisuje jen nepobockove PC; potvrzene pobockove zarizeni uz urcuje nazev pobocky.
     $pcLogins = [];
     foreach ($rows as $row) {
-        if (preg_match('/Android|iPhone/i', (string)($row['user_agent'] ?? '')) !== 1) {
+        if (trim((string)($row['pc_pobocka'] ?? '')) === ''
+            && preg_match('/Android|iPhone/i', (string)($row['user_agent'] ?? '')) !== 1) {
             $pcLogins[(int)$row['id_user']][] = (int)$row['id_login'];
         }
     }

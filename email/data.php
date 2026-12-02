@@ -1,5 +1,5 @@
 <?php
-/* E-mail: účty, seznam jednotlivé schránky a pracovní stavy včetně vazeb na Co-Tým. */
+/* E-mail: účty, seznam zpráv, pracovní stavy a povolené akce včetně vazeb na Co-Tým. */
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../common/lib/osoba_jmeno.php';
@@ -55,7 +55,26 @@ function em_pracovni_stav(mysqli $db, array $a, array $d): array
     $state=$s->get_result()->fetch_assoc()?:['stav'=>'nove','verze'=>0,'resitel'=>null,'jmeno'=>'','zamceno'=>0];
     $state['ukol']=em_ukoly_stav($db,$a,$d);
     $state['ukoly_dostupne']=em_ukoly_dostupne($db,$a,(int)($_SESSION['cb_user']['id_user']??0));
+    $state['akce']=em_pracovni_akce($state,$a['typ']==='osobni',(int)($_SESSION['cb_user']['id_user']??0));
     return $state;
+}
+
+/** Nabidka ovladani neprovadi zadny zapis; cizi platny zamek a hotovy stav respektuje i v osobni poste. */
+function em_pracovni_akce(array $state,bool $personal,int $user): array
+{
+    $locked=$state['stav']==='resi'&&!empty($state['zamceno'])&&(int)$state['resitel']!==$user;
+    $task=$state['ukol']??null;
+    if($task){
+        $allowed=$task['akce']??[];$names=trim((string)($allowed['cekajici']??''));
+        $text='Zpráva patří k úkolu č. '.(int)$task['id'];
+        if($task['stav']==='uzavreno')$text.='. Úkol je uzavřený.';
+        elseif($names!=='')$text.=' a čeká se na akci uživatele: '.$names.'.';
+        else $text.='. Kdo má pokračovat, zjistíte v Co-Týmu u tohoto úkolu.';
+        return ['claim'=>!$locked&&!in_array($state['stav'],['odpovezeno','vyrizeno'],true)&&!empty($allowed['claim']),'done'=>!empty($allowed['done']),'release'=>false,'release_popis'=>$text,'task_assign'=>false,'task_open'=>!empty($allowed['task_open'])];
+    }
+    return ['claim'=>!$personal&&!$locked&&!in_array($state['stav'],['odpovezeno','vyrizeno'],true)&&!($state['stav']==='resi'&&!empty($state['zamceno'])&&(int)$state['resitel']===$user),
+        'done'=>!$locked&&$state['stav']!=='vyrizeno','release'=>!$locked&&$state['stav']!=='nove','release_popis'=>'Vrátí zprávu mezi nevyřízené, abyste se k ní mohli znovu vrátit.',
+        'task_assign'=>!$personal&&!$locked&&!empty($state['ukoly_dostupne']),'task_open'=>false];
 }
 
 /** Zámek se obnovuje pouze vlastníkem; cizí rozpracovanou odpověď nelze převzít tichým zápisem. */
@@ -65,7 +84,7 @@ function em_prevzit(mysqli $db, array $a, array $d, string $action, bool $answer
     // Propojene zadani ma vlastni prijeti a kontrolu vysledku; kratky zamek odpovedi zustava e-mailu.
     $linked=em_ukoly_stav($db,$a,$d);
     if($linked&&in_array($action,['done','claim','release'],true)){
-        if($action==='release')throw new EmailValidace('Pro předání nebo vrácení použijte detail úkolu.','task_workflow');
+        if($action==='release')throw new EmailValidace('Zpráva patří k úkolu č. '.(int)$linked['id'].'. Vrácení práce se řeší v Co-Týmu u tohoto úkolu.','task_workflow');
         if(uk_tym_schema($db)){
             em_ukoly_tym_akce($db,$user,(int)$linked['id'],$action);
             if($action==='done')return em_pracovni_stav($db,$a,$d);

@@ -1,19 +1,25 @@
 <?php
 declare(strict_types=1);
-/* Ověří obnovu, návaznost Co-Linku a bezpečnou diagnostiku pokusů; DB je pouze paměťová. */
+/* Overi obnovu, navaznost Co-Linku, technicky log i strucne upozorneni se spravnou identitou; DB je pouze pametova. */
 require __DIR__.'/prihlaseni_pamet.php';
 require __DIR__.'/../lib/push_obnova.php';
-require __DIR__.'/../lib/push_obnova_dohled.php';
+// Sdileny adapter jiz ma nahrady osobniho zdroje; funkce dohledu nacteme bez jeho provoznich zavislosti.
+auth_test_functions(__DIR__.'/../lib/push_obnova_dohled.php');
 
 /** Adaptér přidává jen čtení výsledků daného odběru a kontrolu kolize; neznámé SQL dále test zastaví. */
 class PushObnovaDb extends mysqli
 {
+    public array $internalNames=[];
+    public array $externalNames=[];
     public array $results=[];
     public array $linkConnections=[];
     public ?string $failEvent=null;
     public function execute(string $raw,array $p): array
     {
         $sql=preg_replace('/\s+/',' ',trim($raw));
+        // Jmena vracime oddelene pro oba typy identity, i kdyz maji stejne ciselne ID.
+        if($sql==='SELECT jmeno jmeno FROM hr_person p WHERE p.id_user=?')return isset($this->internalNames[$p[0]])?[['jmeno'=>$this->internalNames[$p[0]]]]:[];
+        if($sql==='SELECT jmeno FROM uk_externista WHERE id=?')return isset($this->externalNames[$p[0]])?[['jmeno'=>$this->externalNames[$p[0]]]]:[];
         if(str_starts_with($sql,'SELECT COUNT(*) AS zaznamu,MIN(FLOOR(UNIX_TIMESTAMP(kdy)')){
             $rows=array_filter($this->history,static fn($r)=>$r['aplikace']===$p[0]&&$r['user']===$p[1]&&$r['typ']===$p[2]
                 && $r['zarizeni']===$p[3]&&$r['udalost']==='push_obnova_prubeh'&&str_starts_with($r['duvod'],substr($p[4],0,-1)));
@@ -55,6 +61,16 @@ class PushObnovaDb extends mysqli
 $checks=0;
 /** Jediná neúspěšná podmínka ukončí test bez provozní sítě a DB. */
 function push_over(bool $ok,string $why): void {global $checks;if(!$ok)throw new RuntimeException($why);$checks++;}
+// Upozorneni obsahuje overene jmeno a srozumitelnou pricinu bez diagnostickych poli.
+$nameDb=new PushObnovaDb();$nameDb->internalNames[635]='Elizabeth Ash';$nameDb->externalNames[635]='Externí kontakt';
+push_over(cb_push_obnova_jmeno($nameDb,635,1)==='Elizabeth Ash','Interni jmeno pochazi z HR.');
+push_over(cb_push_obnova_jmeno($nameDb,635,2)==='Externí kontakt','Externi ID nesmi prevzit jmeno interni osoby.');
+push_over(cb_push_obnova_jmeno($nameDb,999,1)==='Uživatel ID 999','Chybejici jmeno zachova dohledatelnou identitu.');
+$notice=cb_push_obnova_upozorneni('Comeback IS','Elizabeth Ash','network');
+push_over($notice==="Elizabeth Ash · Comeback IS\nNepodařilo se obnovit oznámení ani po třech pokusech. Prohlížeč se nedokázal spojit se serverem.",'Reprodukce serverove notifikace 972 ma strucny lidsky obsah.');
+push_over(!preg_match('/permission=|HTTP|Série |635|zařízení| ms/',$notice),'Technicka diagnostika nepatri do obsahu notifikace.');
+push_over(str_contains(cb_push_obnova_upozorneni('Co-Link','Test','timeout'),'nedokončila včas'),'Timeout ma lidsky popis.');
+push_over(!str_contains(cb_push_obnova_upozorneni('Co-Tým','Test','browser'),'spojit se serverem'),'Neznama pricina nesmi tvrdit sitovy vypadek.');
 foreach(['is','co_link'] as $app){
     $authDb=new PushObnovaDb();
     $authDb->devices[70]=['id'=>70,'id_user'=>7,'aktivni'=>1,'overeni_stav'=>'potvrzena','overeni_klic'=>str_repeat('k',32),'endpoint_hash'=>str_repeat('A',64)];

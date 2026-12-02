@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Plánovač nabízí čtvrthodinové časy, načítá kandidáty hromadně a zveřejňuje rozpis až po potvrzení v náhledu. Zámek vlastní osoba napříč prohlížeči a uvolňuje jej výslovným ukončením. Popisky a rozsah MAIN přebírá z datové vrstvy. */
+/* Účel: Plánovač nabízí přepínání zobrazení a čtvrthodinové časy, načítá kandidáty hromadně a zveřejňuje rozpis až po potvrzení v náhledu. Zámek vlastní osoba napříč prohlížeči a uvolňuje jej výslovným ukončením. Popisky a rozsah MAIN přebírá z datové vrstvy. */
 require_once __DIR__.'/../sm_lib/sm_nahled_tydne.php';
 $smPlanBranchId = (int)($_GET['id_pob'] ?? array_key_first($smPlanBranches) ?? 0);
 $smPlanWeekIndex = max(0,min(count($smPlanWeeks)-1,(int)($_GET['week'] ?? 1)));
@@ -70,6 +70,8 @@ $smPlanFields = static function () use ($smPlanBranchId,$smPlanWeekIndex,$smPlan
           </label>
         </form>
     <?php endif; ?>
+    <?php // Přepínač patří na pravý konec záhlaví stejně jako v editoru šablon. ?>
+    <?php if ($smPlan!==null) require __DIR__.'/../sm_includes/sm_zobrazeni.php'; ?>
   </header>
   <div class="smeny_planning_top">
   <form method="get" action="<?= h(cb_root_url('index.php')) ?>" class="smeny_planning_filters">

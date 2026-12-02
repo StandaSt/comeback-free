@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/* Účel souboru: Zobrazí souhrny a editor šablon s čtvrthodinovou úpravou časů; volitelné HR sloty přidává jen do zvoleného dne. */
+/* Účel souboru: Zobrazí souhrny a editor šablon s přepínáním zobrazení a čtvrthodinovou úpravou časů; volitelné HR sloty přidává jen do zvoleného dne. */
 
 $smTemplateFlash = cb_smeny_sablony_flash_nacist();
 $smTemplates = cb_smeny_sablony_seznam($smDb, $smTemplateBranches);
@@ -25,6 +25,7 @@ $smDurationText = static function (int $minutes): string {
                 <span><?= h((string)$smTemplateBranches[(int)$smTemplate['id_pob']]['nazev']) ?></span>
             <?php endif; ?>
         </div>
+        <?php if ($smTemplate !== null) require __DIR__.'/../sm_includes/sm_zobrazeni.php'; ?>
     </header>
 
     <?php if ($smTemplateFlash !== null): ?>

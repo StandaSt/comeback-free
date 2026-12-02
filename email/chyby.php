@@ -1,5 +1,5 @@
 <?php
-/* E-mail: evidence skutecnych chyb a odmitnuteho ID schranky; zmena pristupu zustava bez technickeho poplachu. */
+/* E-mail: jednotne hlaseni odmitnuteho IMAP prihlaseni, evidence chyb a odmitnuteho ID schranky bez technickeho poplachu pri zmene pristupu. */
 declare(strict_types=1);
 
 /** Odmitnute ID uchovame jen pro interni evidenci; vyjimka nezpristupnuje metadata cizi schranky. */
@@ -20,8 +20,32 @@ function em_chyba_identifikator(string $value): string
     return preg_match('/^[a-zA-Z0-9_]{1,60}$/D',$value)?$value:'unknown';
 }
 
-/** Typ vyjimky urcuje pouze prokazanou pricinu; text protokolu muze obsahovat heslo a nesmi se pouzit. */
-function em_chyba_popis(Throwable $error): string
+/** Odmitnuti prihlaseni pozname i podle IMAP vyjimky pri LOGIN; volny text ani argumenty s heslem necteme. */
+function em_chyba_prihlaseni(array $sources): bool
+{
+    foreach($sources as $source){
+        if($source['type']==='Webklex\\PHPIMAP\\Exceptions\\AuthFailedException')return true;
+        if($source['type']!=='Webklex\\PHPIMAP\\Exceptions\\ImapServerErrorException')continue;
+        foreach($source['trace'] as $frame){
+            if(in_array($frame['function'],[
+                'Webklex\\PHPIMAP\\Connection\\Protocols\\ImapProtocol->login',
+                'Webklex\\PHPIMAP\\Connection\\Protocols\\ImapProtocol->authenticate',
+                'Webklex\\PHPIMAP\\Client->authenticate',
+            ],true))return true;
+        }
+    }
+    return false;
+}
+
+/** Adresa pochazi z overeneho uctu IS; pri chybejici identite zustane obecne oznaceni schranky. */
+function em_chyba_prihlaseni_popis(string $mailbox=''): string
+{
+    $mailbox=filter_var($mailbox,FILTER_VALIDATE_EMAIL)?$mailbox:'';
+    return 'Poštovní server odmítl přihlášení ke schránce'.($mailbox!==''?' '.$mailbox:'').'. Pokud jste změnili heslo mimo IS, aktualizujte ho také v nastavení této schránky v IS.';
+}
+
+/** Typ a prihlasovaci faze urcuji pouze prokazanou pricinu; text protokolu muze obsahovat heslo a nesmi se pouzit. */
+function em_chyba_popis(Throwable $error, string $mailbox=''): string
 {
     if ($error instanceof EmailValidace || $error instanceof EmailPristupOdebran) return $error->getMessage();
     // Z fatalniho textu prebirame jen ciselny limit, nikdy volny text protokolu nebo zpravy.
@@ -31,7 +55,7 @@ function em_chyba_popis(Throwable $error): string
     if (is_a($error,'PHPMailer\\PHPMailer\\Exception') && $error->getMessage()==='Message body empty') return 'Tělo zprávy je prázdné. Odeslání bez textu vyžaduje potvrzení.';
     if ($error instanceof EmailChyba) return $error->getMessage();
     $chain=[];for($e=$error;$e && count($chain)<8;$e=$e->getPrevious())$chain[]=get_class($e);
-    if(in_array('Webklex\\PHPIMAP\\Exceptions\\AuthFailedException',$chain,true))return 'Poštovní server odmítl přihlášení ke schránce. Ověřte její přihlašovací údaje nebo povolení přístupu přes IMAP.';
+    if(em_chyba_prihlaseni(em_chyba_technicka($error)))return em_chyba_prihlaseni_popis($mailbox);
     if(in_array('Webklex\\PHPIMAP\\Exceptions\\ConnectionFailedException',$chain,true))return 'Nepodařilo se navázat spojení s poštovním serverem. Chyba nepotvrzuje nesprávné heslo.';
     if($error instanceof mysqli_sql_exception)return match((int)$error->getCode()){
         1054=>'V databázi IS chybí sloupec potřebný pro práci s poštou.',
@@ -76,12 +100,12 @@ function em_chyba_pricina(array $row): string
     $kind=$row['client']['kind']??'';
     if($kind==='network')return 'Prohlížeč nedostal odpověď z IS. Spojení se přerušilo; výsledek operace není potvrzený.';
     if($kind!=='')return 'Chyba v prohlížeči: '.$kind.'. Přesná příčina nebyla zaznamenána.';
+    if(em_chyba_prihlaseni($row['exceptions']))return em_chyba_prihlaseni_popis((string)($row['mailbox']??''));
     if(($row['phase']??'')==='mime_build')return 'Zprávu se nepodařilo sestavit pro odeslání (MIME). '.($row['description']??'');
     if(($row['phase']??'')==='smtp_connect')return 'Nepodařilo se připojit nebo přihlásit k SMTP serveru. '.($row['description']??'');
     if(($row['phase']??'')==='smtp_send')return 'Selhalo předání zprávy SMTP serveru. '.($row['description']??'');
     foreach($row['exceptions'] as $source){
         if($source['type']==='Webklex\\PHPIMAP\\Exceptions\\ImapServerErrorException'){
-            foreach($source['trace'] as $frame)if(str_ends_with($frame['function'],'->login') || str_ends_with($frame['function'],'->authenticate'))return 'Poštovní server odmítl přihlášení přes IMAP. Přesný důvod nebyl zaznamenán.';
             return 'Poštovní server odmítl IMAP požadavek. Přesný důvod nebyl zaznamenán.';
         }
     }
@@ -191,7 +215,9 @@ function em_chyba_vysledek(Throwable $error, array $context=[]): array
     $client=[];
     if(isset($context['client_kind']))$client=['kind'=>em_chyba_identifikator((string)$context['client_kind']),'line'=>max(0,min(100000,(int)($context['client_line']??0))),'status'=>max(0,min(599,(int)($context['client_status']??0)))];
     $row=['id'=>$id,'user'=>(int)($_SESSION['cb_user']['id_user']??0),'account'=>(int)($context['account']??0),'action'=>$action,'phase'=>$phase,'exceptions'=>$technical,'client'=>$client,
-        'scope'=>in_array($context['scope']??'',['account','aggregate','none'],true)?$context['scope']:'none','description'=>em_chyba_popis($error)];
+        'scope'=>in_array($context['scope']??'',['account','aggregate','none'],true)?$context['scope']:'none','description'=>em_chyba_popis($error,(string)($context['mailbox']??''))];
+    // Jen serverem overena adresa pro sjednoceni uzivatelskeho popisu a interni priciny chyby prihlaseni.
+    if(em_chyba_prihlaseni($technical) && filter_var($context['mailbox']??'',FILTER_VALIDATE_EMAIL))$row['mailbox']=$context['mailbox'];
     // Nepovolenou identitu nedavame do account: doplneni kontextu smi cist jen overenou schranku.
     if($error instanceof EmailPristupOdebran){$row['requested_account']=$error->requestedAccount;$row['access_denied']=true;}
     // Jen kod odpovedi z presne vymezeneho SEARCH; volny text muze obsahovat soukromy Message-ID a neloguje se.

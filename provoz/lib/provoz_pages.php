@@ -1,5 +1,5 @@
 <?php
-// Mapa stran Provozu vcetne samostatnych Rozdilu reportu s pravem 222; pravo 220 chrani pouze stranku Objednavky, nikoli Prehled.
+// Mapa stran Provozu včetně Spotřeby pro právo 224 a role 5/7; nová práva ve staré relaci neblokují Přehled.
 declare(strict_types=1);
 
 require_once __DIR__ . '/denni_report_prava.php';
@@ -8,6 +8,7 @@ require_once __DIR__ . '/kontrola_trzeb_pristup.php';
 require_once __DIR__ . '/objednavky_prava.php';
 require_once __DIR__ . '/verejne_info.php';
 require_once __DIR__ . '/rozdily_reportu_data.php';
+require_once __DIR__ . '/pr_sp_pristup.php';
 
 // Vrati povolene klice stran, jejich soubory, titulky a pripadna prava.
 function cb_provoz_pages(): array
@@ -58,6 +59,11 @@ function cb_provoz_pages(): array
             'title' => 'Objednávky',
             'pravo' => CB_OBJEDNAVKY_ZOBRAZIT_PRAVO,
         ],
+        'spotreba_surovin' => [
+            'file' => __DIR__ . '/../pages/pr_sp_spotreba_surovin.php',
+            'title' => 'Spotřeba surovin',
+            'pravo' => 224,
+        ],
         'sdeleni' => [
             'file' => __DIR__ . '/../pages/verejne_info.php',
             'title' => 'Veřejné info',
@@ -106,8 +112,10 @@ function cb_provoz_current_page(): array
         $page = 'prehled';
     }
     $idPravo = (int)($pages[$page]['pravo'] ?? 0);
-    // Nove pravo pred obnovou ciselniku relace zustava bezpecne nepristupne.
-    if ($idPravo === 222) {
+    // Spotřeba sdílí s menu výjimku rolí 5/7; ostatní potřebují přidělené právo.
+    if ($idPravo === 224) {
+        if (!pr_sp_ma_pravo()) { $page = 'prehled'; }
+    } elseif ($idPravo === 222) {
         // Samostatny prehled nezavisi na pravu Archivu a ve stare relaci zustava nepristupny.
         if (!cb_rr_ma_pravo()) { $page = 'prehled'; }
     } elseif ($idPravo === 221 && !cb_provoz_sdeleni_ma_pravo()) {

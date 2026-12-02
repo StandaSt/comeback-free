@@ -8,6 +8,7 @@
  * Verejne smeny sdili sedm dennich bloku, osobni souhrn a responzivni filtry.
  * Planovac ma sablonu v zahlavi, radkove filtry a samostatnou navigaci dne pod volbami zobrazeni.
  * Čtecí náhled týdne sdílí kompaktní dialog, tabulku osob a časové pokrytí s návazností směn.
+ * Zobrazení editorů přepíná běžné tlačítko v jejich záhlaví; Přehled vlastní přepínač nemá.
  */
 
 .smeny_content{
@@ -951,14 +952,10 @@
 .smeny_content :is(input,select,textarea){max-width:100%;box-sizing:border-box;}
 .smeny_content :is(button,summary,a,input,select){touch-action:manipulation;}
 .smeny_content :is(button,a,input,select,summary):focus-visible{outline:3px solid #176cba;outline-offset:2px;}
-.smeny_content>.smeny_overview_header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px 12px;}
-.smeny_style_switch{grid-column:2;justify-self:center;width:max-content;max-width:100%;margin:0;}
-.smeny_style_switch fieldset{display:flex;gap:4px;margin:0;padding:3px;border:1px solid var(--cb-border);border-radius:9px;}
-.smeny_style_switch legend{font-size:var(--cb-font-12);padding:0 4px;}
-.smeny_style_switch label{display:flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px;border-radius:6px;cursor:pointer;}
-.smeny_style_switch label:has(input:checked){background:var(--cb-module-soft,#e8f1fb);font-weight:700;}
-.smeny_style_switch [role=status]{display:block;min-height:1em;font-size:var(--cb-font-12);text-align:center;}
-.smeny_style_switch [role=status]:empty{display:none;}
+.smeny_view_switch{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0;}
+.smeny_view_switch button{white-space:nowrap;}
+.smeny_view_switch [role=status]{font-size:var(--cb-font-12);}
+.smeny_view_switch [role=status]:empty{display:none;}
 .smeny_style--classic .smeny_overview_table thead{background:var(--cb-module-soft,#e3edfa);}
 .smeny_style--new .smeny_planner_assigned{padding:6px;border:1px solid var(--cb-border);border-radius:7px;background:var(--cb-bg-panel-soft);}
 /* Nový týdenní editor se přizpůsobí i užší pracovní ploše vedle hlavního menu. */
@@ -1113,10 +1110,6 @@
  .smeny_content :is(button,summary,select,input[type=time],input[type=text]){min-height:36px;}
  .smeny_content :is(input[type=checkbox],input[type=radio]){min-width:20px;min-height:20px;}
  .smeny_content :is(select,input[type=time],input[type=text],textarea){font-size:16px;}
- .smeny_content>.smeny_overview_header{grid-template-columns:minmax(0,1fr);}
- .smeny_style_switch{grid-column:1;width:max-content;justify-self:center;}
- .smeny_style_switch fieldset{justify-content:center;}
- .smeny_style_switch label{flex:0 0 auto;justify-content:center;}
  .smeny_planning_filters{width:100%;align-items:stretch;}
  .smeny_planning_filters label{flex:1 1 100%;}
  .smeny_planning_filters select{width:100%;}
@@ -1253,9 +1246,6 @@
 /* Přehled má stejný kompaktní obsah v obou vzhledech, bez vodorovného posouvání stránky. */
 .smeny_content.smeny_dashboard{display:grid;gap:10px;max-width:100%;}
 .smeny_dashboard .smeny_overview_header{justify-content:space-between;align-items:center;}
-.smeny_dashboard_appearance{position:relative;font-size:12px;}
-.smeny_dashboard_appearance>summary{cursor:pointer;color:var(--cb-text-muted);}
-.smeny_dashboard_appearance[open] .smeny_style_switch{position:absolute;right:0;top:100%;z-index:5;padding:5px;background:var(--cb-bg-panel);border:1px solid var(--cb-border);border-radius:6px;}
 .smeny_dashboard :is(.smeny_dashboard_hours,.smeny_dashboard_week,.smeny_dashboard_branches){width:100%;display:grid;gap:5px;}
 .smeny_dashboard :is(h2,p){margin:0;}
 .smeny_dashboard .smeny_dashboard_hint{font-size:12px;line-height:1.3;color:var(--cb-text-muted);}

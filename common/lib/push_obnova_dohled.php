@@ -1,8 +1,33 @@
 <?php
 declare(strict_types=1);
-/* Eviduje průběh obnovy a po třech neúspěších uloží správci podrobné upozornění společnou cestou. */
+/* Eviduje technicky prubeh obnovy a po trech neuspesich posle spravci strucne upozorneni se jmenem uzivatele. */
 require_once __DIR__.'/zarizeni_historie.php';
 require_once __DIR__.'/prohlizec_nazev.php';
+require_once __DIR__.'/osoba_jmeno.php';
+
+/** Interni a externi ID se mohou shodovat; jmeno proto cteme podle overeneho typu uctu. */
+function cb_push_obnova_jmeno(mysqli $db, int $user, int $type): string
+{
+    $sql=$type===2?'SELECT jmeno FROM uk_externista WHERE id=?':
+        'SELECT '.cb_osoba_jmeno_sql('p.id_person').' jmeno FROM hr_person p WHERE p.id_user=?';
+    $stmt=cb_zarizeni_sql($db,$sql,[$user]);
+    $name=trim((string)($stmt->get_result()->fetch_assoc()['jmeno']??''));
+    $stmt->close();
+    return $name!==''?$name:($type===2?'Externí uživatel':'Uživatel').' ID '.$user;
+}
+
+/** Notifikace vysvetli dopad pro cloveka; faze, mereni a dalsi diagnostika zustavaji v evidenci. */
+function cb_push_obnova_upozorneni(string $appName, string $personName, string $reason): string
+{
+    $cause=match($reason){
+        'network','offline'=>' Prohlížeč se nedokázal spojit se serverem.',
+        'timeout'=>' Obnova se nedokončila včas.',
+        'NotAllowedError'=>' Prohlížeč odmítl povolit oznámení.',
+        'NotSupportedError'=>' Prohlížeč tuto obnovu nepodporuje.',
+        default=>'',
+    };
+    return $personName.' · '.$appName."\n".'Nepodařilo se obnovit oznámení ani po třech pokusech.'.$cause;
+}
 
 /** Přijímáme pouze neprůhledné ID série, nikdy adresu odběru ani hodnoty cookie. */
 function cb_push_obnova_cyklus(mixed $value): string
@@ -108,11 +133,13 @@ function cb_push_obnova_hlaseni(mysqli $db, string $app, int $user, int $type, i
                 .$context."\n\n".implode("\n",$rows)."\n\n"
                 .($server?implode("\n",$server):'Server nemá ke stejné sérii záznam z kontroly ani uložení.');
             require_once __DIR__.'/../notifikace/notifikace_info.php';
+            $message=cb_push_obnova_upozorneni($name,cb_push_obnova_jmeno($db,$user,$type),$last['reason']);
             // Jeden alert na zařízení za půl hodiny i při opakování v různých kartách; všechny série zůstávají v historii.
             $key="push-obnova:$app:$user:$type:$device:$window";
-            $result=cb_info_odeslat([1],'push_obnova_selhani','Obnova oznámení selhala',$detail,
-                ['aplikace'=>$app,'uzivatel'=>$user,'zarizeni'=>$device,'serie'=>$cycle],null,'',
-                $name.' – 3 neúspěšné pokusy u účtu '.$user.'.',$key,false);
+            // Cely puvodni detail zustane dohledatelny v metadatech; obsah i push nahled jsou strucne.
+            $result=cb_info_odeslat([1],'push_obnova_selhani','Obnova oznámení selhala',$message,
+                ['aplikace'=>$app,'uzivatel'=>$user,'zarizeni'=>$device,'serie'=>$cycle,'diagnostika'=>$detail],null,'',
+                str_replace("\n",' — ',$message),$key,false);
             if (empty($result['id_admin_info'])) throw new RuntimeException('Detail pro správce se nepodařilo uložit.');
         }
         return ['reported'=>true];

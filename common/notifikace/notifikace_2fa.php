@@ -1,5 +1,5 @@
 <?php
-// Připravuje přihlašovací a administrátorská oznámení pro společnou doručovací službu.
+// Připravuje přihlašovací a administrátorská oznámení; chyby importu Restia zobrazuje srozumitelně bez technických detailů z logu.
 declare(strict_types=1);
 require_once __DIR__.'/notifikace.php';
 require_once __DIR__ . '/../lib/zarizeni_historie.php';
@@ -261,7 +261,7 @@ function cb_push_system_enabled(string $key): bool
     return false;
 }
 
-/** Ulozi detail chyby a posle administratorovi odkaz; zname ID logu zobrazi v titulku i detailu bez zmeny starsich volani. */
+/** Ulozi detail chyby a posle administratorovi odkaz; Restia predava pouze lidsky souhrn, technicke misto zustava v log_chyby. */
 function cb_push_send_error_admin(
     string $message,
     ?string $file = null,
@@ -306,13 +306,14 @@ function cb_push_send_error_admin(
     $fileText = trim((string)$file);
     $lineText = ($line !== null && $line > 0) ? ':' . (string)$line : '';
 
-    // Uplny detail ma tokenizovany modal; E-mail navic zobrazi predem sestaveny bezpecny souhrn v push.
-    $detail = "IS zaznamenal neočekávanou technickou chybu.\n\n";
+    // Restia zobrazi jen lidsky souhrn; ostatni chyby zachovaji technicky detail v tokenizovanem modalu.
+    $restiaImport = $notificationType === 'RESTIA_IMPORT_ERROR_ADMIN';
+    $detail = $restiaImport ? '' : "IS zaznamenal neočekávanou technickou chybu.\n\n";
     if ($idLogChyby !== null && $idLogChyby > 0) {
         $detail .= 'ID chyby: ' . $idLogChyby . "\n\n";
     }
     $detail .= $message;
-    if ($fileText !== '') {
+    if (!$restiaImport && $fileText !== '') {
         $detail .= "\nMísto v kódu: " . basename($fileText) . $lineText;
     }
 
@@ -352,7 +353,8 @@ function cb_push_send_error_admin(
     $payloadArr = [
         'type' => $notificationType,
         'title' => $notificationTitle,
-        'body' => $notificationType === 'EMAIL_ERROR_ADMIN' ? mb_substr($message, 0, 600, 'UTF-8') : '',
+        // Restia ma v push i detailu stejny lidsky souhrn; HTTP, HTML a soubor zustavaji pouze v technickem logu.
+        'body' => in_array($notificationType, ['EMAIL_ERROR_ADMIN','RESTIA_IMPORT_ERROR_ADMIN'], true) ? mb_substr($message, 0, 600, 'UTF-8') : '',
         'url' => $modalUrl,
     ];
 

@@ -1,5 +1,5 @@
 <?php
-/* E-mail: autorizovane pozadavky a sprava pristupu; odmitnuta schranka vraci stav pro obnovu seznamu a uchovava ID v evidenci. */
+/* E-mail: autorizovane pozadavky, osobni i sdilene vyrizeni, sprava pristupu a kontext overene schranky pro chyby. */
 declare(strict_types=1);
 require_once __DIR__.'/../common/lib/diagnostika_vykonu.php';
 cb_diag_server_start('email');
@@ -19,6 +19,8 @@ $a=null;$d=[];$statusFolder='';$moveProgress=['requested'=>0,'completed'=>0,'unc
 // Kontekst zustava dostupny i po fatalnim padu, ktery bezny catch nezachyti; obsah posty se neloguje.
 $emailErrorContext=static function() use (&$action,&$emailPhase,&$a,&$d,&$moveProgress,&$statusFolder): array {
     $context=['action'=>$action,'phase'=>$emailPhase,'account'=>$a['id']??0,'scope'=>isset($a['id'])?'account':'none',
+        // Adresu bereme z autorizovaneho uctu, nikdy z parametru pozadavku ani z textu IMAP vyjimky.
+        'mailbox'=>(string)($a['email']??''),
         'folder'=>$action==='folders' && $emailPhase==='folder_status'?$statusFolder:(string)($d['folder']??$d['messages'][0]['folder']??'')];
     if($action==='move')$context+=['target'=>(string)($d['target']??''),'progress'=>$moveProgress];
     return $context;
@@ -107,7 +109,7 @@ try {
                 $checked++;$counts[$id]=$unread;
             } catch (Throwable $e) {
                 // Posledni platny pocet zachovame, ale skutecne selhani nesmi zustat bez zaznamu.
-                em_chyba_vysledek($e,['action'=>'background','phase'=>'unread_count','account'=>$entry['account']['id']]);
+                em_chyba_vysledek($e,['action'=>'background','phase'=>'unread_count','account'=>$entry['account']['id'],'mailbox'=>$entry['account']['email']]);
             }
             finally { if ($connection) { try { $connection->disconnect(); } catch (Throwable) {} } }
         }
@@ -252,7 +254,8 @@ try {
                         $out['message']['draft_quote_html']=em_zobrazeni_html($draftParts['quote'],!empty($d['remote']));
                     }
                 } elseif (in_array($action,['claim','release','done','renew'],true)) {
-                    if ($a['typ']==='osobni') throw new EmailChyba('Pracovní stavy jsou určeny pro společné schránky.');
+                    // Vlastni posta dovoluje jen vyrizeni a vraceni; prebirani a obnova zamku zustavaji spolecne poste.
+                    if ($a['typ']==='osobni' && !in_array($action,['done','release'],true)) throw new EmailChyba('Přebírání zpráv je určeno pro společné schránky.');
                     $message=em_zprava($client,$d,false); $out=['work'=>em_prevzit($db,$a,$d,$action,$message->flags->has('answered'))];
                 } elseif (in_array($action,['read','flag','move','delete'],true)) {
                     if($action==='move')$emailPhase='move_validate';

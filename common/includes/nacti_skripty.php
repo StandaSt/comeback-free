@@ -4,6 +4,7 @@
  * Filtr poboček Top reportu obnovuje jen svůj blok a funguje i po částečné navigaci.
  * E-mail se inicializuje pouze ve vlastni PP a chrani rozepsane odpovedi.
  * Rozdily reportu meni filtry pouze uvnitr PP bez spousteni aktualizace Restie.
+ * Spotřeba surovin se inicializuje i při otevření z menu bez plného načtení stránky.
  * Docasny prepocet MT v Nastaveni ukazuje skutecny prubeh a potvrzeny vysledek bez presmerovani.
  * Poradi skriptu je zavisle na soucasne aplikaci; verze vykreslovače grafů se řídí časem změny souboru.
  * Historie Franty ma oddelenou obsluhu zobrazeni a navratu do stranky.
@@ -100,6 +101,7 @@ window.CB_AKTIVITA = <?= json_encode($cbNavUserId>0 ? ['url'=>cb_root_url('index
 <script src="<?= h(cb_module_asset_url('js/kontrola_trzeb.js', 'provoz') . '?v=' . (string)filemtime(__DIR__ . '/../../provoz/js/kontrola_trzeb.js')) ?>"></script>
 <script src="<?= h(cb_asset_url('js/filtry.js')) ?>"></script>
 <script src="<?= h(cb_module_asset_url('js/rozdily_reportu.js', 'provoz') . '?v=' . filemtime(__DIR__ . '/../../provoz/js/rozdily_reportu.js')) ?>"></script>
+<script src="<?= h(cb_module_asset_url('js/pr_sp_spotreba.js', 'provoz') . '?v=' . filemtime(__DIR__ . '/../../provoz/js/pr_sp_spotreba.js')) ?>"></script>
 <script src="<?= h(cb_module_asset_url('js/make_time_prepocet.js', 'provoz') . '?v=' . filemtime(__DIR__ . '/../../provoz/js/make_time_prepocet.js')) ?>"></script>
 <?php // Export prehledu smen. ?>
 <script src="<?= h(cb_asset_url('js/prehled_smen_export.js')) ?>"></script>

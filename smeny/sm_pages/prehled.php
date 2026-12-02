@@ -6,15 +6,6 @@ $smReadPage = 'prehled';
 ?>
 <section class="pp smeny_content <?= cb_smeny_styl_trida($smStyl) ?> smeny_dashboard" data-module="smeny" data-page="prehled">
   <header class="pp_header smeny_overview_header"><h1>Přehled směn</h1>
-    <details class="smeny_dashboard_appearance"><summary>Vzhled</summary>
-      <form method="post" action="<?= h(cb_root_url('index.php?m=smeny&page=prehled')) ?>" class="smeny_style_switch" data-smeny-style-form>
-        <input type="hidden" name="action" value="smeny_styl_ulozit"><input type="hidden" name="cb_crf" value="<?= h(cb_crf_token()) ?>">
-        <fieldset><legend>Vzhled Směn</legend>
-          <label><input type="radio" name="smeny_styl" value="1"<?= $smStyl===1?' checked':'' ?>> Klasický</label>
-          <label><input type="radio" name="smeny_styl" value="2"<?= $smStyl===2?' checked':'' ?>> Nový</label>
-        </fieldset><span role="status" data-smeny-style-status></span>
-      </form>
-    </details>
   </header>
   <?php if ($smOverviewPersonal): ?>
     <section class="smeny_dashboard_hours" aria-labelledby="sm-hodiny-title">

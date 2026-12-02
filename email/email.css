@@ -1,4 +1,7 @@
-/* E-mail: kompaktní klient a správa schránek; přehled přístupů dává prostor úplným důvodům bez zbytečně vysokých řádků. */
+/* E-mail: kompaktní klient a správa schránek; neaktivní pracovní akce vysvětluje tooltip dostupný myší i klávesnicí. */
+.em-disabled-action{display:inline-flex;cursor:help;}
+.em-disabled-action>button:disabled{pointer-events:none;}
+.em-disabled-action:focus-visible{outline:2px solid #008baa;outline-offset:2px;}
 /* Schránka a složka jsou viditelné v úzkém zobrazení; nabídka přílohy se vejde vedle jejího názvu. */
 /* Prilohy editoru tvori nizky radek jako v prijate poste; jen nedostatek sirky zalomi dalsi polozku. */
 .em-compose-files{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;}

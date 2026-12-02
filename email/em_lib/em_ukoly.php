@@ -1,5 +1,5 @@
 <?php
-/* Predani spolecne posty do Ukolu a po migraci do Co-Tymu; samostatne vyrizovani emailu se nemeni. */
+/* Predani spolecne posty do Ukolu a Co-Tymu; stav a dostupne akce respektuji opravneni aktualniho uzivatele. */
 declare(strict_types=1);
 require_once __DIR__.'/../../ukoly/uk_lib/uk_pripraveno.php';
 require_once __DIR__.'/../../ukoly/uk_lib/uk_zdroj_email.php';
@@ -15,10 +15,21 @@ function em_ukoly_stav(mysqli $db,array $a,array $d): ?array
     require_once __DIR__.'/../../ukoly/uk_lib/uk_tym_schema.php';
     if(uk_tym_schema($db)){
         $names=uk_sql($db,'SELECT CASE u.uzivatel_typ WHEN 1 THEN '.cb_osoba_jmeno_sql('hp.id_person').' ELSE e.jmeno END jmeno FROM uk_ucastnik u JOIN uk_prideleni p ON p.id=u.prideleni LEFT JOIN hr_person hp ON u.uzivatel_typ=1 AND hp.id_user=u.uzivatel LEFT JOIN uk_externista e ON u.uzivatel_typ=2 AND e.id=u.uzivatel WHERE p.zadani=? AND p.nadrazene_id IS NULL AND u.odebran IS NULL',[(int)$t['id']])->get_result()->fetch_all(MYSQLI_ASSOC);
-        $t['prijemci']=implode(', ',array_column($names,'jmeno'));return $t;
+        $t['prijemci']=implode(', ',array_column($names,'jmeno'));
+        require_once __DIR__.'/em_ukoly_tym.php';
+        $t['akce']=em_ukoly_tym_prehled($db,(int)($_SESSION['cb_user']['id_user']??0),(int)$t['id']);
+        // Primarni prijemci uz jsou soucasti stavu sdilene posty; bez pristupu nezverejnujeme dalsi delegace.
+        if(!$t['akce']['task_open']&&$t['stav']==='nabidnuto')$t['akce']['cekajici']=$t['prijemci'];
+        return $t;
     }
     $names=uk_sql($db,"SELECT ".cb_osoba_jmeno_sql('p.id_person')." jmeno FROM uk_nabidka n JOIN hr_person p ON p.id_user=n.prijemce WHERE n.zadani=? AND n.reakce='ceka'",[(int)$t['id']])->get_result()->fetch_all(MYSQLI_ASSOC);
     $t['prijemci']=implode(', ',array_column($names,'jmeno'));
+    // Pred migraci se nabidka ridi stejnou viditelnosti, pravem a schopnosti jako puvodni operace.
+    $user=(int)($_SESSION['cb_user']['id_user']??0);$task=uk_ukol_nacist($db,(int)$t['id']);
+    $visible=uk_muze_videt($db,$user,$task);$active=in_array($t['stav'],['nabidnuto','namitka','resi'],true);
+    $offer=$visible&&$active&&uk_ma_pravo($db,$user,504)?uk_sql($db,"SELECT 1 FROM uk_nabidka WHERE zadani=? AND prijemce=? AND reakce='ceka'",[(int)$t['id'],$user])->get_result()->num_rows>0:false;
+    $reviewer=in_array($t['stav'],['hotovo','namitka'],true)?(uk_sql($db,'SELECT '.cb_osoba_jmeno_sql('p.id_person').' jmeno FROM hr_person p WHERE p.id_user=?',[(int)$task['zadavatel']])->get_result()->fetch_assoc()['jmeno']??''):'';
+    $t['akce']=['claim'=>$offer,'done'=>$visible&&$active&&(int)$t['resitel']===$user&&uk_schopnost($db,$user,'hotovo'),'task_open'=>$visible,'cekajici'=>in_array($t['stav'],['hotovo','namitka'],true)?$reviewer:($t['prijemci']?:$t['odpovedny_jmeno'])];
     return $t;
 }
 /** Nabidka respektuje novou identitu Co-Tymu i nezavisly pristup ke spolecne schrance. */

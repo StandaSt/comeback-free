@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Načítá a atomicky ukládá i loguje uživatelský vzhled Směn; nezasahuje do rozpisů ani zámků. */
+/* Účel: Načítá uživatelský vzhled Směn, čtecím přehledům dovoluje převzatý vzhled; ukládá a loguje vždy vlastní preferenci bez zásahu do rozpisů či zámků. */
 require_once __DIR__.'/sm_aktivita.php';
 
 /** Neznámá nebo dosud nevyplněná hodnota vždy znamená známý klasický vzhled. */
@@ -15,8 +15,8 @@ function cb_smeny_styl_trida(int $style): string
     return $style === 2 ? 'smeny_style--new' : 'smeny_style--classic';
 }
 
-/** Autoritou je user_set přihlášeného účtu; změna preference vyžaduje vlastní relaci a platné CRF. */
-function cb_smeny_styl_nacist(mysqli $db): int
+/** Volitelný účet mění jen čtení vzhledu; zápis preference zůstává u přihlášeného účtu a vyžaduje CRF. */
+function cb_smeny_styl_nacist(mysqli $db, ?int $idUserZobrazeni = null): int
 {
     $idUser = (int)($_SESSION['cb_user']['id_user'] ?? 0);
     if ($idUser <= 0) throw new CbUserVisibleException('Nejprve se přihlaste.');
@@ -49,8 +49,10 @@ function cb_smeny_styl_nacist(mysqli $db): int
         }
         exit;
     }
+    $readUser = $idUserZobrazeni ?? $idUser;
+    if ($readUser <= 0) throw new CbUserVisibleException('Chybí účet pro zobrazení vzhledu.');
     $stmt = $db->prepare('SELECT smeny_styl FROM user_set WHERE id_user=? LIMIT 1');
-    $stmt->bind_param('i',$idUser); $stmt->execute();
+    $stmt->bind_param('i',$readUser); $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc(); $stmt->close();
     return cb_smeny_styl_hodnota($row['smeny_styl'] ?? 1);
 }

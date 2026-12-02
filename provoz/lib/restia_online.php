@@ -5,6 +5,7 @@ declare(strict_types=1);
 /*
  * Online import objednavek Restia pro modul Provoz.
  * Nacita objednavky po pobockach a dnech, uklada je do IS a vraci i dilci chyby pro planovac.
+ * HTTP 502 opakuje jednou po dvou sekundach; adminovi hlasi az konecne selhani s pobockou a datem.
  */
 
 if (empty($GLOBALS['cb_restia_online_session_ready'])) {
@@ -1305,7 +1306,32 @@ if (!function_exists('cb_restia_online_try_flush_api')) {
     }
 }
 
+if (!function_exists('cb_restia_online_get_orders')) {
+    /** Opakuje jen selhany GET pri HTTP 502, se stejnou strankou a intervalem; kazdy pokus eviduje HTTP klient. */
+    function cb_restia_online_get_orders(array $query, string $activePosId, int $idPob, string $date): array
+    {
+        $note='online den='.$date.' id_pob='.$idPob.' page='.$query['page']
+            .' createdFrom='.$query['createdFrom'].' createdTo='.$query['createdTo'];
+        for ($attempt=1; $attempt<=2; $attempt++) {
+            $res=cb_restia_get('/api/orders',$query,$activePosId,$note.' pokus='.$attempt);
+            $ok=(int)($res['ok']??0)===1;
+            $http=(int)($res['http_status']??0);
+            // Detail prvniho selhani zustane i pri uspesnem opakovani; do notifikace se neposila.
+            if (!$ok || $attempt===2) {
+                cb_restia_online_error_log($idPob,'HTTP_ATTEMPT: '.$note.' | pokus='.$attempt
+                    .' | HTTP='.$http.' | ok='.(int)$ok.' | ms='.(int)($res['ms']??0)
+                    .' | detail='.($ok?'':mb_substr((string)($res['chyba']??$res['body']??''),0,300,'UTF-8')));
+            }
+            if ($ok || $http!==502 || $attempt===2) return $res;
+            // Pauza probiha pred zpracovanim stranky a bez otevrene transakce; zamek importu zustava drzen.
+            sleep(2);
+        }
+        throw new LogicException('Nedostupny vysledek pozadavku Restia.');
+    }
+}
+
 if (!function_exists('cb_restia_online_import_day')) {
+    /** Importuje pobocku a den; jedine konecne selhani predava adminovi lidskym souhrnem, techniku uklada do logu. */
     function cb_restia_online_import_day(mysqli $conn, array $auth, array $branch, string $date): array
     {
         $idPob = (int)$branch['id_pob'];
@@ -1331,13 +1357,13 @@ if (!function_exists('cb_restia_online_import_day')) {
             $idImport = cb_restia_online_obj_import_begin($conn, $idPob, $dayRangeFull['from_db'], $dayRangeFull['to_db']);
             $page = 1;
             while (true) {
-                $res = cb_restia_get('/api/orders', [
+                $res = cb_restia_online_get_orders([
                     'page' => $page,
                     'limit' => CB_RESTIA_ONLINE_LIMIT,
                     'createdFrom' => $createdFromZ,
                     'createdTo' => $createdToZ,
                     'activePosId' => $activePosId,
-                ], $activePosId, 'online den=' . $date . ' id_pob=' . $idPob . ' page=' . $page . ' createdFrom=' . $createdFromZ . ' createdTo=' . $createdToZ);
+                ], $activePosId, $idPob, $date);
 
                 if ((int)($res['ok'] ?? 0) !== 1) {
                     $bodySnippet = mb_substr((string)($res['body'] ?? ''), 0, 300);
@@ -1445,7 +1471,7 @@ if (!function_exists('cb_restia_online_import_day')) {
             return ['date' => $date, 'id_pob' => $idPob, 'branch' => $nazev, 'created_from' => $createdFromZ, 'created_to' => $createdToZ, 'count' => $pocetObj, 'nove' => $pocetNovych, 'aktualizace' => $pocetZmenenych, 'ignore' => $pocetIgnore, 'errors' => $pocetChyb, 'error' => '', 'ok' => 1, 'log_lines' => $logLines];
         } catch (Throwable $e) {
             cb_restia_online_try_flush_api($conn, $auth);
-            $fatalLine = 'FATAL_STEP: datum=' . $date . ' | id_pob=' . $idPob . ' | msg=' . $e->getMessage();
+            $fatalLine = 'FATAL_STEP: datum=' . $date . ' | id_pob=' . $idPob . ' | pobocka=' . $nazev . ' | msg=' . $e->getMessage();
             cb_restia_online_error_log($idPob, $fatalLine);
             try {
                 db_zapis_log_chyby(
@@ -1462,7 +1488,11 @@ if (!function_exists('cb_restia_online_import_day')) {
                     null,
                     null,
                     0,
-                    'datum=' . $date . ' id_pob=' . (string)$idPob
+                    'datum=' . $date . ' id_pob=' . (string)$idPob,
+                    true,
+                    'Restia – ' . $nazev,
+                    'RESTIA_IMPORT_ERROR_ADMIN',
+                    'Nepodařilo se načíst objednávky pobočky ' . $nazev . ' za ' . cb_restia_online_format_date_cs($date) . '.'
                 );
             } catch (Throwable $logErr) {
                 cb_restia_online_error_log($idPob, 'WARN: log_chyby insert selhal: ' . $logErr->getMessage());

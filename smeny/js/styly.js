@@ -1,4 +1,4 @@
-/* Účel: Skládá plánovač s čitelnou mobilní mřížkou po hodinách nebo čtvrthodinách a samostatnou navigací dne; obnovuje popisky stavů denního přehledu po filtrování. Časový tooltip sleduje kurzor a interval zůstává i v detailu. */
+/* Účel: Skládá plánovač s čitelnou mobilní mřížkou a navigací dne, tlačítkem přepíná zobrazení editorů bez ztráty rozepsaných časů a obnovuje popisky přehledu. Časový tooltip sleduje kurzor a interval zůstává i v detailu. */
 (function () {
   'use strict';
   var dayViews = [];
@@ -411,20 +411,34 @@
     scheduleGridLayout();
     document.querySelectorAll('[data-smeny-style-form]').forEach(function (form) {
       if (form.dataset.ready === '1') return; form.dataset.ready='1';
-      var saved=form.querySelector('input:checked').value;
-      form.addEventListener('change',function () { form.requestSubmit(); });
       form.addEventListener('submit',function (event) {
         event.preventDefault();
+        var toggle=form.querySelector('[data-smeny-style-toggle]');
+        if (toggle.disabled) return;
         var status=form.querySelector('[data-smeny-style-status]');
-        var body=new URLSearchParams(new FormData(form)); var fields=form.querySelector('fieldset'); fields.disabled=true; status.textContent='Ukládám…';
+        var body=new URLSearchParams(new FormData(form)); toggle.disabled=true; status.textContent='Ukládám…';
         fetch(form.getAttribute('action'),{method:'POST',body:body,credentials:'same-origin',cache:'no-store'})
           .then(function (response) { return response.json().then(function (data) { if (!response.ok || !data.ok) throw new Error(data.message || 'Vzhled se nepodařilo uložit.'); return data; }); })
           .then(function (data) {
-            saved=String(data.style); var page=form.closest('.smeny_content');
+            var saved=String(data.style), page=form.closest('.smeny_content');
             page.classList.toggle('smeny_style--classic',saved==='1'); page.classList.toggle('smeny_style--new',saved==='2');
-            status.textContent='Uloženo';
-          }).catch(function (error) { form.querySelector('input[name="smeny_styl"][value="'+saved+'"]').checked=true; status.textContent=error.message || 'Vzhled se nepodařilo uložit.'; })
-          .finally(function () { fields.disabled=false; });
+            toggle.textContent='Zobrazení '+saved;
+            form.querySelector('input[name="smeny_styl"]').value=saved==='1'?'2':'1';
+            // Čtecí seznam druhého zobrazení nemá zdrojovou mřížku; tu musí znovu dodat server.
+            if (page.dataset.page==='planovani_smen' && !page.querySelector('.smeny_planner')) { window.location.reload(); return; }
+            // Zdrojové formuláře zůstávají stejné, mění se jen jejich odvozená vizuální mřížka.
+            if (saved==='2') {
+              page.querySelectorAll('.smeny_classic_plan,.smeny_classic_template').forEach(function (host) { host.remove(); });
+              page.querySelectorAll('.smeny_grid_ready').forEach(function (day) { day.classList.remove('smeny_grid_ready'); gridDays.delete(day); });
+            } else {
+              page.querySelectorAll('.smeny_planner').forEach(planning);
+              page.querySelectorAll('[data-smeny-template-day]').forEach(template);
+            }
+            dayViews.forEach(function (view) { if (page.contains(view.container)) view.update(); });
+            scheduleGridLayout();
+            status.textContent='';
+          }).catch(function (error) { status.textContent=error.message || 'Vzhled se nepodařilo uložit.'; })
+          .finally(function () { toggle.disabled=false; });
       });
     });
   }

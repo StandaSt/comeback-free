@@ -1,0 +1,157 @@
+/* Karty, tabulky a graf Spotřeby surovin včetně kompaktní objednávky pro MAIN. */
+.pr-sp {
+  --sp-border:#d8e1eb;
+  --sp-muted:#52637a;
+  --sp-accent:#315b8e;
+  --sp-tint:#f3f6fa;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+  max-width:900px;
+  color:#243044;
+  font-size:14px;
+  container-type:inline-size;
+}
+
+.pr-sp .sp-card,.pr-sp .sp-summary,.pr-sp .sp-history-overview,.pr-sp .sp-details {
+  min-width:0;
+  box-sizing:border-box;
+  background:#fff;
+  border:1px solid var(--sp-border);
+  border-radius:8px;
+  padding:12px 14px;
+}
+.pr-sp [hidden]{display:none!important}
+.pr-sp .sp-toolbar,.pr-sp .sp-filters,.pr-sp .sp-graph-head{display:flex;flex-wrap:wrap;gap:8px 14px}
+.pr-sp .sp-toolbar,.pr-sp .sp-graph-head{justify-content:space-between;align-items:flex-start}
+.pr-sp .sp-view-nav,.pr-sp .sp-graph-metrics{display:flex;flex-wrap:wrap;gap:5px}
+.pr-sp .sp-view-nav a{
+  box-sizing:border-box;display:inline-flex;align-items:center;min-height:34px;padding:5px 10px;
+  border:1px solid #bac8d8;border-radius:5px;background:#edf2f8;color:#243044;font-weight:600;text-decoration:none;
+}
+.pr-sp .sp-view-nav a[aria-current="page"],.pr-sp .sp-graph-metrics button[aria-pressed="true"]{
+  background:var(--sp-accent);color:#fff;border-color:var(--sp-accent);
+}
+.pr-sp .sp-graph-metrics button{min-height:28px;padding:3px 8px;font-size:12px}
+.pr-sp .sp-filters{align-items:end;min-width:0}
+.pr-sp .sp-layout-toggle{margin-inline-start:auto;text-align:left}
+.pr-sp .sp-layout-toggle span{margin-inline-start:5px;color:var(--sp-accent)}
+.pr-sp label{display:grid;gap:4px;font-size:12px;font-weight:600}
+.pr-sp input,.pr-sp select,.pr-sp button {
+  font:inherit;
+  box-sizing:border-box;
+  min-height:34px;
+  border:1px solid #bac8d8;
+  border-radius:5px;
+  padding:5px 8px;
+  max-width:100%;
+  background:#fff;
+  color:#243044;
+}
+.pr-sp input[type=number]{width:135px}
+.pr-sp input[type=checkbox]{min-height:0}
+.pr-sp button{cursor:pointer;background:#edf2f8;font-weight:600}
+.pr-sp button[type=submit]{background:var(--sp-accent);color:#fff;border-color:var(--sp-accent)}
+.pr-sp button:disabled{opacity:.55;cursor:default}
+.pr-sp :focus-visible{outline:2px solid var(--sp-accent);outline-offset:2px}
+.pr-sp :is(dt,dd){margin:0}
+.pr-sp :is(small,dt){display:block;font-weight:400;color:var(--sp-muted);font-size:11px;line-height:1.35}
+.pr-sp .sp-summary{display:flex;flex-wrap:wrap;gap:8px 24px;max-width:100%}
+.pr-sp .sp-summary div{display:grid;gap:4px}
+.pr-sp .sp-summary :is(strong,dd){font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.pr-sp .sp-history-overview{padding:10px 14px}
+.pr-sp .sp-history-summary{background:none;border:0;margin:0;padding:0;gap:8px 22px}
+.pr-sp .sp-chart-legend{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin:9px 0 0;color:var(--sp-muted);font-size:12px}
+.pr-sp .sp-status{display:inline-block;border-radius:4px;background:#fff0d6;color:#754402;font-size:11px;font-weight:600;line-height:1.35;padding:2px 6px}
+.pr-sp .sp-note{font-size:12px;color:var(--sp-muted);line-height:1.45;margin:5px 0;max-width:86ch}
+.pr-sp .sp-method{margin:0}
+.pr-sp .sp-scroll{overflow-x:auto;min-width:0}
+.pr-sp table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+.pr-sp caption{text-align:left;font-weight:700;padding:0 0 7px}
+.pr-sp th,.pr-sp td{padding:5px 8px;border-bottom:1px solid #e8edf3;text-align:right;white-space:nowrap}
+.pr-sp th:first-child{text-align:left}
+.pr-sp thead th{background:var(--sp-tint);white-space:normal}
+.pr-sp tbody tr:last-child > *{border-bottom:0}
+.pr-sp tbody tr:hover{background:#f8fafc}
+.pr-sp .sp-live-row,.pr-sp .sp-live-row:hover{background:#fffaef}
+.pr-sp .sp-live-row small{color:#754402}
+.pr-sp .sp-alert{padding:8px 10px;border:1px solid #e4c67f;background:#fff8e6;border-radius:6px;line-height:1.45;margin:0;max-width:74ch}
+.pr-sp .sp-danger{color:#a32222;font-weight:700}
+.pr-sp .sp-check{display:flex;align-items:center;gap:6px;margin:12px 0}
+.pr-sp h2{font-size:15px;line-height:1.3;margin:0 0 8px}
+.pr-sp h3{font-size:14px;margin:14px 0 6px}
+.pr-sp output{max-width:480px;white-space:normal}
+.pr-sp :is(.sp-history,.sp-prediction,.sp-proposal){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start;min-width:0}
+.pr-sp [data-sp-plan] tbody input[type=number]{width:85px}
+.pr-sp .sp-packages .sp-note{margin-bottom:0}
+.pr-sp .sp-history-filter{margin-top:0}
+
+/* Varianta Karty zobrazuje stejné hodnoty po období, souhrn surovin pak po jednotlivých položkách. */
+.pr-sp .sp-cards-only{display:none}
+.pr-sp[data-sp-layout="2"] .sp-table-only{display:none}
+.pr-sp[data-sp-layout="2"] :is(.sp-resource-cards,.sp-period-cards){display:grid;gap:8px;margin:0}
+.pr-sp .sp-resource-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.pr-sp .sp-period-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr))}
+.pr-sp :is(.sp-resource-cards > div,.sp-period-card){min-width:0;border:1px solid var(--sp-border);border-radius:6px;padding:8px 10px;background:var(--sp-tint)}
+.pr-sp .sp-resource-cards dd{font-weight:700;font-size:17px;margin-top:3px}
+.pr-sp .sp-resource-cards small{margin-top:2px}
+.pr-sp .sp-period-card.sp-live-row{background:#fffaef;border-color:#e7d4ab}
+.pr-sp .sp-period-card header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin:0 0 7px}
+.pr-sp .sp-period-card h3{margin:0}
+.pr-sp .sp-period-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px;margin:0}
+.pr-sp .sp-period-numbers dd{font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+/* Graf v popředí používá větší plochu a zbytek přehledu následuje pod ním. */
+.pr-sp .sp-chart{display:block;width:100%;height:174px;margin-top:7px}
+.pr-sp[data-sp-layout="3"] .sp-chart{height:258px}
+.pr-sp .sp-chart text{font:11px sans-serif;fill:var(--sp-muted)}
+.pr-sp .sp-chart .sp-bar-value{font-weight:700;fill:#243044}
+.pr-sp .sp-chart-line{stroke:#dbe4ee}
+.pr-sp .sp-bar{fill:var(--sp-accent)}
+.pr-sp .sp-bar-live{fill:#e8bc73;stroke:#9b620f;stroke-width:1}
+.pr-sp .sp-graph-head h2{margin-bottom:0}
+.pr-sp .sp-graph-head .sp-note{margin-bottom:0}
+
+/* Sbalené receptury drží šířku detailů. Po rozbalení mají tabulka i graf šířku přehledu. */
+.pr-sp .sp-details,.pr-sp .sp-recipe-details:not([open]){max-width:660px}
+.pr-sp .sp-recipe-table{margin-top:10px}
+.pr-sp .sp-details{padding:4px 14px}
+.pr-sp .sp-details details.sp-card{padding:8px 0;border:0;border-radius:0;background:transparent}
+.pr-sp .sp-details details + details{border-top:1px solid #e8edf3}
+.pr-sp .sp-details details .sp-scroll{max-width:560px}
+.pr-sp .sp-details details.sp-daily-details .sp-scroll{max-width:100%}
+.pr-sp summary{cursor:pointer;font-weight:600;line-height:1.4}
+.pr-sp details[open] summary{margin-bottom:8px}
+.pr-sp details > p{max-width:62ch;margin-block:7px}
+.pr-sp details th:first-child{white-space:normal}
+.pr-sp .sp-forecast-summary{margin:0}
+
+/* Čtyři skladové vstupy a jejich výsledek vedle sebe i na úzké obrazovce. */
+.pr-sp .sp-main-order{width:100%;max-width:510px}
+.pr-sp .sp-main-delivery{margin:0 0 12px}
+.pr-sp .sp-main-revenue{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 18px;margin-bottom:12px}
+.pr-sp .sp-main-revenue > div{display:grid;gap:3px}
+.pr-sp .sp-main-revenue strong,.pr-sp .sp-main-order output{font-weight:700;color:var(--sp-accent);font-variant-numeric:tabular-nums}
+.pr-sp .sp-main-amount{display:inline-flex;align-items:center;gap:5px;color:var(--sp-muted);font-weight:400}
+.pr-sp .sp-main-revenue input[type=number]{width:118px}
+.pr-sp .sp-main-order table{table-layout:fixed}
+.pr-sp .sp-main-order thead th{width:34%}
+.pr-sp .sp-main-order thead th:last-child{width:auto}
+.pr-sp .sp-main-order tbody label{font-size:inherit}
+.pr-sp .sp-main-order tbody input[type=number]{width:clamp(47px,12vw,70px);text-align:right}
+.pr-sp .sp-main-order td,.pr-sp .sp-main-order th{text-align:left;padding-inline:5px}
+.pr-sp .sp-main-order td:last-child,.pr-sp .sp-main-order th:last-child{text-align:right}
+.pr-sp .sp-main-order td:last-child output{white-space:nowrap}
+.pr-sp .sp-main-order .sp-alert{margin-bottom:8px}
+
+@container (max-width:650px){
+  .pr-sp :is(.sp-card,.sp-summary,.sp-history-overview){padding:9px 10px}
+  .pr-sp .sp-history-summary{padding:0}
+}
+@media (max-width:600px){
+  .pr-sp{gap:9px}
+  .pr-sp .sp-page-filter label{flex:1 1 125px}
+  .pr-sp .sp-page-filter :is(input,select){width:100%}
+  .pr-sp .sp-summary :is(strong,dd){font-size:15px}
+  .pr-sp[data-sp-layout="3"] .sp-chart{height:210px}
+}

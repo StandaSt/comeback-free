@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Definuje menu Smen podle opravneni. Zadane pozadavky jsou dostupne i pro osobni cteni;
+/* Definuje menu Smen podle opravneni; naplanovane obsazeni je dostupne podle vlastni zverejnene smeny. Zadane pozadavky jsou dostupne i pro osobni cteni;
  * pravo planovat rozsiruje pouze serverem overeny rozsah lidi se spolecnou MAIN. */
 
 /** Jedna položka otevře stránku; její vlastní filtry vybírají týden. */
@@ -17,9 +17,8 @@ function cb_smeny_pages(): array
     if ((function_exists('cb_smeny_planovani_vidi') && cb_smeny_planovani_vidi()) || (function_exists('cb_smeny_planovani_edituje') && cb_smeny_planovani_edituje())) {
         $pages[] = ['page' => 'planovani_smen', 'label' => 'Plánování směn'];
     }
-    if (function_exists('cb_smeny_planovani_vidi') && cb_smeny_planovani_vidi()) {
-        $pages[] = ['page' => 'naplanovane_smeny', 'label' => 'Naplánované směny'];
-    }
+    // Stranka sama overi vlastni smeny; jeji dostupnost nepridava pristup do planovace.
+    $pages[] = ['page' => 'naplanovane_smeny', 'label' => 'Naplánované směny'];
 
     if (function_exists('cb_smeny_sablony_ma_pravo') && cb_smeny_sablony_ma_pravo()) {
         array_splice($pages, 3, 0, [[

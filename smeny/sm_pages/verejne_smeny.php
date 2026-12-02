@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Účel: Denní přehledy naplánovaných i vlastních směn čte výhradně ze zveřejněných verzí IS; připravuje také vlastní oznámení bez rozšíření oprávnění. */
+/* Účel: Denní přehledy čte výhradně ze zveřejněných verzí IS; celé obsazení povolí v den a na pobočce vlastní směny nebo v dosavadním širším rozsahu vedení. Včetně osobních oznámení používá čtecí osobu, při přebrání práv zdrojového uživatele. */
 require_once __DIR__.'/../sm_lib/sm_verejne_prehled.php';
 $smAll=$smPage==='naplanovane_smeny';
 $smPublicWeekIndex=max(0,min(count($smPublicWeeks)-1,(int)($_GET['week']??0)));
@@ -11,9 +11,9 @@ $smInternalOnly = true;
 if ($smAll) $smPublicBranches=cb_smeny_verejne_rozsah($smDb);
 $smOwnBranches=cb_smeny_verejne_osobni_pobocky($smDb,$smPublicPerson,$smPublicWeeks[0]['start_day'],$smPublicWeeks[count($smPublicWeeks)-1]['start_day'],$smInternalOnly);
 $smPublicSlots=cb_smeny_sloty_ciselnik($smDb);
-// Osobu přebíráme výhradně z přihlášení; filtr nedovoluje zadat cizí ID.
+// Čtecí osobu určil vstup modulu z ověřené session; filtr nedovoluje zadat cizí ID.
 $smOwnRows=cb_smeny_verejne_smeny($smDb,$smPublicWeek['start_day'],$smPublicPerson,[],false,$smInternalOnly);
-$smPublicRows=$smAll?cb_smeny_verejne_smeny($smDb,$smPublicWeek['start_day'],$smPublicPerson,$smPublicBranches,true,$smInternalOnly):$smOwnRows;
+$smPublicRows=$smAll?cb_smeny_verejne_obsazeni($smDb,$smPublicWeek['start_day'],$smPublicPerson,$smPublicBranches):$smOwnRows;
 cb_smeny_souhlasy_doplnit($smDb,$smPublicRows);
 if ($smAll) cb_smeny_souhlasy_doplnit($smDb,$smOwnRows);
 else $smOwnRows=$smPublicRows;
@@ -25,9 +25,9 @@ $smDetail=cb_smeny_oznameni_detail($smDb,$smDetailId,$smPublicPerson);
 <section class="pp smeny_content <?= cb_smeny_styl_trida($smStyl) ?> smeny_planning" data-module="smeny" data-page="<?= h($smPage) ?>">
   <header class="pp_header"><h1><?= $smAll?'Naplánované směny':'Mé směny' ?></h1></header>
   <?php if($smPublicFlash): ?><p class="smeny_notice smeny_notice--<?= $smPublicFlash['type']==='success'?'success':'error' ?>"><?= h($smPublicFlash['text']) ?></p><?php endif; ?>
-  <?php if($smAll && !cb_smeny_planovani_vidi()): ?><p class="smeny_notice">Nemáte právo zobrazit směny ostatních pracovníků.</p>
-  <?php elseif(!$smAll && $smPublicPerson<=0): ?><p class="smeny_notice">Účet není propojený s osobou v HR.</p>
+  <?php if($smPublicPerson<=0 && $smPublicBranches===[]): ?><p class="smeny_notice">Účet není propojený s osobou v HR.</p>
   <?php else: ?>
+    <?php if($smAll && $smPublicBranches===[]): ?><p class="smeny_notice">Celé obsazení vidíte na pobočkách a v provozních dnech, kdy máte vlastní zveřejněnou směnu.</p><?php endif; ?>
     <?php require __DIR__.'/verejne_tabulka.php'; ?>
     <?php if(!$smAll): ?>
       <h2>K potvrzení</h2>

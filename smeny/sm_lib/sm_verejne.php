@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Účel: Načítá veřejné směny a vlastní pobočky s volbou výhradně zveřejněného IS zdroje; zpracuje vlastní oznámení a jejich texty pro Web Push. */
+/* Účel: Načítá veřejné směny a vlastní pobočky; obsazení zpřístupňuje také podle vlastní zveřejněné směny na stejný provozní den a pobočku. Zpracuje vlastní oznámení a jejich texty pro Web Push. */
 require_once __DIR__.'/../../common/lib/smeny_verejny_zdroj.php';
 
 /** Vlastní směny jsou přes všechny pobočky, cizí jen z povolených; interní režim nepoužívá externí náhradu. */
@@ -22,6 +22,27 @@ function cb_smeny_verejne_pobocky(mysqli $db,string $week,array $branches,bool $
     $ids=implode(',',array_map('intval',array_keys($branches)));
     $sql='SELECT v.*,p.nazev pobocka,cs.slot,' . cb_osoba_jmeno_sql('ou.id_person',true) . ' pracovnik FROM ('.cb_smeny_verejny_zdroj_sql($internalOnly).') v JOIN pobocka p ON p.id_pob=v.id_pob JOIN cis_slot cs ON cs.id_slot=v.id_slot LEFT JOIN ' . cb_osoby_zdroj_sql() . ' ou ON ou.id_person=v.id_person WHERE v.start_day=? AND v.id_pob IN ('.$ids.') ORDER BY v.zacatek,p.nazev,cs.slot,pracovnik';
     $stmt=cb_smeny_planovani_sql($db,$sql,'s',[$week]);$rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();return $rows;
+}
+
+/** Obsazeni cte jen z publikovane verze; vlastni smena povoli cely provozni den bez podminky casoveho prekryvu nebo slotu. */
+function cb_smeny_verejne_obsazeni(mysqli $db, string $week, int $person, array $branches): array
+{
+    // Sirsi rozsah smi dodat jen dosavadni kontrola opravneni vedeni, nikdy parametr URL.
+    if (!cb_smeny_planovani_vidi()) $branches=[];
+    if ($person<=0 && $branches===[]) return [];
+    $ids=implode(',',array_map('intval',array_keys($branches)));
+    $broad=$ids!==''?'v.id_pob IN ('.$ids.') OR ':'';
+    $source=cb_smeny_verejny_zdroj_sql(true);
+    $sql='SELECT v.*,p.nazev pobocka,cs.slot,'.cb_osoba_jmeno_sql('ou.id_person',true).' pracovnik
+        FROM ('.$source.') v JOIN pobocka p ON p.id_pob=v.id_pob
+        JOIN cis_slot cs ON cs.id_slot=v.id_slot LEFT JOIN '.cb_osoby_zdroj_sql().' ou ON ou.id_person=v.id_person
+        WHERE v.start_day=? AND ('.$broad.'EXISTS (
+            SELECT 1 FROM ('.$source.') vlastni WHERE vlastni.id_person=?
+                AND vlastni.start_day=v.start_day AND vlastni.id_pob=v.id_pob AND vlastni.datum=v.datum
+        )) ORDER BY v.zacatek,p.nazev,cs.slot,pracovnik';
+    $stmt=cb_smeny_planovani_sql($db,$sql,'si',[$week,$person]);
+    try { return $stmt->get_result()->fetch_all(MYSQLI_ASSOC); }
+    finally { $stmt->close(); }
 }
 
 /** Nabídka vlastní osoby zůstává stejná i při přepnutí na prázdný týden; nezpřístupňuje cizí rozpis. */
