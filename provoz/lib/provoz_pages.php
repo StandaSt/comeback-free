@@ -1,5 +1,6 @@
 <?php
 // Mapa stran Provozu včetně Spotřeby pro právo 224 a role 5/7; nová práva ve staré relaci neblokují Přehled.
+// Editor zavozu ma navic vlastni kontrolu skutecneho editacniho prava 224 a povolene pobocky.
 declare(strict_types=1);
 
 require_once __DIR__ . '/denni_report_prava.php';
@@ -62,6 +63,11 @@ function cb_provoz_pages(): array
         'spotreba_surovin' => [
             'file' => __DIR__ . '/../pages/pr_sp_spotreba_surovin.php',
             'title' => 'Spotřeba surovin',
+            'pravo' => 224,
+        ],
+        'pr_sp_zavozy' => [
+            'file' => __DIR__ . '/../pages/pr_sp_zavozy.php',
+            'title' => 'Závozový kalendář',
             'pravo' => 224,
         ],
         'sdeleni' => [

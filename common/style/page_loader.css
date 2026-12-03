@@ -1,6 +1,8 @@
 /*
  * Účel souboru: Definuje jediný střízlivý loader používaný při výměně obsahu PP.
  * Loader zobrazuje pouze text, detail a uplynulý čas; neobsahuje logo ani animaci.
+ * Pri aktualizaci Restie je sirsi a uchovava seznam pobocek s dobou jejich zpracovani.
+ * Dokonceny prehled zustava tri sekundy nad novou PP a neblokuje jeji ovladani.
  */
 
 .cb_page_loader{
@@ -66,3 +68,25 @@ body.cb-page-busy::after{
   font-size:var(--cb-font-11);
   font-weight:400;
 }
+
+/* Sirka Restie respektuje uzkou PP i mobil; dlouhy nazev nezpusobi vodorovne preteceni. */
+.cb_page_loader--restia{
+  box-sizing:border-box;
+  width:460px;
+  max-width:calc(100% - 24px);
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.cb_page_loader_branches{
+  margin-top:4px;
+  color:var(--cb-text-muted);
+  font-size:var(--cb-font-11);
+  line-height:1.55;
+}
+.cb_page_loader_branch[data-status="running"]{font-weight:600;}
+.cb_page_loader_branch[data-status="error"]{color:var(--clr_cervena);}
+.cb_page_loader--restia .cb_page_loader_detail:empty{display:none;}
+
+/* Vysledek je pouze kratke informacni prekryti jiz nactene a ovladatelne stranky. */
+.pp.has-restia-result{position:relative;}
+.cb_page_loader--result{pointer-events:none;}

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Zobrazovane jmeno vcetne titulu cteme pres spolecny zdroj osoby.
 require_once __DIR__ . '/../../common/lib/osoba_jmeno.php';
-/* Účel: Načítá veřejné směny a vlastní pobočky; obsazení zpřístupňuje také podle vlastní zveřejněné směny na stejný provozní den a pobočku. Zpracuje vlastní oznámení a jejich texty pro Web Push. */
+/* Účel: Načítá veřejné směny a vlastní pobočky ze společného plánu v DB s předností zveřejněného týdne IS; obsazení zpřístupňuje také podle vlastní směny na stejný provozní den a pobočku. Zpracuje vlastní oznámení a jejich texty pro Web Push. */
 require_once __DIR__.'/../../common/lib/smeny_verejny_zdroj.php';
 
 /** Vlastní směny jsou přes všechny pobočky, cizí jen z povolených; interní režim nepoužívá externí náhradu. */
@@ -24,7 +24,7 @@ function cb_smeny_verejne_pobocky(mysqli $db,string $week,array $branches,bool $
     $stmt=cb_smeny_planovani_sql($db,$sql,'s',[$week]);$rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();return $rows;
 }
 
-/** Obsazeni cte jen z publikovane verze; vlastni smena povoli cely provozni den bez podminky casoveho prekryvu nebo slotu. */
+/** Obsazení i vlastní oprávnění čtou tentýž uložený plán; zveřejnění IS nahrazuje starý plán celé pobočky a týdne. */
 function cb_smeny_verejne_obsazeni(mysqli $db, string $week, int $person, array $branches): array
 {
     // Sirsi rozsah smi dodat jen dosavadni kontrola opravneni vedeni, nikdy parametr URL.
@@ -32,7 +32,8 @@ function cb_smeny_verejne_obsazeni(mysqli $db, string $week, int $person, array 
     if ($person<=0 && $branches===[]) return [];
     $ids=implode(',',array_map('intval',array_keys($branches)));
     $broad=$ids!==''?'v.id_pob IN ('.$ids.') OR ':'';
-    $source=cb_smeny_verejny_zdroj_sql(true);
+    // Stejný DB zdroj musí určit i vlastní směnu, aby uložený starý plán dovolil čtení kolegů v daný den.
+    $source=cb_smeny_verejny_zdroj_sql();
     $sql='SELECT v.*,p.nazev pobocka,cs.slot,'.cb_osoba_jmeno_sql('ou.id_person',true).' pracovnik
         FROM ('.$source.') v JOIN pobocka p ON p.id_pob=v.id_pob
         JOIN cis_slot cs ON cs.id_slot=v.id_slot LEFT JOIN '.cb_osoby_zdroj_sql().' ou ON ou.id_person=v.id_person

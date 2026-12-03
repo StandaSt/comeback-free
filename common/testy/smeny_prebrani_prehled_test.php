@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Izolovaně porovná skutečné HTML Mé směny a Naplánované směny při vlastním a přebraném přihlášení. Fiktivní DB dovoluje pouze SELECT; síť ani databázi nepoužívá. */
+/* Izolovaně porovná skutečné HTML Mé směny a Naplánované směny při vlastním a přebraném přihlášení, také nad starým uloženým plánem. Fiktivní DB dovoluje pouze SELECT; síť ani databázi nepoužívá. */
 if (PHP_SAPI !== 'cli') exit;
 
 /** Načte skutečné funkce bez bootstrapu aplikace a jeho vedlejších účinků. */
@@ -105,14 +105,21 @@ function cb_smeny_sablony_pobocky(mysqli $db): array { return cb_smeny_planovani
 function cb_hr_funkce_osoby(mysqli $db,int $person): array { return ['zarazeni'=>'manazerske']; }
 /** Nabídka obsahuje více profesí, nikoli jen pizzaře. */
 function cb_smeny_sloty_ciselnik(mysqli $db): array { return [1=>'Pizzař',2=>'Kurýr',6=>'Zdobič']; }
-/** Zdroj má jen fiktivní zveřejněné směny v paměti. */
-function cb_smeny_verejny_zdroj_sql(bool $internal=false): string { return 'SELECT * FROM fiktivni_zverejnene_smeny'; }
+/** Oba osobní přehledy musí používat společný DB zdroj včetně uloženého starého plánu. */
+function cb_smeny_verejny_zdroj_sql(bool $internal=false): string
+{
+    if ($internal) throw new RuntimeException('Osobní přehled nesmí vynechat uložený starý plán.');
+    return 'SELECT * FROM fiktivni_zverejnene_smeny';
+}
 /** SQL popisek nevyžaduje čtení skutečných osobních údajů. */
 function cb_osoba_jmeno_sql(string $id,bool $surname=false): string { return "'Jméno'"; }
 /** Fiktivní název se používá jen při rozpoznání SELECT v testu. */
 function cb_osoby_zdroj_sql(): string { return 'hr_osobni_udaje'; }
 /** Stav akceptace dovoluje porovnat také viditelné štítky řádků. */
-function cb_smeny_souhlasy_doplnit(mysqli $db,array &$rows): void { foreach ($rows as &$r) $r['souhlas']=['potvrzeno'=>true,'text'=>'Souhlas bez výhrad']; }
+function cb_smeny_souhlasy_doplnit(mysqli $db,array &$rows): void
+{
+    foreach ($rows as &$r) if (($r['zdroj']??2)===2) $r['souhlas']=['potvrzeno'=>true,'text'=>'Souhlas bez výhrad'];
+}
 /** Předchozí zápisové akce nesmějí ovlivnit porovnání stránky. */
 function cb_smeny_sablony_flash_nacist(): ?array { return null; }
 /** Modál vykreslí i existující ovládání potvrzení bez jeho spuštění. */
@@ -206,4 +213,19 @@ $_SESSION=['login_ok'=>true,'cb_user'=>['id_user'=>1],'cb_prebrani_prav'=>['id_u
 $_SERVER['REQUEST_METHOD']='GET'; $_GET=['id_user_zdroj'=>1,'id_person'=>101];
 $smPage='prehled'; eval($styleCode);
 sm_over($smPublicProfile===null && $smStyl===1,'Ostatní stránky Směn zachovají dosavadní vlastní vzhled');
+
+// Staré řádky nemají ID interní směny ani souhlas; oba renderery je musí zobrazit bez předstírání akceptace.
+$shifts=[sm_test_smena(1,766,3,'2026-12-01','2026-11-30'),sm_test_smena(2,20,3,'2026-12-01','2026-11-30',2),
+    sm_test_smena(3,30,3,'2026-12-02','2026-11-30')];
+foreach ($shifts as &$shift) { $shift['zdroj']=1; $shift['id_smeny_smena']=null; }
+unset($shift);
+$notices=[];
+foreach (['me_smeny','naplanovane_smeny'] as $page) {
+    $own=sm_test_render(false,$page);
+    $borrowed=sm_test_render(true,$page,['interni'=>1]);
+    sm_over($own['html']===$borrowed['html'],$page.': starý plán i přebraná identita fungují také se starým parametrem interni=1');
+    sm_over(str_contains($own['html'],'10:00–18:00') && str_contains($own['html'],'Neověřeno'),'Uložená směna se zobrazí bez smyšleného souhlasu');
+    sm_over(!str_contains($own['html'],'Osoba 30'),'Stará vlastní směna nezpřístupní kolegy jiného dne');
+    if ($page==='naplanovane_smeny') sm_over(str_contains($own['html'],'Osoba 20'),'Kolega ze starého plánu je vidět v oprávněném dni');
+}
 echo 'OK: '.$checks." kontrol\n";

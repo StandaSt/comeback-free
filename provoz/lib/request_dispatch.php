@@ -1,6 +1,7 @@
 <?php
 // Směruje požadavky Provozu; selhání Restie vrací jako stav bez přerušení práce v IS.
 // Veřejný starý logger nesmí potvrdit operaci do nové evidence.
+// Pri aktualizaci poskytuje loaderu take docasny prubeh pobocek s casy ze serveru.
 // lib/request_dispatch.php * Verze: V2 * Aktualizace: 06.05.2026
 declare(strict_types=1);
 
@@ -151,6 +152,7 @@ if ($cbIsRestiaTrigger) {
         LIMIT 1
     ";
     $readState = static function (mysqli $conn, string $sql): array {
+        require_once __DIR__ . '/restia_prubeh.php';
         $res = $conn->query($sql);
         $row = ($res instanceof mysqli_result) ? $res->fetch_assoc() : null;
         if ($res instanceof mysqli_result) {
@@ -160,6 +162,7 @@ if ($cbIsRestiaTrigger) {
         return [
             'active' => ((int)($row['aktivni'] ?? 0) === 1) ? 1 : 0,
             'id_akce' => (int)($row['id_akce'] ?? 0),
+            'progress' => CbRestiaPrubeh::nacist((int)($row['id_akce'] ?? 0)),
             'id_user' => (int)($row['id_user'] ?? 0),
             'start' => trim((string)($row['start'] ?? '')),
             'konec' => trim((string)($row['konec'] ?? '')),
@@ -206,7 +209,7 @@ if ($cbIsRestiaTrigger) {
             'completed' => 0,
             'active' => 0,
             'error' => 'Selhala aktualizace dat z Restie.',
-        ], JSON_UNESCAPED_UNICODE);
+        ] + $readState($db, $stateSql), JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -229,7 +232,11 @@ if ($cbIsRestiaState) {
         exit;
     }
 
+    // Stav se cte soubezne s dlouhym POSTem importu; nesmi mu drzet zamek relace.
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    require_once __DIR__ . '/restia_prubeh.php';
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
 
     $db = db();
     $sql = "
@@ -249,6 +256,7 @@ if ($cbIsRestiaState) {
         'ok' => true,
         'active' => ((int)($row['aktivni'] ?? 0) === 1) ? 1 : 0,
         'id_akce' => (int)($row['id_akce'] ?? 0),
+        'progress' => CbRestiaPrubeh::nacist((int)($row['id_akce'] ?? 0)),
         'id_user' => (int)($row['id_user'] ?? 0),
         'start' => trim((string)($row['start'] ?? '')),
         'konec' => trim((string)($row['konec'] ?? '')),

@@ -1,4 +1,4 @@
-/* Karty, tabulky a graf Spotřeby surovin včetně kompaktní objednávky pro MAIN. */
+/* Karty, tabulky a graf Spotřeby surovin, objednavka pro MAIN a editor zavozoveho kalendare. */
 .pr-sp {
   --sp-border:#d8e1eb;
   --sp-muted:#52637a;
@@ -34,6 +34,10 @@
 }
 .pr-sp .sp-graph-metrics button{min-height:28px;padding:3px 8px;font-size:12px}
 .pr-sp .sp-filters{align-items:end;min-width:0}
+.pr-sp .sp-calendar-form{display:grid;gap:14px}
+.pr-sp .sp-calendar-form summary{cursor:pointer;margin-bottom:8px}
+.pr-sp .sp-calendar-form output{display:block;overflow-wrap:anywhere}
+.pr-sp .sp-calendar-history td{text-align:left}
 .pr-sp .sp-layout-toggle{margin-inline-start:auto;text-align:left}
 .pr-sp .sp-layout-toggle span{margin-inline-start:5px;color:var(--sp-accent)}
 .pr-sp label{display:grid;gap:4px;font-size:12px;font-weight:600}

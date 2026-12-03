@@ -1,5 +1,5 @@
 <?php
-// Souhrn online objednávek aktivních provozoven včetně nových bez napojení; tooltip se otevírá vpravo nahoře v bloku.
+// Souhrn online objednávek aktivních provozoven; tržba grafu i tooltipů vylučuje storna, jejich počet zůstává samostatně viditelný.
 declare(strict_types=1);
 
 // Nacte souhrn objednavek a vykresli stavove stitky, graf a detail po pobockach.
@@ -79,6 +79,7 @@ declare(strict_types=1);
             $branchResult->free();
         }
 
+        // Stejné stornované stavy vyloučíme z počtu objednávek i tržby; samostatný počet storen zůstává zachovaný.
         $summarySql = '
             SELECT
                 o.id_pob,
@@ -92,7 +93,7 @@ declare(strict_types=1);
                 SUM(CASE WHEN COALESCE(st.nazev, \'\') NOT IN ' . $cancelSql . ' AND COALESCE(ca.cas_doruc, ca.cas_uzavreni) IS NULL AND ca.cas_dokonc IS NULL THEN 1 ELSE 0 END) AS vyrabi_se,
                 SUM(CASE WHEN COALESCE(st.nazev, \'\') IN ' . $cancelSql . ' THEN 1 ELSE 0 END) AS zruseno,
                 SUM(CASE WHEN COALESCE(st.nazev, \'\') NOT IN ' . $cancelSql . ' THEN 1 ELSE 0 END) AS objednavky,
-                SUM(COALESCE(c.cena_celk, 0)) AS trzba
+                SUM(CASE WHEN COALESCE(st.nazev, \'\') NOT IN ' . $cancelSql . ' THEN COALESCE(c.cena_celk, 0) ELSE 0 END) AS trzba
             FROM obj_casy ca FORCE INDEX (ix_obj_casy_report_id)
             INNER JOIN objednavky_restia o ON o.id_obj = ca.id_obj
             LEFT JOIN cis_obj_stav st ON st.id_stav = o.id_stav

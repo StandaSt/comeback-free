@@ -1,5 +1,5 @@
 <?php
-// Stranka pro pridani a upravu pobocek dostupnych uzivateli s pravem 217.
+// Formular pobocek pod pravem 217: adresa, kontakty, otevreni, pracovni oblast a zaviraci doba.
 declare(strict_types=1);
 
 require_once __DIR__ . '/../lib/nastaveni_pobocky.php';
@@ -13,8 +13,8 @@ unset($_SESSION['cb_form_result']);
 $cbNastaveniAction = cb_root_url('index.php?m=provoz&page=nastaveni_pobocky');
 $cbNastaveniTimes = cb_pobocka_provoz_closing_time_options();
 
-// Vykresli spolecna pole adresy, kontaktu a zaviraci doby.
-$cbNastaveniFields = static function (array $pobocka) use ($cbNastaveniTimes): void {
+// Dva radky oddeluji zakladni adresu od kontaktu, otevreni a pracovni oblasti.
+$cbNastaveniFields = static function (array $pobocka) use ($cbNastaveniTimes, $cbNastaveniPobocky): void {
     ?>
     <div class="provoz_branch_fields">
         <label class="provoz_branch_field_code"><span>Kód</span><input type="text" name="kod" maxlength="20" required value="<?= h((string)($pobocka['kod'] ?? '')) ?>"></label>
@@ -23,8 +23,10 @@ $cbNastaveniFields = static function (array $pobocka) use ($cbNastaveniTimes): v
         <label class="provoz_branch_field_city"><span>Město</span><input type="text" name="mesto" maxlength="100" required value="<?= h((string)($pobocka['mesto'] ?? '')) ?>"></label>
         <label class="provoz_branch_field_area"><span>Oblast</span><input type="text" name="oblast" maxlength="50" value="<?= h((string)($pobocka['oblast'] ?? '')) ?>"></label>
         <label class="provoz_branch_field_postcode"><span>PSČ</span><input type="text" name="psc" inputmode="numeric" maxlength="6" required value="<?= isset($pobocka['psc']) ? h(sprintf('%05d', (int)$pobocka['psc'])) : '' ?>"></label>
-        <label class="provoz_branch_field_contacts"><span>Telefony</span><span class="provoz_branch_contact_tags"><?php foreach ((array)($pobocka['telefon'] ?? []) as $telefon): ?><input class="provoz_branch_contact_tag" type="tel" name="telefon[]" maxlength="30" value="<?= h((string)$telefon) ?>"><?php endforeach; ?><input class="provoz_branch_contact_tag is-new" type="tel" name="telefon[]" maxlength="30" placeholder="+ přidat telefon"></span></label>
-        <label class="provoz_branch_field_contacts"><span>E-maily</span><span class="provoz_branch_contact_tags"><?php foreach ((array)($pobocka['email'] ?? []) as $email): ?><input class="provoz_branch_contact_tag is-email" type="email" name="email[]" maxlength="150" value="<?= h((string)$email) ?>"><?php endforeach; ?><input class="provoz_branch_contact_tag is-email is-new" type="email" name="email[]" maxlength="150" placeholder="+ přidat e-mail"></span></label>
+        <label class="provoz_branch_field_contacts is-phone"><span>Telefony</span><span class="provoz_branch_contact_tags"><?php foreach ((array)($pobocka['telefon'] ?? []) as $telefon): ?><input class="provoz_branch_contact_tag" type="tel" name="telefon[]" maxlength="30" value="<?= h((string)$telefon) ?>"><?php endforeach; ?><input class="provoz_branch_contact_tag is-new" type="tel" name="telefon[]" maxlength="30" placeholder="+ přidat telefon"></span></label>
+        <label class="provoz_branch_field_contacts is-email"><span>E-maily</span><span class="provoz_branch_contact_tags"><?php foreach ((array)($pobocka['email'] ?? []) as $email): ?><input class="provoz_branch_contact_tag is-email" type="email" name="email[]" maxlength="150" value="<?= h((string)$email) ?>"><?php endforeach; ?><input class="provoz_branch_contact_tag is-email is-new" type="email" name="email[]" maxlength="150" placeholder="+ přidat e-mail"></span></label>
+        <label class="provoz_branch_field_opened"><span>Otevření pobočky</span><input type="date" name="prvni_obj" min="1000-01-01" value="<?= h((string)($pobocka['prvni_obj'] ?? '')) ?>" title="Od tohoto data se zadávají denní reporty. Prázdné datum znamená dosud neotevřenou pobočku."></label>
+        <label class="provoz_branch_field_region"><span>Pracovní oblast</span><select name="id_oblast_prace" required><option value="">Vyberte oblast</option><?php foreach ($cbNastaveniPobocky['oblasti'] as $oblast): ?><?php if (!(int)$oblast['aktivni'] && (int)($pobocka['id_oblast_prace'] ?? 0) !== (int)$oblast['id_oblast_prace']) continue; ?><option value="<?= (int)$oblast['id_oblast_prace'] ?>"<?= (int)($pobocka['id_oblast_prace'] ?? 0) === (int)$oblast['id_oblast_prace'] ? ' selected' : '' ?>><?= h((string)$oblast['nazev']) ?><?= !(int)$oblast['aktivni'] ? ' (neaktivní)' : '' ?></option><?php endforeach; ?></select></label>
     </div>
     <fieldset class="provoz_branch_hours">
         <legend>Zavírací doba pobočky</legend>

@@ -5,10 +5,11 @@
 // Rozsah mist vykonu prace sdileji vsechny cteci dotazy tohoto souboru.
 /*
  * Sprava pobocek v modulu Provoz: nacita dostupne firmy a pobocky,
- * kontroluje vstupy a uklada zakladni udaje, kontakty a zaviraci dobu.
+ * kontroluje vstupy a uklada adresu, kontakty, otevreni, zaviraci dobu a casovou pracovni oblast.
  */
 declare(strict_types=1);
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+require_once __DIR__ . '/../../common/lib/hr_pobocka_oblast.php';
 
 require_once __DIR__ . '/nastaveni_prava.php';
 require_once __DIR__ . '/pobocka_provoz.php';
@@ -40,12 +41,12 @@ function cb_provoz_nastaveni_firmy_ids(mysqli $db, int $idUser): array
     ));
 }
 
-/** @return array{firmy:array<int,array{id_firma:int,nazev:string}>,pobocky:array<int,array<string,mixed>>} */
+/** @return array{firmy:array<int,array{id_firma:int,nazev:string}>,pobocky:array<int,array<string,mixed>>,oblasti:array<int,array<string,mixed>>} */
 function cb_provoz_nastaveni_pobocky_data(mysqli $db, int $idUser): array
 {
     $ids = cb_provoz_nastaveni_firmy_ids($db, $idUser);
     if ($ids === []) {
-        return ['firmy' => [], 'pobocky' => []];
+        return ['firmy' => [], 'pobocky' => [], 'oblasti' => []];
     }
     $idList = implode(',', $ids);
 
@@ -58,7 +59,7 @@ function cb_provoz_nastaveni_pobocky_data(mysqli $db, int $idUser): array
 
     $pobocky = [];
     $result = $db->query(
-        'SELECT p.id_pob, p.id_firma, p.kod, p.nazev, p.ulice, p.mesto, p.oblast, p.psc, p.aktivni, '
+        'SELECT p.id_pob, p.id_firma, p.kod, p.nazev, p.ulice, p.mesto, p.oblast, p.psc, p.aktivni, p.prvni_obj, '
         . 'p.end_po, p.end_ut, p.end_st, p.end_ct, p.end_pa, p.end_so, p.end_ne, f.obchodni_jmeno AS firma '
         . 'FROM pobocka p INNER JOIN firma f ON f.id_firma = p.id_firma '
         . 'WHERE p.id_firma IN (' . $idList . ') ORDER BY p.aktivni DESC, f.obchodni_jmeno, p.nazev'
@@ -71,6 +72,7 @@ function cb_provoz_nastaveni_pobocky_data(mysqli $db, int $idUser): array
             $key = (string)$day['key'];
             $row[$key] = substr((string)$row[$key], 0, 5);
         }
+        $row['id_oblast_prace'] = 0;
         $row['email'] = [];
         $row['telefon'] = [];
         $pobocky[(int)$row['id_pob']] = $row;
@@ -79,6 +81,16 @@ function cb_provoz_nastaveni_pobocky_data(mysqli $db, int $idUser): array
 
     if ($pobocky !== []) {
         $pobIds = implode(',', array_keys($pobocky));
+        // Pracovni oblast je casova vazba, nikoli textovy geograficky udaj pobocka.oblast.
+        $result = $db->query('SELECT id_pob, id_oblast_prace FROM pobocka_oblast_prace a WHERE id_pob IN (' . $pobIds . ') AND ' . cb_hr_ucinne_sql('a'));
+        while ($row = $result->fetch_assoc()) {
+            $branchId = (int)$row['id_pob'];
+            if ($pobocky[$branchId]['id_oblast_prace'] !== 0) {
+                throw new CbUserVisibleException('Pobočka má překrývající se pracovní oblasti. Opravte jejich časovou platnost v HR.');
+            }
+            $pobocky[$branchId]['id_oblast_prace'] = (int)$row['id_oblast_prace'];
+        }
+        $result->free();
         $result = $db->query('SELECT id_pob, email FROM pob_email WHERE aktivni = 1 AND id_pob IN (' . $pobIds . ') ORDER BY email');
         while ($row = $result->fetch_assoc()) {
             $pobocky[(int)$row['id_pob']]['email'][] = (string)$row['email'];
@@ -92,7 +104,8 @@ function cb_provoz_nastaveni_pobocky_data(mysqli $db, int $idUser): array
         $result->free();
     }
 
-    return ['firmy' => $firmy, 'pobocky' => array_values($pobocky)];
+    $oblasti = $db->query('SELECT id_oblast_prace, nazev, aktivni FROM cis_oblast_prace ORDER BY poradi, nazev')->fetch_all(MYSQLI_ASSOC);
+    return ['firmy' => $firmy, 'pobocky' => array_values($pobocky), 'oblasti' => $oblasti];
 }
 
 // Nacte pobocku jen tehdy, kdy patri do firemniho rozsahu uzivatele.
@@ -161,12 +174,23 @@ function cb_provoz_nastaveni_validace(array $data): array
         throw new CbUserVisibleException('Některý údaj pobočky je příliš dlouhý.');
     }
 
+    // Prazdne otevreni znamena dosud neotevrenou pobocku; vyplnene datum musi skutecne existovat.
+    $prvniObj = trim((string)($data['prvni_obj'] ?? ''));
+    if ($prvniObj !== '') {
+        try { $prvniObj = cb_hr_den($prvniObj); }
+        catch (InvalidArgumentException $e) { throw new CbUserVisibleException('Zadejte platné datum otevření pobočky.'); }
+        if ($prvniObj < '1000-01-01') throw new CbUserVisibleException('Zadejte platné datum otevření pobočky.');
+    }
+    $regionRaw = (string)($data['id_oblast_prace'] ?? '');
+    if (!ctype_digit($regionRaw) || (int)$regionRaw <= 0) throw new CbUserVisibleException('Vyberte pracovní oblast.');
     $times = [];
     foreach (cb_pobocka_provoz_weekdays() as $day) {
         $key = (string)$day['key'];
         $times[$key] = cb_pobocka_provoz_valid_time((string)($data[$key] ?? ''), (string)$day['label']);
     }
     return [
+        'prvni_obj' => $prvniObj === '' ? null : $prvniObj,
+        'id_oblast_prace' => (int)$regionRaw,
         'kod' => $kod,
         'nazev' => $nazev,
         'ulice' => $ulice,
@@ -220,6 +244,22 @@ function cb_provoz_nastaveni_log(int $idPob, string $action): void
     }
 }
 
+// Sdilena oblast chrani historii a MAIN; otevreni nesmi skryt drive ulozene reporty.
+function cb_provoz_nastaveni_uloz_otevreni_oblast(mysqli $db, int $idPob, array $v, int $idUser): void
+{
+    cb_hr_pobocka_oblast_ulozit($db, $idPob, $v['id_oblast_prace'], cb_hr_den(), $idUser, true);
+    $date = $v['prvni_obj'];
+    $stmt = $db->prepare('SELECT MIN(datum_reportu) AS prvni FROM reporty_is WHERE id_pob = ?');
+    $stmt->bind_param('i', $idPob); $stmt->execute();
+    $first = $stmt->get_result()->fetch_assoc()['prvni'] ?? null;
+    $stmt->close();
+    if ($first !== null && ($date === null || $date > $first)) {
+        throw new CbUserVisibleException('Datum otevření nesmí skrýt již uložené reporty. Nejstarší report je z ' . (new DateTimeImmutable($first))->format('j. n. Y') . '.');
+    }
+    $stmt = $db->prepare('UPDATE pobocka SET prvni_obj = ? WHERE id_pob = ?');
+    $stmt->bind_param('si', $date, $idPob); $stmt->execute(); $stmt->close();
+}
+
 // Prida novou pobocku vcetne kontaktu a zaviraci doby.
 function cb_provoz_nastaveni_pridat(mysqli $db, array $data, int $idUser): string
 {
@@ -230,11 +270,13 @@ function cb_provoz_nastaveni_pridat(mysqli $db, array $data, int $idUser): strin
     $v = cb_provoz_nastaveni_validace($data);
     $db->begin_transaction();
     try {
+        $db->query('SELECT id_oblast_prace FROM cis_oblast_prace ORDER BY id_oblast_prace FOR UPDATE')->free();
         $stmt = $db->prepare("INSERT INTO pobocka (id_firma, kod, nazev, ulice, mesto, oblast, psc, zadal, aktivni, pob_color, end_po, end_ut, end_st, end_ct, end_pa, end_so, end_ne) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, '#808080', ?, ?, ?, ?, ?, ?, ?)");
         $stmt->bind_param('isssssiisssssss', $idFirma, $v['kod'], $v['nazev'], $v['ulice'], $v['mesto'], $v['oblast'], $v['psc'], $idUser, $v['times']['end_po'], $v['times']['end_ut'], $v['times']['end_st'], $v['times']['end_ct'], $v['times']['end_pa'], $v['times']['end_so'], $v['times']['end_ne']);
         $stmt->execute();
         $idPob = (int)$db->insert_id;
         $stmt->close();
+        cb_provoz_nastaveni_uloz_otevreni_oblast($db, $idPob, $v, $idUser);
         cb_provoz_nastaveni_uloz_kontakty($db, $idPob, $idUser, $v['email'], $v['telefon']);
         cb_provoz_nastaveni_log($idPob, 'pridani');
         $db->commit();
@@ -261,6 +303,7 @@ function cb_provoz_nastaveni_ulozit(mysqli $db, array $data, int $idUser): strin
     $v = cb_provoz_nastaveni_validace($data);
     $db->begin_transaction();
     try {
+        cb_provoz_nastaveni_uloz_otevreni_oblast($db, $idPob, $v, $idUser);
         $stmt = $db->prepare('UPDATE pobocka SET kod = ?, nazev = ?, ulice = ?, mesto = ?, oblast = ?, psc = ?, zadal = ?, zadano = NOW(), end_po = ?, end_ut = ?, end_st = ?, end_ct = ?, end_pa = ?, end_so = ?, end_ne = ? WHERE id_pob = ?');
         $stmt->bind_param('sssssiisssssssi', $v['kod'], $v['nazev'], $v['ulice'], $v['mesto'], $v['oblast'], $v['psc'], $idUser, $v['times']['end_po'], $v['times']['end_ut'], $v['times']['end_st'], $v['times']['end_ct'], $v['times']['end_pa'], $v['times']['end_so'], $v['times']['end_ne'], $idPob);
         $stmt->execute();

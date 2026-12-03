@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Overuje pristup k obsazeni podle vlastni publikovane smeny, filtry i menu. Volba --db provede pouze SELECT nad CTE s fiktivnimi daty v lokalni DB. */
+/* Ověřuje přístup k obsazení podle vlastního uloženého plánu, přednost zveřejněného IS týdne, filtry a menu. Volba --db provede pouze SELECT nad CTE s fiktivními daty v lokální DB. */
 if (PHP_SAPI!=='cli') exit;
 require_once __DIR__.'/../../smeny/sm_lib/sm_verejne.php';
 require_once __DIR__.'/../../smeny/sm_lib/sm_verejne_filtry.php';
@@ -70,6 +70,7 @@ if (in_array('--db',$argv,true)) {
     $fixture="WITH smeny_rozpis AS (
         SELECT 1 id_smeny_rozpis,'2026-11-30' tyden_od,1 id_pob,2 zverejnena_verze
         UNION ALL SELECT 2,'2026-11-30',2,2 UNION ALL SELECT 3,'2026-11-30',3,2
+        UNION ALL SELECT 4,'2026-11-30',4,NULL UNION ALL SELECT 5,'2026-11-30',5,1
     ), smeny_smena AS (
         SELECT 101 id_smeny_smena,1 id_smeny_rozpis,2 verze,10 id_person,1 id_slot,'2026-11-30 10:00:00' zacatek,'2026-11-30 14:00:00' konec
         UNION ALL SELECT 102,1,2,20,2,'2026-11-30 08:00:00','2026-11-30 12:00:00'
@@ -83,8 +84,17 @@ if (in_array('--db',$argv,true)) {
         UNION ALL SELECT 110,1,3,11,1,'2026-11-30 10:00:00','2026-11-30 14:00:00'
         UNION ALL SELECT 111,1,1,12,1,'2026-11-30 10:00:00','2026-11-30 14:00:00'
         UNION ALL SELECT 112,1,2,90,2,'2026-12-01 02:00:00','2026-12-01 04:00:00'
-    ), hr_person AS (SELECT DISTINCT id_person,id_person id_user FROM smeny_smena),
-    pobocka AS (SELECT 1 id_pob,'Pobočka 1' nazev UNION ALL SELECT 2,'Pobočka 2' UNION ALL SELECT 3,'Pobočka 3'),
+        UNION ALL SELECT 113,4,1,211,1,'2026-11-30 10:00:00','2026-11-30 14:00:00'
+    ), smeny_plan AS (
+        SELECT '2026-11-30' start_day,'2026-11-30' datum,4 id_pob,1210 id_user,1 id_slot,'10:00:00' cas_od,'17:00:00' cas_do,1 zdroj
+        UNION ALL SELECT '2026-11-30','2026-11-30',4,1220,2,'18:00:00','02:00:00',1
+        UNION ALL SELECT '2026-11-30','2026-12-01',4,1230,1,'10:00:00','17:00:00',1
+        UNION ALL SELECT '2026-11-30','2026-11-30',1,11,1,'10:00:00','17:00:00',1
+        UNION ALL SELECT '2026-11-30','2026-11-30',5,1240,1,'10:00:00','17:00:00',1
+    ), hr_person AS (SELECT DISTINCT id_person,id_person id_user FROM smeny_smena
+        UNION ALL SELECT 210,1210 UNION ALL SELECT 220,1220 UNION ALL SELECT 230,1230 UNION ALL SELECT 240,1240),
+    pobocka AS (SELECT 1 id_pob,'Pobočka 1' nazev UNION ALL SELECT 2,'Pobočka 2' UNION ALL SELECT 3,'Pobočka 3'
+        UNION ALL SELECT 4,'Pobočka 4' UNION ALL SELECT 5,'Pobočka 5'),
     cis_slot AS (SELECT 1 id_slot,'Pizzař' slot UNION ALL SELECT 2,'Kurýr' UNION ALL SELECT 6,'Zdobič'),
     hr_osobni_udaje AS (SELECT id_person,id_person id_osobni_udaje,1 platny,'Jméno' jmeno,CONCAT('Osoba ',id_person) prijmeni,'' druhe_jmeno,'' titul_za FROM hr_person) ";
     try {
@@ -105,6 +115,21 @@ if (in_array('--db',$argv,true)) {
         over(in_array(50,array_map('intval',array_column($actual,'id_person')),true),'SQL: vedeni vidi sirsi pobocku i vlastni smeny mimo ni');
         $actual=cb_smeny_verejne_obsazeni($db,'2026-11-30',999,[1=>['nazev'=>'Pobočka 1']]);
         over(in_array(40,array_map('intval',array_column($actual,'id_person')),true),'SQL: vedeni vidi take dny bez vlastni smeny');
+        // Stejný dotaz musí obsloužit starý uložený plán bez API a bez zvláštní pobočky či data.
+        $broad=false;
+        $actual=cb_smeny_verejne_obsazeni($db,'2026-11-30',210,[]);
+        over(array_map('intval',array_column($actual,'id_person'))===[210,220],'SQL: vlastní stará směna povolí kolegy jen v témže dni');
+        over((new DateTimeImmutable($actual[1]['konec']))->format('Y-m-d H:i:s')==='2026-12-01 02:00:00','SQL: stará noční směna zachová datum konce');
+        $own=cb_smeny_verejne_smeny($db,'2026-11-30',210,[],false);
+        over(count($own)===1 && (int)$own[0]['zdroj']===1 && $own[0]['id_smeny_smena']===null,'SQL: Mé směny čtou starý plán pod HR osobou, nikoli odlišným ID účtu');
+        over(cb_smeny_verejne_osobni_pobocky($db,210,'2026-11-30','2026-12-07',false)===[4=>'Pobočka 4'],'SQL: starý plán doplní vlastní pobočku filtru');
+        over(cb_smeny_verejne_smeny($db,'2026-11-30',11,[],false)===[],'SQL: zveřejněný týden IS potlačí staré směny celé pobočky');
+        over(cb_smeny_verejne_smeny($db,'2026-11-30',240,[],false)===[],'SQL: i prázdná zveřejněná verze IS potlačí starý plán');
+        over(cb_smeny_verejne_smeny($db,'2026-11-30',211,[],false)===[],'SQL: pracovní interní kopie se nezveřejní místo uloženého plánu');
+        over(cb_smeny_verejne_obsazeni($db,'2026-11-30',999,[])===[],'SQL: uložený plán nezpřístupní obsazení člověku bez vlastní směny');
+        $broad=true;
+        $actual=cb_smeny_verejne_obsazeni($db,'2026-11-30',999,[4=>['nazev'=>'Pobočka 4'],5=>['nazev'=>'Pobočka 5']]);
+        over(array_map('intval',array_column($actual,'id_person'))===[210,220,230],'SQL: vedení čte celý starý týden, ale ne plán nahrazený prázdnou publikací');
     } finally { $db->rollback(); $db->close(); }
 }
 echo 'OK: '.$checks." kontrol\n";

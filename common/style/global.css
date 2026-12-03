@@ -7,7 +7,7 @@
  * Hlavička má zarovnané názvy a nejvýše dva osobní štítky; širší tabulka směn pojme jména zaměstnanců.
  * HelpDesk zobrazuje počet nových tiketů samostatným červeným kolečkem vpravo dole.
  * Vlastní profil odděluje údaje pro čtení od formulářů přihlašovacího účtu IS.
- * Veřejné info zobrazuje všechny platné zprávy v kompaktních kartách pod sebou; červená patří pouze Nařízení.
+ * Veřejné info zvýrazňuje nepřečtené zprávy červeně a pulzujícím potvrzením; druhy v archivu mají vlastní barvy.
  * Archiv sdělení zarovnává nadpisy, autory a počty do stálých sloupců; ovládání detailu je vpravo.
  * Formulář Veřejného info má úzké volby s popisky vlevo nad obsahem a vyšší ručně zvětšitelné pole; správní archiv šetří svislé místo.
  * Trvalý obal PP drží systémové info v celé šířce pracovní plochy, s 5px mezerou před obsahem modulu.
@@ -1561,8 +1561,8 @@ align-items:center;
 .cb_restia_warning{flex:0 0 auto;margin:10px 10px 0;padding:10px 12px;border:1px solid var(--clr_cervena);border-radius:6px;background:var(--clr_ruzova_2);color:var(--clr_cervena);font-size:14px;line-height:1.4;font-weight:600;}
 .cb_workspace[hidden],.cb_system_info[hidden]{display:none!important;}
 /* Výjimečně více dlouhých zpráv nesmí vytlačit obsah modulu ani skrýt poslední potvrzení. */
-/* Karta lícuje s PP na obou stranách; spodní odsazení odděluje oznámení od obsahu modulu. */
-.cb_system_info{flex:0 0 auto;min-width:0;padding:10px 0 5px;max-height:60%;overflow:auto;}
+/* Horní mezeru již zajišťuje hlavní mřížka; spodní odsazení odděluje oznámení od obsahu modulu. */
+.cb_system_info{flex:0 0 auto;min-width:0;padding:0 0 5px;max-height:60%;overflow:auto;}
 .cb_workspace>.pp{grid-area:auto;flex:1 1 0;min-height:0;height:auto;}
 .pp{
   grid-area:pp;
@@ -1997,7 +1997,8 @@ align-items:center;
 .sd_kind_2{--sd-accent:#648d85;}
 .sd_kind_3{--sd-accent:#a18b5b;}
 .sd_kind_4{--sd-accent:#778ba1;}
-.sd_banner{display:grid;grid-template-columns:fit-content(160px) minmax(0,1fr) max-content;grid-template-areas:"author content actions";align-items:start;gap:10px;background:color-mix(in srgb,var(--cb-bg-panel) 95%,var(--sd-accent) 5%);border:1px solid color-mix(in srgb,var(--cb-border) 82%,var(--sd-accent) 18%);border-left:3px solid var(--sd-accent);border-radius:6px;padding:8px 10px;min-width:0;}
+/* Nepřečtená karta má červené upozornění bez ohledu na druh sdělení. */
+.sd_banner{--sd-accent:var(--clr_cervena);display:grid;grid-template-columns:fit-content(160px) minmax(0,1fr) max-content;grid-template-areas:"author content actions";align-items:start;gap:10px;background:color-mix(in srgb,var(--cb-bg-panel) 90%,var(--sd-accent) 10%);border:1px solid color-mix(in srgb,var(--cb-border) 60%,var(--sd-accent) 40%);border-left:3px solid var(--sd-accent);border-radius:6px;padding:8px 10px;min-width:0;}
 .sd_archive_head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
 .sd_banner_heading{grid-area:author;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;}
 .sd_banner_author{font-size:var(--cb-font-12);overflow-wrap:anywhere;}
@@ -2008,7 +2009,7 @@ align-items:center;
 .sd_banner_date{white-space:nowrap;}
 .sd_banner_actions{grid-area:actions;justify-self:end;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;gap:8px;}
 .sd_title{font-size:var(--cb-font-16);font-weight:600;color:var(--cb-text-main);margin:0 0 8px;}
-.sd_banner .sd_title{font-size:var(--cb-font-14);font-weight:600;color:var(--cb-text-main);margin:0 0 3px;overflow-wrap:anywhere;}
+.sd_banner .sd_title{font-size:var(--cb-font-14);font-weight:600;color:var(--sd-accent);margin:0 0 3px;overflow-wrap:anywhere;}
 .sd_banner_identity>.sd_meta{margin:0;overflow-wrap:anywhere;}
 .sd_banner_identity>.sd_meta:empty{display:none;}
 .sd_banner_date{margin:0;}
@@ -2017,10 +2018,14 @@ align-items:center;
 .sd_meta{font-size:var(--cb-font-12);font-weight:400;color:var(--cb-text-muted);}
 .sd_button{font-family:Arial,Helvetica,sans-serif;font-size:var(--cb-font-14);font-weight:600;color:var(--cb-text-main);background:var(--cb-bg-control-hover);border:1px solid var(--cb-border);border-radius:5px;padding:5px 9px;cursor:pointer;}
 .sd_button:disabled{cursor:default;opacity:.6;}
-/* Vlastní klidné potvrzení každé zprávy nezvětšuje výšku ani nepřebírá význam Nařízení. */
-.sd_banner_actions>.sd_button{box-sizing:border-box;min-width:70px;min-height:30px;padding:4px 10px;border-radius:5px;font-size:var(--cb-font-12);font-weight:400;line-height:1.4;white-space:nowrap;}
-.sd_banner_actions>.sd_button:hover{background:var(--cb-bg-control);}
+/* Pulz mění pouze barvu, neposouvá kartu a při odesílání potvrzení se zastaví. */
+.sd_banner_actions>.sd_button{box-sizing:border-box;min-width:70px;min-height:30px;padding:4px 10px;border-radius:5px;font-size:var(--cb-font-12);font-weight:600;line-height:1.4;white-space:nowrap;color:#fff;background:var(--clr_cervena);border-color:var(--clr_cervena);animation:sd_potvrzeni_pulz 1.6s ease-in-out infinite;}
+.sd_banner_actions>.sd_button:hover{background:var(--clr_cervena);animation:none;}
+.sd_banner_actions>.sd_button:disabled{animation:none;}
 .sd_banner_actions>.sd_button:focus-visible{outline:2px solid var(--sd-accent);outline-offset:2px;}
+@keyframes sd_potvrzeni_pulz{0%,100%{background-color:var(--clr_cervena);}50%{background-color:var(--clr_cervena_2);}}
+/* Nastavení omezeného pohybu zachová červené potvrzení bez animace. */
+@media(prefers-reduced-motion:reduce){.sd_banner_actions>.sd_button{animation:none;}}
 .sd_status{font-size:var(--cb-font-12);color:var(--cb-text-main);margin:6px 0;overflow-wrap:anywhere;}
 .sd_status:empty{display:none;}
 .sd_admin{max-width:1000px;}

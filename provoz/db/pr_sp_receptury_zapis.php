@@ -1,5 +1,5 @@
 <?php
-// Jediný zápis Spotřeby surovin: pobočkové verze receptur od budoucího dne v jedné transakci.
+// Transakcni zapis pobockovych verzi receptur od budouciho dne; zavozovy kalendar ma vlastni editor.
 declare(strict_types=1);
 require_once __DIR__ . '/../lib/pr_sp_receptury.php';
 require_once __DIR__ . '/../lib/pr_sp_pristup.php';

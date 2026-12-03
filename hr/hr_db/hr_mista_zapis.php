@@ -8,37 +8,12 @@ require_once __DIR__ . '/../hr_lib/hr_audit.php';
 require_once __DIR__ . '/hr_zamestnanci_pristup.php';
 require_once __DIR__ . '/hr_pracoviste_historie.php';
 require_once __DIR__ . '/../../common/lib/hr_pracoviste_main.php';
+require_once __DIR__ . '/../../common/lib/hr_pobocka_oblast.php';
 
-// Po zmene overime kazdou hranici ucinnosti, ne jen dnesni stav; intervaly jsou uzavrene vcetne posledniho dne.
+// Sdilena kontrola chrani stejnou casovou osu v HR i pri zmene oblasti z Provozu.
 function hr_mista_over_casovou_osu(mysqli $db, int $idPerson, string $od): void
 {
-    $dates=[$od=>true];
-    foreach (['hr_misto_vykonu_prace','hr_pracoviste_main','hr_slot','hr_funkce'] as $table) {
-        $stmt=$db->prepare("SELECT platnost_od,platnost_do FROM $table WHERE id_person=? AND platny=1");
-        $stmt->bind_param('i',$idPerson); $stmt->execute();
-        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
-            if (!empty($row['platnost_od']) && $row['platnost_od']>=$od) $dates[$row['platnost_od']]=true;
-            if (!empty($row['platnost_do']) && $row['platnost_do']>=$od && $row['platnost_do']<'9999-12-31') {
-                $dates[(new DateTimeImmutable($row['platnost_do']))->modify('+1 day')->format('Y-m-d')]=true;
-            }
-        }
-        $stmt->close();
-    }
-    // Budouci presun pobocky mezi oblastmi je rovnez hranici pokryti MAIN.
-    $result=$db->query('SELECT platnost_od,platnost_do FROM pobocka_oblast_prace WHERE platny=1 AND zruseno IS NULL');
-    foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
-        if ($row['platnost_od']>=$od) $dates[$row['platnost_od']]=true;
-        if ($row['platnost_do']!==null && $row['platnost_do']>=$od && $row['platnost_do']<'9999-12-31') {
-            $dates[(new DateTimeImmutable($row['platnost_do']))->modify('+1 day')->format('Y-m-d')]=true;
-        }
-    }
-    $result->free(); ksort($dates);
-    foreach (array_keys($dates) as $date) {
-        $errors=cb_hr_zarazeni_chyby($db,$idPerson,$date);
-        // Rozpracovana karta bez slotu i pozice musi jit doplnovat po blocich; rozpor existujicich vazeb nepovolime.
-        $errors=array_values(array_diff($errors,['Chybí pracovní slot nebo manažerská pozice.']));
-        if ($errors!==[]) throw new CbUserVisibleException('Chyba od '.(new DateTimeImmutable($date))->format('d.m.Y').': '.implode(' ',$errors));
-    }
+    cb_hr_mista_over_casovou_osu($db, $idPerson, $od);
 }
 
 // Vstupni ID overujeme jako mnozinu, bez ztraty hodnot a bez vynuceni jedine MAIN.

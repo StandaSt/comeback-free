@@ -2,6 +2,7 @@
 // Pripravuje denni reporty vcetne rozpracovanych starsich dnu, historii a prehled s uzaverkou v 05:00; rozsah sdili mista vykonu prace a mnozinu MAIN.
 // Právo 223 ruší pobočkové omezení podle MAIN a míst práce pouze uvnitř vlastní firmy.
 // Pobočky a očekávané reportové dny zahrnuje až od první objednávky; NULL zůstává mimo reporty.
+// Také seznam chybějících reportů u formuláře vyžaduje jen dny od otevření konkrétní pobočky včetně.
 // Zpožděné vlastní rozvozy zahrnují už přesně pět minut po slíbeném doručení.
 // MT je prumer cookingTimeMinutes nad 4 minuty; storna bez zaznamenaneho dokonceni pripravy se nezahrnuji.
 declare(strict_types=1);
@@ -217,6 +218,7 @@ function cb_denni_report_has_active_branch_report(mysqli $conn, int $idPob, stri
     return $exists;
 }
 
+// Upozorneni u formulare sdili povinne reportove dny s prehledem a CRONem pro kazdou pobocku.
 function cb_denni_report_missing_notice_dates(
     mysqli $conn,
     int $idPob,
@@ -265,7 +267,8 @@ function cb_denni_report_missing_notice_dates(
     $missingDates = [];
     for ($dateDt = $fromDt; $dateDt <= $toDt; $dateDt = $dateDt->modify('+1 day')) {
         $date = $dateDt->format('Y-m-d');
-        if (!isset($savedDates[$date]) && !isset($closedDates[$date])) {
+        if (!isset($savedDates[$date]) && !isset($closedDates[$date])
+            && cb_pobocka_provoz_report_required($idPob, $date, $conn)) {
             $missingDates[] = $date;
         }
     }

@@ -10,7 +10,7 @@
 /* Historie Franty ma vlastni jednoúčelovy styl. */
 @import url("ai_analytik_historie.css");
 
-/* Rozcestnik a formulare nastaveni pobocek pod pravem 217. */
+/* Nastaveni pobocek: adresa v prvnim radku, kontakty, otevreni a pracovni oblast ve druhem. */
 .provoz_settings_hub{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,320px));gap:10px;padding:10px}
 .provoz_settings_tile{display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid var(--cb-border);border-radius:8px;background:var(--cb-bg-panel);color:var(--cb-text-main);text-decoration:none}
 .provoz_settings_tile:hover{border-color:var(--clr_modra_6)}
@@ -20,10 +20,21 @@
 .provoz_branch_add,.provoz_branch_card{margin:7px 10px;border:1px solid var(--cb-border);border-radius:7px;background:var(--cb-bg-panel)}
 .provoz_branch_add>summary,.provoz_branch_card>summary{padding:7px 10px;cursor:pointer}.provoz_branch_add>form,.provoz_branch_card>form{padding:0 10px 7px}
 .provoz_branch_card>summary{display:flex;align-items:center;justify-content:space-between;gap:10px}.provoz_branch_card>summary em{font-style:normal;font-size:var(--cb-font-11);color:#17652b}.provoz_branch_card.is-inactive{opacity:.72}.provoz_branch_card.is-inactive>summary em{color:var(--cb-text-muted)}
-.provoz_branch_company{display:flex;flex-direction:column;gap:2px;max-width:420px;margin-bottom:6px}.provoz_branch_fields{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px 7px}.provoz_branch_fields label{display:flex;flex-direction:column;gap:2px;min-width:0}.provoz_branch_field_code{grid-column:span 2}.provoz_branch_field_name{grid-column:span 3}.provoz_branch_field_street{grid-column:span 4}.provoz_branch_field_city{grid-column:span 3}.provoz_branch_field_area,.provoz_branch_field_postcode{grid-column:span 2}.provoz_branch_field_contacts{grid-column:span 4}.provoz_branch_fields>label>input,.provoz_branch_company select,.provoz_branch_hours select{box-sizing:border-box;width:100%;min-height:26px;padding:3px 5px;border:1px solid var(--cb-border);border-radius:4px;background:var(--cb-bg-control);color:var(--cb-text-main);font:inherit}
-.provoz_branch_contact_tags{display:flex;align-items:center;gap:4px;min-height:26px;overflow-x:auto}.provoz_branch_contact_tag{box-sizing:border-box;width:150px;min-width:120px;height:26px;padding:2px 8px;border:1px solid var(--cb-border);border-radius:13px;background:var(--cb-bg-control);color:var(--cb-text-main);font:inherit}.provoz_branch_contact_tag.is-email{width:215px}.provoz_branch_contact_tag.is-new{border-style:dashed;color:var(--cb-text-muted)}
+.provoz_branch_company{display:flex;flex-direction:column;gap:2px;max-width:420px;margin-bottom:6px}
+.provoz_branch_fields{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:5px 7px}
+.provoz_branch_fields label{display:flex;flex-direction:column;gap:2px;min-width:0}
+.provoz_branch_field_code,.provoz_branch_field_area{grid-column:span 3}
+.provoz_branch_field_name,.provoz_branch_field_city{grid-column:span 5}
+.provoz_branch_field_street{grid-column:span 6}.provoz_branch_field_postcode{grid-column:span 2}
+.provoz_branch_field_contacts.is-phone{grid-column:span 7}.provoz_branch_field_contacts.is-email{grid-column:span 9}
+.provoz_branch_field_opened,.provoz_branch_field_region{grid-column:span 4}
+.provoz_branch_fields>label>input,.provoz_branch_fields>label>select,.provoz_branch_company select,.provoz_branch_hours select{box-sizing:border-box;width:100%;min-width:0;min-height:26px;padding:3px 5px;border:1px solid var(--cb-border);border-radius:4px;background:var(--cb-bg-control);color:var(--cb-text-main);font:inherit}
+/* Kontakt se nezmensuje pod citelnou sirku; dalsi vstup muze pokracovat na dalsim radku. */
+.provoz_branch_contact_tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:26px}
+.provoz_branch_contact_tag{box-sizing:border-box;flex:0 0 145px;width:145px;max-width:100%;min-width:0;height:26px;padding:2px 8px;border:1px solid var(--cb-border);border-radius:13px;background:var(--cb-bg-control);color:var(--cb-text-main);font:inherit}
+.provoz_branch_contact_tag.is-email{flex-basis:245px;width:245px}.provoz_branch_contact_tag.is-new{flex:1 1 105px;width:105px;border-style:dashed;color:var(--cb-text-muted)}
 .provoz_branch_hours{margin:6px 0;padding:4px 6px;border:1px solid var(--cb-border);border-radius:5px}.provoz_branch_hours legend{padding:0 4px}.provoz_branch_hours>label{display:inline-flex;flex-direction:column;gap:2px;min-width:106px;margin:2px}.provoz_branch_time{display:flex;align-items:center;gap:2px}.provoz_branch_time b{font-weight:400}.provoz_branch_actions{display:flex;justify-content:space-between;gap:8px}.provoz_settings_primary,.provoz_settings_secondary{padding:4px 8px;border:1px solid var(--cb-border);border-radius:4px;cursor:pointer}.provoz_settings_primary{background:var(--clr_modra_6);color:#fff}.provoz_settings_secondary{background:var(--cb-bg-control);color:var(--cb-text-main)}
-@media (max-width:900px){.provoz_branch_field_code,.provoz_branch_field_postcode{grid-column:span 3}.provoz_branch_field_name,.provoz_branch_field_city,.provoz_branch_field_area{grid-column:span 4}.provoz_branch_field_street{grid-column:span 5}.provoz_branch_field_contacts{grid-column:span 6}}
+@media (max-width:1100px){.provoz_branch_fields{grid-template-columns:repeat(12,minmax(0,1fr))}.provoz_branch_field_code,.provoz_branch_field_area,.provoz_branch_field_postcode{grid-column:span 2}.provoz_branch_field_name,.provoz_branch_field_city{grid-column:span 3}.provoz_branch_field_street{grid-column:span 4}.provoz_branch_field_contacts.is-phone,.provoz_branch_field_contacts.is-email{grid-column:span 6}.provoz_branch_field_opened,.provoz_branch_field_region{grid-column:span 3}}
 @media (max-width:760px){.provoz_branch_fields{grid-template-columns:1fr}.provoz_branch_fields>label{grid-column:auto}.provoz_branch_hours>label{min-width:calc(50% - 10px)}}
 
 /* Dva rady prehledu: objednavky nahore, reporty a aktivni uzivatele dole. */

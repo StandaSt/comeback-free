@@ -1,6 +1,7 @@
 /* Samostatny E-mail se zapojuje s vlastnim pravem 800 a udalostmi navigace.
 
  * Ucel souboru: Ridi klientskou navigaci mezi moduly a internimi strankami aplikace.
+ * Starý import Směn už nekontroluje ani nevolá; denní report pokračuje přes společnou kontrolu Restie.
  * Soubecne nacteni stejne hlida promenna moduleLoadRunning.
  * Sdileny zamek operaci blokuje dalsi ovladani i navigaci do dokonceni vsech drzitelu.
  * Výběr týdnů je přímo ve stránkách Směn; navigace zachovává jejich parametry i po AJAX výměně obsahu.
@@ -15,6 +16,8 @@
  * Načítání pojmenovává modul i stránku ze serverového menu; fáze popisuje skutečný požadavek a čas znamená pouze uplynulé čekání.
  * Modul ukoly pouziva verejne oznaceni Co-Tym bez zmeny navigacniho klice.
  * Výslovně označené čtecí filtry obnovují PP bez mezilehlého loaderu a bez nového načítání celé aplikace.
+ * Loader Restie prubezne uchovava dokoncene pobocky a zobrazuje jejich skutecne serverove casy.
+ * Po nacteni stranky zustava dokonceny prehled Restie tri sekundy citelny bez blokovani ovladani.
  */
 (function(){
   'use strict';
@@ -39,6 +42,7 @@
   var currentShellKey = makeShellKey(activeMainModule, initialParams);
   var moduleLoadRunning = false;
   var pageLoaderTimer = 0;
+  var restiaLoaderResultTimer = 0;
   var pageBusyHandles = [];
   var pageBusyHandleSequence = 0;
   var pageBusyLoaderTimer = 0;
@@ -219,6 +223,62 @@
     detailNode.textContent = String(text || '').trim();
   }
 
+  // Seznam je samostatny od aktualni faze nacitani stranky, aby hotove pobocky nezmizely pred vymenou PP.
+  function setRestiaLoaderProgress(progress) {
+    var loader = root.querySelector('.pp .cb_page_loader');
+    if (!(loader instanceof HTMLElement) || !Array.isArray(progress.branches) || !progress.branches.length) return;
+    loader.classList.add('cb_page_loader--restia');
+    var list = loader.querySelector('.cb_page_loader_branches');
+    if (!list) {
+      list = document.createElement('div');
+      list.className = 'cb_page_loader_branches';
+      loader.insertBefore(list, loader.querySelector('.cb_page_loader_detail'));
+    }
+    list.replaceChildren();
+    progress.branches.forEach(function (branch) {
+      var row = document.createElement('div');
+      row.className = 'cb_page_loader_branch';
+      row.dataset.status = branch.status;
+      var name = String(branch.name || '');
+      var seconds = (Math.max(0, Number(branch.elapsed_ms) || 0) / 1000).toFixed(2).replace('.', ',');
+      if (branch.status === 'done') row.textContent = name + ' aktualizováno za ' + seconds + ' sec.';
+      else if (branch.status === 'error') row.textContent = name + ' – aktualizace selhala po ' + seconds + ' sec.';
+      else row.textContent = 'Aktualizuji objednávky ' + name;
+      list.appendChild(row);
+    });
+    setPageLoaderDetail('');
+  }
+
+  // Dalsi navigace uklidi stary vysledek i jeho casovac, aby nezustal nad jinou strankou.
+  function removeRestiaLoaderResult() {
+    window.clearTimeout(restiaLoaderResultTimer);
+    restiaLoaderResultTimer = 0;
+    root.querySelectorAll('.cb_page_loader--result').forEach(function (loader) { loader.remove(); });
+    root.querySelectorAll('.pp.has-restia-result').forEach(function (pp) { pp.classList.remove('has-restia-result'); });
+  }
+
+  // Vymena PP probehne ihned; do nove PP se presune jen hotovy seznam na dalsi tri sekundy.
+  function showRestiaLoaderResult(loader, pp) {
+    if (!(loader instanceof HTMLElement) || !loader.querySelector('.cb_page_loader_branch')
+      || loader.querySelector('[data-status="running"]')) return;
+    removeRestiaLoaderResult();
+    var title = loader.querySelector('.cb_page_loader_text');
+    if (title) title.textContent = loader.querySelector('[data-status="error"]')
+      ? 'Aktualizace Restie dokončena s chybou' : 'Aktualizace Restie dokončena';
+    var detail = loader.querySelector('.cb_page_loader_detail');
+    if (detail) detail.textContent = '';
+    var time = loader.querySelector('.cb_page_loader_time');
+    if (time) time.remove();
+    loader.classList.add('cb_page_loader--result');
+    pp.classList.add('has-restia-result');
+    pp.appendChild(loader);
+    restiaLoaderResultTimer = window.setTimeout(function () {
+      loader.remove();
+      pp.classList.remove('has-restia-result');
+      restiaLoaderResultTimer = 0;
+    }, 3000);
+  }
+
   function loaderText(moduleName, params) {
     var names = {provoz:'Provoz', hr:'HR', smeny:'Směny', ukoly:'Co-Tým', helpdesk:'HelpDesk', administrace:'Administrace', co_link:'Co-Link', email:'E-mail'};
     var template = document.querySelector('template[data-cb-module-menu="'+moduleName+'"]');
@@ -299,6 +359,7 @@
     return page === '' || page === 'dashboard' || page === 'prehled' || page === 'denni_report' || page === 'objednavky';
   }
 
+  // Pred otevrenim zavisle stranky sleduje Restii a prubeh drzi ve stejnem loaderu az do nacteni PP.
   function ensureRestiaBeforeProvoz(moduleName, params){
     if (moduleName !== 'provoz' || !provozPageNeedsRestia(params)) {
       return Promise.resolve(null);
@@ -310,8 +371,11 @@
       return Promise.resolve(null);
     }
 
+    var loader = root.querySelector('.pp .cb_page_loader');
+    if (loader instanceof HTMLElement) loader.classList.add('cb_page_loader--restia');
     return window.CB_RESTIA.run({
-      moduleName: 'provoz'
+      moduleName: 'provoz',
+      onProgress: setRestiaLoaderProgress
     });
   }
 
@@ -470,6 +534,7 @@
       cancelable: true,
       detail: { module: moduleName, params: params instanceof URLSearchParams ? params.toString() : '' }
     }))) return false;
+    removeRestiaLoaderResult();
     var sourceMainModule = activeMainModule;
     var moduleChanged = moduleName !== activeMainModule;
     moduleLoadRunning = true;
@@ -531,7 +596,9 @@
           }
           setRootModule(moduleName);
           stopPageLoaderTimer();
+          var restiaLoader = root.querySelector('.pp .cb_page_loader--restia');
           var nextPp=replaceModuleContent(html,moduleChanged);
+          showRestiaLoaderResult(restiaLoader, nextPp);
           activateMenuPage(root.querySelector('.blok_menu'),nextPp.dataset.page||'');
           currentShellKey = requestedKey;
           document.dispatchEvent(new CustomEvent('cb:main-swapped'));
@@ -545,27 +612,29 @@
         });
     }
 
-    if (moduleName === 'provoz' && params instanceof URLSearchParams && params.get('page') === 'denni_report' && !isProductionDailyReport(params)) {
-      setPageLoaderDetail('Ověřuji stav plánovaných směn…');
-      fetchSmenyPlanState()
-        .catch(function(){
-          return false;
-        })
-        .then(function(showSmenyLoader){
-          setPageLoaderDetail('Ověřuji aktuálnost objednávek v Restii…');
-          return ensureRestiaBeforeProvoz(moduleName, params)
-            .then(function(){
-              return fetchModule(showSmenyLoader);
-            });
-        })
-        .catch(showModuleError)
-        .finally(function(){
-          moduleLoadRunning = false;
-          stopPageBusy(pageBusyHandle);
-        });
-      return;
-    }
-
+    // 2. 12. 2026: Kontrolu starého importu nevoláme; report obslouží následující společná větev.
+    //     if (moduleName === 'provoz' && params instanceof URLSearchParams && params.get('page') === 'denni_report' && !isProductionDailyReport(params)) {
+    //       setPageLoaderDetail('Ověřuji stav plánovaných směn…');
+    //       fetchSmenyPlanState()
+    //         .catch(function(){
+    //           return false;
+    //         })
+    //         .then(function(showSmenyLoader){
+    //           setPageLoaderDetail('Ověřuji aktuálnost objednávek v Restii…');
+    //           return ensureRestiaBeforeProvoz(moduleName, params)
+    //             .then(function(){
+    //               return fetchModule(showSmenyLoader);
+    //             });
+    //         })
+    //         .catch(showModuleError)
+    //         .finally(function(){
+    //           moduleLoadRunning = false;
+    //           stopPageBusy(pageBusyHandle);
+    //         });
+    //       return;
+    //     }
+    //
+    //
     if (moduleName === 'provoz' && provozPageNeedsRestia(params)) {
       setPageLoaderDetail('Ověřuji aktuálnost objednávek v Restii…');
       ensureRestiaBeforeProvoz(moduleName, params)

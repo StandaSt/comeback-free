@@ -1,13 +1,13 @@
 <?php
 declare(strict_types=1);
-/* Účel: Denní přehledy čte výhradně ze zveřejněných verzí IS; celé obsazení povolí v den a na pobočce vlastní směny nebo v dosavadním širším rozsahu vedení. Včetně osobních oznámení používá čtecí osobu, při přebrání práv zdrojového uživatele. */
+/* Účel: Denní přehledy čte ze společného plánu v DB s předností zveřejněného týdne IS; celé obsazení povolí v den a na pobočce vlastní směny nebo v dosavadním širším rozsahu vedení. Včetně osobních oznámení používá čtecí osobu, při přebrání práv zdrojového uživatele. */
 require_once __DIR__.'/../sm_lib/sm_verejne_prehled.php';
 $smAll=$smPage==='naplanovane_smeny';
 $smPublicWeekIndex=max(0,min(count($smPublicWeeks)-1,(int)($_GET['week']??0)));
 $smPublicWeek=$smPublicWeeks[$smPublicWeekIndex];
 $smReadWeek=$smPublicWeek;$smReadWeeks=$smPublicWeeks;$smReadPage=$smPage;
-// Zdroj obou denních přehledů je pevné pravidlo stránky, nelze ho vypnout parametrem URL.
-$smInternalOnly = true;
+// Oba přehledy i filtry používají stejný uložený plán; výběr zdroje neřídí URL a nevolá žádné API.
+$smInternalOnly = false;
 if ($smAll) $smPublicBranches=cb_smeny_verejne_rozsah($smDb);
 $smOwnBranches=cb_smeny_verejne_osobni_pobocky($smDb,$smPublicPerson,$smPublicWeeks[0]['start_day'],$smPublicWeeks[count($smPublicWeeks)-1]['start_day'],$smInternalOnly);
 $smPublicSlots=cb_smeny_sloty_ciselnik($smDb);
@@ -27,7 +27,7 @@ $smDetail=cb_smeny_oznameni_detail($smDb,$smDetailId,$smPublicPerson);
   <?php if($smPublicFlash): ?><p class="smeny_notice smeny_notice--<?= $smPublicFlash['type']==='success'?'success':'error' ?>"><?= h($smPublicFlash['text']) ?></p><?php endif; ?>
   <?php if($smPublicPerson<=0 && $smPublicBranches===[]): ?><p class="smeny_notice">Účet není propojený s osobou v HR.</p>
   <?php else: ?>
-    <?php if($smAll && $smPublicBranches===[]): ?><p class="smeny_notice">Celé obsazení vidíte na pobočkách a v provozních dnech, kdy máte vlastní zveřejněnou směnu.</p><?php endif; ?>
+    <?php if($smAll && $smPublicBranches===[]): ?><p class="smeny_notice">Celé obsazení vidíte na pobočkách a v provozních dnech, kdy máte vlastní směnu v uloženém plánu.</p><?php endif; ?>
     <?php require __DIR__.'/verejne_tabulka.php'; ?>
     <?php if(!$smAll): ?>
       <h2>K potvrzení</h2>

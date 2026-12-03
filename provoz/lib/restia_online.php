@@ -6,6 +6,8 @@ declare(strict_types=1);
  * Online import objednavek Restia pro modul Provoz.
  * Nacita objednavky po pobockach a dnech, uklada je do IS a vraci i dilci chyby pro planovac.
  * HTTP 502 opakuje jednou po dvou sekundach; adminovi hlasi az konecne selhani s pobockou a datem.
+ * Automaticky doplnuje chybejici dny od otevreni pobocky a eviduje prvni uplne nacteni dneska.
+ * Loaderu poskytuje poradi pobocek a jejich dobu zpracovani pres docasnou evidenci prubehu.
  */
 
 if (empty($GLOBALS['cb_restia_online_session_ready'])) {
@@ -18,6 +20,7 @@ require_once __DIR__ . '/../lib/format_datum_cas.php';
 require_once __DIR__ . '/../../common/config/secrets.php';
 require_once __DIR__ . '/../../common/lib/restia_access_exist.php';
 require_once __DIR__ . '/../lib/restia_client.php';
+require_once __DIR__ . '/restia_prubeh.php';
 require_once __DIR__ . '/../db/db_api_restia.php';
 require_once __DIR__ . '/../../common/db/zapis_log_chyby.php';
 
@@ -230,6 +233,7 @@ if (!function_exists('cb_restia_online_local_to_utc_z')) {
 }
 
 if (!function_exists('cb_restia_online_created_from_for_day')) {
+    /** Dnesek zkrati podle posledniho behu az po prvnim uspesnem nacteni celeho dosavadniho dne. */
     function cb_restia_online_created_from_for_day(mysqli $conn, int $idPob, string $date, array $dayRange): array
     {
         $fromDb = trim((string)($dayRange['from_db'] ?? ''));
@@ -241,6 +245,26 @@ if (!function_exists('cb_restia_online_created_from_for_day')) {
         }
 
         if ($date !== cb_restia_online_current_workday_date()) {
+            return $dayRange;
+        }
+
+        // Stare OK mohlo vzniknout jen z casti dneska; zkracujeme az po prokazanem nacteni od 08:00.
+        $stmt = $conn->prepare("SELECT 1 FROM obj_import
+            WHERE id_pob = ? AND typ_importu = 'online' AND stav = 'ok'
+              AND COALESCE(pocet_chyb, 0) = 0 AND datum_od = ? AND datum_do = ?
+              AND poznamka LIKE '% plny_den=1%' LIMIT 1");
+        if ($stmt === false) {
+            throw new RuntimeException('DB prepare selhal: kontrola uplneho nacteni dne.');
+        }
+        $stmt->bind_param('iss', $idPob, $fromDb, $toDb);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $hasFullImport = $result instanceof mysqli_result && $result->num_rows > 0;
+        if ($result instanceof mysqli_result) {
+            $result->free();
+        }
+        $stmt->close();
+        if (!$hasFullImport) {
             return $dayRange;
         }
 
@@ -650,7 +674,8 @@ if (!function_exists('cb_restia_online_last_imported_workday_date')) {
 }
 
 if (!function_exists('cb_restia_online_import_dates')) {
-    function cb_restia_online_import_dates(mysqli $conn, int $idPob, string $currentDate): array
+    /** Zachova bezne navazani a prida i mezery od otevreni, ktere posledni dnesni import muze zakryt. */
+    function cb_restia_online_import_dates(mysqli $conn, int $idPob, string $currentDate, string $firstDate = ''): array
     {
         $currentDate = cb_restia_online_normalize_ymd($currentDate);
         $startDate = cb_restia_online_last_imported_workday_date($conn, $idPob);
@@ -691,6 +716,40 @@ if (!function_exists('cb_restia_online_import_dates')) {
             $date = cb_restia_online_next_date($date);
         }
 
+        $firstDate = cb_restia_online_normalize_ymd($firstDate);
+        if ($firstDate !== '' && $firstDate < $currentDate) {
+            // Historie uz pokryva dany den. Online den je uzavreny az po jeho konci,
+            // jinak mohlo jit jen o prubezne stazeni pred vznikem dalsich objednavek.
+            $stmt = $conn->prepare("SELECT typ_importu, datum_od, datum_do, dokonceno
+                FROM obj_import WHERE id_pob = ? AND stav = 'ok'
+                  AND COALESCE(pocet_chyb, 0) = 0 AND typ_importu IN ('historie', 'online')
+                  AND datum_od >= ? AND datum_od < ?");
+            if ($stmt === false) {
+                throw new RuntimeException('DB prepare selhal: kontrola chybejicich dni.');
+            }
+            $stmt->bind_param('iss', $idPob, $firstDate, $currentDate);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $covered = [];
+            while ($row = $result->fetch_assoc()) {
+                $day = substr((string)$row['datum_od'], 0, 10);
+                if ($row['typ_importu'] === 'historie'
+                    || ((string)($row['dokonceno'] ?? '') >= (string)$row['datum_do']
+                        && substr((string)$row['datum_od'], 11) === '08:00:00'
+                        && (string)$row['datum_do'] === cb_restia_online_next_date($day) . ' 08:00:00')) {
+                    $covered[$day] = true;
+                }
+            }
+            $result->free();
+            $stmt->close();
+            for ($day = $firstDate; $day < $currentDate; $day = cb_restia_online_next_date($day)) {
+                if (!isset($covered[$day])) {
+                    $dates[] = $day;
+                }
+            }
+        }
+        $dates = array_values(array_unique($dates));
+        sort($dates, SORT_STRING);
         return $dates;
     }
 }
@@ -1465,6 +1524,11 @@ if (!function_exists('cb_restia_online_import_day')) {
             }
 
             $poznamka = 'den=' . $date . ' id_pob=' . $idPob . ' obj=' . $pocetObj;
+            // Dnesek se smi zkratit jen s existujici znackou, takze ji uspesny beh zachova.
+            // Znacka potvrzuje nacteni od 08:00, nikoli budouci objednavky do konce dneska.
+            if ($pocetChyb === 0) {
+                $poznamka .= ' plny_den=1';
+            }
             cb_restia_online_obj_import_finish($conn, $idImport, $pocetObj, $pocetNovych, $pocetZmenenych, $pocetChyb, $poznamka);
             cb_restia_online_try_flush_api($conn, $auth);
 
@@ -1685,6 +1749,7 @@ if (!function_exists('cb_restia_online_insert_branch_progress')) {
 
 
 if (!function_exists('cb_restia_online_run')) {
+    /** Spusti import vcetne chybejicich dni a meri zpracovani jednotlivych pobocek pro loader. */
     function cb_restia_online_run(): array
     {
         $conn = db();
@@ -1705,27 +1770,32 @@ if (!function_exists('cb_restia_online_run')) {
         $ignore = 0;
         $chyba = '';
         $errors = 0;
+        $prubeh = null;
 
         try {
             $auth = cb_restia_online_get_auth();
 
             $idAkce = cb_restia_online_active_id_akce($conn);
+            $prubeh = new CbRestiaPrubeh($idAkce);
             $currentDate = cb_restia_online_current_workday_date();
             $branches = cb_restia_online_active_branches($conn);
             foreach ($branches as $branch) {
                 $branchIdPob = (int)($branch['id_pob'] ?? 0);
+                $prubeh->zacitPobocku($branchIdPob, (string)($branch['nazev'] ?? ''));
+                $branchErrors = 0;
                 $branchProcessed = false;
                 $branchZapisy = 0;
                 $branchAktualizace = 0;
                 $branchIgnore = 0;
                 $branchCreatedFrom = '';
                 $branchCreatedTo = '';
-                $dates = cb_restia_online_import_dates($conn, (int)($branch['id_pob'] ?? 0), $currentDate);
+                $dates = cb_restia_online_import_dates($conn, (int)($branch['id_pob'] ?? 0), $currentDate, (string)($branch['prvni_obj'] ?? ''));
                 foreach ($dates as $date) {
                     $day = cb_restia_online_import_day($conn, $auth, $branch, $date);
                     // I pri dokonceni dne mohou jednotlive objednavky selhat; planovac musi dostat neuspech.
                     $dayErrors=(int)($day['errors']??0);
                     $errors+=$dayErrors;
+                    $branchErrors += $dayErrors;
                     if ($dayErrors>0) $chyba.='Pobočka '.$branchIdPob.', den '.$date.': chybných objednávek '.$dayErrors.'. ';
 
                     $dayZapisy = (int)($day['nove'] ?? 0);
@@ -1766,11 +1836,13 @@ if (!function_exists('cb_restia_online_run')) {
                         $branchIgnore
                     );
                 }
+                $prubeh->dokoncitPobocku($branchErrors === 0);
             }
         } catch (Throwable $e) {
             $chyba .= $e->getMessage();
         }
 
+        if ($prubeh !== null) $prubeh->dokoncit($chyba === '');
         cb_restia_online_progress_emit([
             'zapisy' => $zapisy,
             'aktualizace' => $aktualizace,

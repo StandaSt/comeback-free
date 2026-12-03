@@ -1,4 +1,4 @@
-// Ovládá filtry Spotřeby surovin, okamžitý návrh objednávky, graf, šarže a editor receptur.
+// Ovládá filtry Spotřeby, návrh objednávky, graf, šarže, receptury a verzovaný závozový kalendář.
 (() => {
   'use strict';
   if (window.prSpInitialize) { window.prSpInitialize(); return; }
@@ -72,10 +72,99 @@
     update();
   };
 
+  // Formular prebira hodnoty platne verze; ukonceni pouze uzavre jeji platnost a nic nemaze.
+  const initCalendar = root => {
+    const form = root.querySelector('[data-sp-calendar]');
+    if (!form) return;
+    const rows = JSON.parse(root.querySelector('[data-sp-calendar-data]').textContent);
+    const field = name => form.elements.namedItem(name);
+    const summary = form.querySelector('[data-sp-calendar-summary]');
+    const status = form.querySelector('[data-sp-calendar-status]');
+    const reload = form.querySelector('[data-sp-calendar-reload]');
+    const button = form.querySelector('button[type="submit"]');
+    const days = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
+    const setMode = () => {
+      const ending = field('action').value === 'ukoncit';
+      form.querySelectorAll('[data-sp-calendar-setting]').forEach(part => {
+        part.hidden = ending;
+        part.querySelectorAll('input,select').forEach(input => { input.disabled = ending; });
+      });
+      updateSummary();
+    };
+    const updateSummary = () => {
+      if (field('action').value === 'ukoncit') {
+        const from = field('effective').value ? new Date(`${field('effective').value}T12:00:00`).toLocaleDateString('cs-CZ') : 'zvoleného dne';
+        summary.textContent = `Od ${from} se podle dosavadního pravidla pro tento den už nebude objednávat. Případná pozdější naplánovaná verze zůstane zachovaná.`;
+        return;
+      }
+      const delay = Number(field('delay').value);
+      const day = Number(field('day').value);
+      summary.textContent = Number.isInteger(delay) && delay >= 0 && delay <= 14
+        ? `Objednání: ${days[day - 1]}. Závoz: ${days[(day - 1 + delay) % 7]} (+${delay} dnů).`
+        : 'Zadejte počet dnů mezi objednáním a závozem.';
+    };
+    const fill = resetDate => {
+      const versions = rows.filter(r => Number(r.den_objednani) === Number(field('day').value));
+      const activeToday = versions.some(r => r.platnost_od <= form.dataset.today && (!r.platnost_do || r.platnost_do >= form.dataset.today));
+      const minimum = activeToday || field('action').value === 'ukoncit' ? form.dataset.tomorrow : form.dataset.today;
+      field('effective').min = minimum;
+      if (resetDate || field('effective').value < minimum) field('effective').value = minimum;
+      const effective = field('effective').value;
+      const current = versions.find(r => r.platnost_od <= effective && (!r.platnost_do || r.platnost_do >= effective));
+      const defaults = {posun_zavozu_dni: 2, cas_zavozu_od: '', cas_zavozu_do: '', pouzitelne_od_dne: 1, preferovane_od_dne: 2, max_stari_dni: 5, platnost_do: ''};
+      const values = current || defaults;
+      for (const [name, key] of Object.entries({delay: 'posun_zavozu_dni', time_from: 'cas_zavozu_od', time_to: 'cas_zavozu_do', usable: 'pouzitelne_od_dne', preferred: 'preferovane_od_dne', max_age: 'max_stari_dni', until: 'platnost_do'})) {
+        field(name).value = name.startsWith('time_') ? String(values[key] || '').slice(0, 5) : values[key] ?? '';
+      }
+      setMode();
+    };
+    field('day').addEventListener('change', () => fill(true));
+    field('effective').addEventListener('change', () => fill(false));
+    field('action').addEventListener('change', () => fill(false));
+    form.addEventListener('input', () => {
+      updateSummary();
+      if (!button.disabled) status.textContent = '';
+    });
+    // Po ulozeni nebo kolizi se stary otisk uz nepouzije. Obnova zobrazi serverem potvrzeny kalendar.
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      const body = new FormData(form);
+      button.disabled = true;
+      form.querySelectorAll('input,select').forEach(input => { input.disabled = true; });
+      const busy = window.CB_PAGE_BUSY?.start('Ukládám závozový kalendář…');
+      status.textContent = 'Ukládám závozový kalendář…';
+      try {
+        const response = await fetch(form.getAttribute('action'), {method: 'POST', credentials: 'same-origin', body, headers: {Accept: 'application/json'}});
+        const result = await response.json();
+        status.textContent = result.message || 'Kalendář se nepodařilo uložit.';
+        if (response.ok && result.ok) {
+          reload.hidden = false;
+          form.querySelectorAll('input,select').forEach(input => { input.disabled = true; });
+        } else {
+          button.disabled = response.status === 409;
+          reload.hidden = response.status !== 409;
+          if (!button.disabled) {
+            form.querySelectorAll('input,select').forEach(input => { input.disabled = false; });
+            setMode();
+          }
+        }
+      } catch (_) {
+        status.textContent = 'Výsledek uložení se nepodařilo ověřit. Obnovte kalendář před dalším pokusem.';
+        reload.hidden = false;
+      } finally {
+        if (busy !== undefined) window.CB_PAGE_BUSY.stop(busy);
+      }
+    });
+    fill(true);
+  };
+
+  // Stejna inicializace funguje po prvnim nacteni i po vymene pracovni plochy bez celeho reloadu IS.
   const initPage = root => {
     if (root.dataset.spReady) return;
     root.dataset.spReady = '1';
     initLayout(root);
+    initCalendar(root);
     const mainOrder = root.querySelector('[data-sp-main-order]');
     if (mainOrder) initMainOrder(mainOrder);
     // Výběr pobočky v predikci a členění historie se použije hned a zachová ostatní filtry.
